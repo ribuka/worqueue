@@ -613,7 +613,7 @@ def edit_task(
 
     def prepare() -> tuple[EditResult, _Change | None]:
         task = _existing_task(data, task_id)
-        resolved = _resolved_dependencies(edit, task.depends_on)
+        resolved = _resolved(edit, task)
         _check_new_dependencies(data, task_id, resolved.add_depends_on)
         edited = _edited(task, resolved)
         changed = tuple(name for name in EDIT_FIELDS if _field_value(task, name) != _field_value(edited, name))
@@ -657,17 +657,57 @@ def _check_edit_options(edit: TaskEdit) -> None:
     """Raise if ``edit`` has an invalid status or kind, or contradicting options."""
     if edit.due is not None and edit.clear_due:
         raise ValueError("TaskEdit cannot set both due and clear_due")
-    if edit.remove_depends_on and edit.clear_depends_on:
-        raise ValueError("TaskEdit cannot set both remove_depends_on and clear_depends_on")
-    if edit.depends_on is not None and (edit.add_depends_on or edit.remove_depends_on or edit.clear_depends_on):
-        raise ValueError("TaskEdit cannot set depends_on with another dependency option")
+    _check_list_options(
+        "depends_on",
+        _dependency_change(edit),
+        lambda dependency: f"タスク {dependency} を依存先に足しつつ外すことはできません",
+    )
     if edit.status is not None and edit.status not in OPEN_STATUSES:
         raise WorqueueError(f"状態は {', '.join(OPEN_STATUSES)} のどれかにしてください: {edit.status}")
     if edit.kind is not None and edit.kind not in KINDS:
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {edit.kind}")
-    for dependency in edit.add_depends_on:
-        if dependency in edit.remove_depends_on:
-            raise WorqueueError(f"タスク {dependency} を依存先に足しつつ外すことはできません")
+
+
+@dataclass(frozen=True)
+class _ListEdit[T]:
+    """How ``TaskEdit`` changes one list field (``depends_on``).
+
+    Attributes
+    ----------
+    add : tuple
+        Items to add to the end, in order, unless already there.
+    remove : tuple
+        Items to take out.
+    clear : bool
+        Start from an empty list.
+    whole : tuple or None
+        The whole new list, resolved against the file read under the lock.
+    """
+
+    add: tuple[T, ...]
+    remove: tuple[T, ...]
+    clear: bool
+    whole: tuple[T, ...] | None
+
+
+def _dependency_change(edit: TaskEdit) -> _ListEdit[int]:
+    """Return how ``edit`` changes ``depends_on``."""
+    return _ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on)
+
+
+def _check_list_options[T](field: str, change: _ListEdit[T], conflict: Callable[[T], str]) -> None:
+    """Raise if ``change`` has contradicting options for ``field``.
+
+    ``ValueError`` for options a caller must not combine; ``WorqueueError`` with
+    ``conflict(item)`` for an item both added and removed.
+    """
+    if change.remove and change.clear:
+        raise ValueError(f"TaskEdit cannot set both remove_{field} and clear_{field}")
+    if change.whole is not None and (change.add or change.remove or change.clear):
+        raise ValueError(f"TaskEdit cannot set {field} with another {field} option")
+    for item in change.add:
+        if item in change.remove:
+            raise WorqueueError(conflict(item))
 
 
 def _check_new_dependencies(data: Path, task_id: int, dependencies: tuple[int, ...]) -> None:
@@ -711,29 +751,30 @@ def _edited(task: Task, edit: TaskEdit) -> Task:
         kind=task.kind if edit.kind is None else edit.kind,
         assignee=task.assignee if edit.assignee is None else edit.assignee,
         due=None if edit.clear_due else task.due if edit.due is None else edit.due,
-        depends_on=_edited_dependencies(task.depends_on, edit),
+        depends_on=_edited_list(task.depends_on, _dependency_change(edit)),
         markdown=markdown,
     )
 
 
-def _resolved_dependencies(edit: TaskEdit, current: tuple[int, ...]) -> TaskEdit:
-    """Return ``edit`` with ``depends_on`` turned into the IDs to remove from and add to ``current``."""
+def _resolved(edit: TaskEdit, task: Task) -> TaskEdit:
+    """Return ``edit`` with the whole ``depends_on`` turned into the items to remove from and add to ``task``'s."""
     if edit.depends_on is None:
         return edit
-    return replace(
-        edit,
-        depends_on=None,
-        add_depends_on=tuple(i for i in edit.depends_on if i not in current),
-        remove_depends_on=tuple(i for i in current if i not in edit.depends_on),
-    )
+    add, remove = _difference(edit.depends_on, task.depends_on)
+    return replace(edit, depends_on=None, add_depends_on=add, remove_depends_on=remove)
 
 
-def _edited_dependencies(depends_on: tuple[int, ...], edit: TaskEdit) -> tuple[int, ...]:
-    """Return the dependencies after ``edit``: clear, remove, then add the missing ones in order."""
-    if not (edit.clear_depends_on or edit.remove_depends_on or edit.add_depends_on):
-        return depends_on
-    kept = () if edit.clear_depends_on else tuple(i for i in depends_on if i not in edit.remove_depends_on)
-    return kept + tuple(dict.fromkeys(i for i in edit.add_depends_on if i not in kept))
+def _difference[T](whole: tuple[T, ...], current: tuple[T, ...]) -> tuple[tuple[T, ...], tuple[T, ...]]:
+    """Return the items of ``whole`` not in ``current`` (to add) and of ``current`` not in ``whole`` (to remove)."""
+    return tuple(i for i in whole if i not in current), tuple(i for i in current if i not in whole)
+
+
+def _edited_list[T](current: tuple[T, ...], change: _ListEdit[T]) -> tuple[T, ...]:
+    """Return a list field after ``change``: clear, remove, then add the missing items in order."""
+    if not (change.clear or change.remove or change.add):
+        return current
+    kept = () if change.clear else tuple(i for i in current if i not in change.remove)
+    return kept + tuple(dict.fromkeys(i for i in change.add if i not in kept))
 
 
 def _field_value(task: Task, name: str) -> object:
