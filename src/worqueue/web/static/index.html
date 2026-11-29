@@ -14,6 +14,7 @@
     <span id="count" class="muted"></span>
     <span id="ratio"></span>
     <span id="suggest-count" class="suggest" hidden></span>
+    <button id="settings-button" type="button" aria-label="設定">⚙</button>
   </header>
   <nav class="views" aria-label="見方">
     <button id="view-list" type="button" aria-pressed="true">一覧</button>
@@ -43,6 +44,7 @@
     </details>
     <button id="filter-clear" type="button" hidden>条件をクリア</button>
   </div>
+  <div id="label-links" class="label-links" hidden></div>
   <div id="error" class="error" role="alert" hidden></div>
 
   <form id="add-form" class="add-form">
@@ -72,6 +74,15 @@
       <div class="column" data-status="doing"><h2>doing <span class="column-count"></span></h2><div class="cards"></div></div>
       <div class="column" data-status="waiting"><h2>waiting <span class="column-count"></span></h2><div class="cards"></div></div>
       <div class="column" data-status="closed"><h2>closed <span class="column-count"></span></h2><div class="cards"></div><p class="more muted" hidden></p></div>
+    </section>
+
+    <section id="settings" class="settings" hidden>
+      <h1>設定</h1>
+      <section class="settings-section">
+        <h2>ラベル</h2>
+        <table id="label-table" class="label-table"><tbody></tbody></table>
+        <p id="label-table-empty" class="muted" hidden>ラベルはありません</p>
+      </section>
     </section>
 
     <section id="graph" class="graph" hidden>

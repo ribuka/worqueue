@@ -1,5 +1,6 @@
-// Shows a task's links in the detail panel: to read (a web link as a link to a new tab, a local one with buttons
-// that ask the server to open it) and to edit as rows of a location and a name.
+// Shows the links of a task or a label: to read (a web link as a link to a new tab, a local one with buttons that
+// ask the server to open it), in a list or in a row (the filter bar's label links), and a task's to edit as rows
+// of a location and a name.
 
 // Whether `url` is a web link, as the server tells them apart (`http://` or `https://` in any case); any other link
 // is a local path.
@@ -9,8 +10,9 @@ export function isWebLink(url) {
 }
 
 // Fills `list` (a `ul`) with one item a link ([{url, title}]), or `なし` without any. `onOpen(index, action)` is
-// called when a local link's 開く ("open") or フォルダを開く ("folder") is pressed.
-export function showLinks(list, links, onOpen) {
+// called when a local link's 開く ("open") or フォルダを開く ("folder") is pressed. With `onRemove`, each item
+// ends with 外す, which calls `onRemove(index)`.
+export function showLinks(list, links, onOpen, onRemove = null) {
   if (links.length === 0) {
     const none = document.createElement("li");
     none.textContent = "なし";
@@ -18,27 +20,53 @@ export function showLinks(list, links, onOpen) {
     return;
   }
   list.replaceChildren(
-    ...links.map((link, index) => linkItem(link, () => onOpen(index, "open"), () => onOpen(index, "folder"))),
+    ...links.map((link, index) => {
+      const item = linkItem(link, () => onOpen(index, "open"), () => onOpen(index, "folder"));
+      if (onRemove !== null) item.append(button("link-remove", "外す", () => onRemove(index)));
+      return item;
+    }),
   );
+}
+
+// Returns the links ([{url, title}]) to show in a row: a web link as a link to a new tab, a local one as a button
+// of its name (its location without one) that calls `onOpen(index, "open")`, followed by a small フォルダ button
+// that calls `onOpen(index, "folder")`.
+export function inlineLinks(links, onOpen) {
+  return links.map((link, index) => {
+    const item = document.createElement("span");
+    item.className = "inline-link";
+    if (isWebLink(link.url)) {
+      item.append(webAnchor(link));
+      return item;
+    }
+    const open = button("link-open", link.title ?? link.url, () => onOpen(index, "open"));
+    open.title = link.url;
+    item.append(open, button("link-folder", "フォルダ", () => onOpen(index, "folder")));
+    return item;
+  });
+}
+
+// Returns the link to a new tab of a web link, showing its name (its location without one).
+function webAnchor(link) {
+  const anchor = document.createElement("a");
+  anchor.href = link.url;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  anchor.textContent = link.title ?? link.url;
+  return anchor;
 }
 
 // Returns one item of the links to read.
 function linkItem(link, onOpen, onFolder) {
   const item = document.createElement("li");
-  const text = link.title ?? link.url;
   if (isWebLink(link.url)) {
-    const anchor = document.createElement("a");
-    anchor.href = link.url;
-    anchor.target = "_blank";
-    anchor.rel = "noopener noreferrer";
-    anchor.textContent = text;
-    item.append(anchor);
+    item.append(webAnchor(link));
     return item;
   }
   const name = document.createElement("span");
   name.className = "link-name";
   name.title = link.url;
-  name.textContent = text;
+  name.textContent = link.title ?? link.url;
   item.append(name, button("link-open", "開く", onOpen), button("link-folder", "フォルダを開く", onFolder));
   return item;
 }
