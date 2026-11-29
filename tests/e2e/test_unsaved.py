@@ -68,16 +68,16 @@ def test_save_is_dirty_and_enabled_only_while_the_form_has_changes(page: Page, s
 def test_opening_another_task_asks_before_discarding(page: Page, server: str, data: Path, tasks: None) -> None:
     """編集に戻る keeps the form as typed; 破棄して移る opens the other task and writes nothing; no change, no dialog."""
     before = (data / "tasks" / "1.md").read_bytes()
-    dialog = page.locator("#unsaved-dialog")
+    dialog = page.locator("#confirm-dialog")
     open_editing(page, server, 1)
     page.fill("#edit-title", "変えたタイトル")
 
     row(page, 2).locator(".issue-title").click()
     expect(dialog).to_be_visible()
-    expect(page.locator("#unsaved-fields")).to_have_text("タイトル")
-    expect(page.locator("#unsaved-discard")).to_have_text("破棄して移る")
-    expect(page.locator("#unsaved-back")).to_be_focused()
-    page.click("#unsaved-back")
+    expect(page.locator("#confirm-message")).to_have_text("タイトル")
+    expect(page.locator("#confirm-proceed")).to_have_text("破棄して移る")
+    expect(page.locator("#confirm-back")).to_be_focused()
+    page.click("#confirm-back")
 
     expect(dialog).to_be_hidden()
     expect(page.locator("#detail-title")).to_have_text("1 一つ目")
@@ -85,7 +85,7 @@ def test_opening_another_task_asks_before_discarding(page: Page, server: str, da
     expect(page.locator("#edit-title")).to_have_value("変えたタイトル")
 
     row(page, 2).locator(".issue-title").click()
-    page.click("#unsaved-discard")
+    page.click("#confirm-proceed")
     expect(page.locator("#detail-title")).to_have_text("2 二つ目")
     assert (data / "tasks" / "1.md").read_bytes() == before
 
@@ -97,12 +97,12 @@ def test_opening_another_task_asks_before_discarding(page: Page, server: str, da
 def test_close_cancel_and_the_panels_writes_ask_first(page: Page, server: str, data: Path, tasks: None) -> None:
     """閉じる, キャンセル, and 追記 ask while something else is unsaved; Esc and a click outside go back to editing."""
     before = (data / "tasks" / "1.md").read_bytes()
-    dialog = page.locator("#unsaved-dialog")
+    dialog = page.locator("#confirm-dialog")
     open_editing(page, server, 1)
     page.fill("#edit-body", "書きかけの本文")
 
     page.click("#detail-close")
-    expect(page.locator("#unsaved-fields")).to_have_text("本文")
+    expect(page.locator("#confirm-message")).to_have_text("本文")
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     expect(page.locator("#detail")).to_be_visible()
@@ -112,24 +112,24 @@ def test_close_cancel_and_the_panels_writes_ask_first(page: Page, server: str, d
     expect(page.locator("#edit-body")).to_have_value("書きかけの本文")
 
     page.click("#edit-cancel")
-    expect(page.locator("#unsaved-discard")).to_have_text("破棄する")
-    page.click("#unsaved-discard")
+    expect(page.locator("#confirm-proceed")).to_have_text("破棄する")
+    page.click("#confirm-proceed")
     expect(page.locator("#detail-view")).to_be_visible()
 
     page.click("#detail-edit")
     page.fill("#edit-title", "変えたタイトル")
     page.fill("#log-content", "メモ")
     page.click("#log-submit")
-    expect(page.locator("#unsaved-fields")).to_have_text("タイトル")
-    page.click("#unsaved-back")
+    expect(page.locator("#confirm-message")).to_have_text("タイトル")
+    page.click("#confirm-back")
     page.wait_for_load_state("networkidle")
     assert (data / "tasks" / "1.md").read_bytes() == before
 
     page.click("#edit-cancel")
-    page.click("#unsaved-discard")
+    page.click("#confirm-proceed")
     expect(page.locator("#log-content")).to_have_value("メモ")
     page.click("#detail-close")
-    expect(page.locator("#unsaved-fields")).to_have_text("履歴の追記")
+    expect(page.locator("#confirm-message")).to_have_text("履歴の追記")
 
 
 def test_save_asks_before_discarding_an_entry_of_the_history(page: Page, server: str, data: Path, tasks: None) -> None:
@@ -139,8 +139,8 @@ def test_save_asks_before_discarding_an_entry_of_the_history(page: Page, server:
     page.fill("#log-content", "メモ")
 
     page.click("#edit-save")
-    expect(page.locator("#unsaved-fields")).to_have_text("履歴の追記")
-    page.click("#unsaved-discard")
+    expect(page.locator("#confirm-message")).to_have_text("履歴の追記")
+    page.click("#confirm-proceed")
 
     expect(page.locator("#detail-title")).to_have_text("1 変えたタイトル")
     expect(page.locator("#log-content")).to_have_value("")
@@ -152,7 +152,7 @@ def test_the_discard_button_is_white_on_red(page: Page, server: str, tasks: None
     open_editing(page, server, 1)
     page.fill("#edit-title", "変えたタイトル")
     page.click("#detail-close")
-    discard = page.locator("#unsaved-discard")
+    discard = page.locator("#confirm-proceed")
     expect(discard).to_be_visible()
 
     danger = page.evaluate(

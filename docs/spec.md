@@ -452,8 +452,8 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 履歴の追記：`#log-content` の前後の空白を除いた値が空でなければ `履歴の追記`。
   - 下書き：いつも `新しいタスク` の 1 つ（まだタスクが無く、捨てれば何も残らない。Issue #33 の Related issues）。
 - `保存`（`#edit-save`）：編集のフォームに変更があれば `class="dirty"`（背景が薄い黄色。`app.css` の `--dirty`、`light-dark()` で明るい配色と暗い配色）で押せる。無ければ `disabled`（灰色。押せない）。下書きの `作成` はいつも `dirty` で押せる。フォームの `input`・`change`、依存先とラベルの選択、リンクの行の `削除`、モードの切り替え（開く・読み直す・`キャンセル`）のたびに描き直す。履歴の追記の入力は `保存` の色に関わらない。
-- 確認のダイアログ（`<dialog id="unsaved-dialog">` を `showModal()`。`js/unsaved.js` の `confirmDiscard(fields, {cancel})` が破棄なら `true` の Promise を返す）：
-  - 見出し `保存していない変更があります`、変更のある項目の名前を `・` でつないだ 1 行（`#unsaved-fields`。例：`タイトル・本文・履歴の追記`）、`編集に戻る`（`#unsaved-back`、`autofocus`）と破棄のボタン（`#unsaved-discard`、`class="danger"`：赤地に白文字。`app.css` の `--danger`）。破棄のボタンの文字は、`キャンセル` のときは `破棄する`（どこにも移らない）、それ以外は `破棄して移る`。
+- 確認のダイアログ（`js/unsaved.js` の `confirmDiscard(fields, {cancel})` が破棄なら `true` の Promise を返す。ダイアログは確認の共通の部品 `<dialog id="confirm-dialog">`（`js/confirm.js` の `confirmAction({title, message, back, proceed})` が `showModal()` し、進むなら `true`。設定の画面のラベルの確認も使う。2026-11-29 決定。Issue #34））：
+  - 見出し（`#confirm-title`）`保存していない変更があります`、変更のある項目の名前を `・` でつないだ 1 行（`#confirm-message`。例：`タイトル・本文・履歴の追記`）、`編集に戻る`（`#confirm-back`、`autofocus`）と破棄のボタン（`#confirm-proceed`、`class="danger"`：赤地に白文字。`app.css` の `--danger`）。破棄のボタンの文字は、`キャンセル` のときは `破棄する`（どこにも移らない）、それ以外は `破棄して移る`。
   - `編集に戻る`・Esc・ダイアログの外のクリック：何もせずに閉じる（入力はそのまま、操作は行わない）。既定のフォーカスも `編集に戻る`（誤って消さないため）。
   - 破棄：閉じて、もとの操作を続ける（入力は捨てる）。
 - 確認を出す操作（その操作で消える未保存の変更があるときだけ。無ければすぐ行う）：

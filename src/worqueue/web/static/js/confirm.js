@@ -1,0 +1,28 @@
+// The dialog that asks before something hard to take back: a heading, one line, the button that goes back
+// (focused) and the red one that goes on.
+
+const dialog = document.getElementById("confirm-dialog");
+
+// Shows the dialog with `title`, `message`, and the texts of its buttons (`back` and `proceed`), and returns a Promise
+// of whether to go on (true: `proceed`) or not (false: `back`, Esc, or a click outside the dialog).
+export function confirmAction({ title, message, back, proceed }) {
+  document.getElementById("confirm-title").textContent = title;
+  document.getElementById("confirm-message").textContent = message;
+  document.getElementById("confirm-back").textContent = back;
+  document.getElementById("confirm-proceed").textContent = proceed;
+  // Esc closes the dialog without a button, keeping the value of the last one.
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "proceed"), { once: true });
+  });
+}
+
+// A click on the backdrop targets the dialog itself, outside its box.
+dialog.addEventListener("click", (event) => {
+  if (event.target !== dialog) return;
+  const box = dialog.getBoundingClientRect();
+  const inside =
+    event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+  if (!inside) dialog.close();
+});

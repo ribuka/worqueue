@@ -531,13 +531,13 @@ details.task-menu > .menu-body {
   color: GrayText;
 }
 
-.unsaved-dialog {
+.confirm-dialog {
   max-width: 360px;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 
-.unsaved-dialog h2 {
+.confirm-dialog h2 {
   margin: 0;
   font-size: 16px;
 }
