@@ -1,5 +1,6 @@
 """E2E tests of the detail panel's reading mode: the fields and the HTML of the body and history, and 編集."""
 
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.ops import NewTask, add_task
-from worqueue.store.task import body_of, read_task
+from worqueue.store.task import body_of, read_task, write_task
 
 pytestmark = pytest.mark.e2e
 
@@ -45,20 +46,21 @@ def test_the_panel_opens_to_read_with_the_body_and_history_as_html(
 
 
 def test_the_fields_show_the_due_date_dependencies_and_labels(page: Page, server: str, data: Path, now: datetime) -> None:
-    """A due date, dependencies (``#<ID>``), and label chips are shown when the task has them."""
+    """A due date, dependencies (``#<ID> <title>``, or ``#<ID>（ファイルなし）``), and label chips are shown."""
     add_task(data, NewTask(title="一", kind="manage"), now)
     add_task(data, NewTask(title="二", kind="manage"), now)
     task = NewTask(
         title="三", kind="manage", assignee="佐藤", due=date(2026, 12, 1), depends_on=(1, 2), labels=("バグ", "画面")
     )
     add_task(data, task, now)
+    write_task(data, replace(read_task(data, 3), depends_on=(1, 99, 2)))  # 99 has no file
 
     open_task(page, server, 3)
 
     expect(field_value(page, "種別")).to_have_text("管理")
     expect(field_value(page, "担当")).to_have_text("佐藤")
     expect(field_value(page, "期限")).to_have_text("2026-12-01")
-    expect(field_value(page, "依存先")).to_have_text("#1, #2")
+    expect(field_value(page, "依存先")).to_have_text("#1 一, #99（ファイルなし）, #2 二")
     expect(field_value(page, "ラベル").locator(".label")).to_have_text(["バグ", "画面"])
 
 
@@ -106,9 +108,9 @@ def test_an_error_of_the_input_keeps_the_form_and_what_was_typed(
     open_task(page, server, 1)
 
     page.click("#detail-edit")
-    page.fill("#edit-depends-on", "9")
+    page.fill("#edit-assignee", " ")
     page.click("#edit-save")
 
     expect(page.locator("#error")).to_be_visible()
     expect(page.locator("#edit-form")).to_be_visible()
-    expect(page.locator("#edit-depends-on")).to_have_value("9")
+    expect(page.locator("#edit-assignee")).to_have_value(" ")

@@ -1,0 +1,202 @@
+"""E2E tests of the dependencies in the detail panel: the candidates, the closed tasks found, the chips, and saving."""
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Locator, Page, Request, expect
+
+from worqueue.store.ops import NewTask, add_task, close_task
+from worqueue.store.task import read_task, write_task
+
+pytestmark = pytest.mark.e2e
+
+Git = Callable[..., str]
+TITLES = ("設計", "実装", "レビュー", "リリース")
+
+
+def make(data: Path, now: datetime, *titles: str) -> None:
+    """Add a task of each title, in order."""
+    for title in titles:
+        add_task(data, NewTask(title=title, kind="implement"), now)
+
+
+def set_dependencies(data: Path, task_id: int, depends_on: tuple[int, ...]) -> None:
+    """Write a task's dependencies in its file by hand (no check, no commit)."""
+    write_task(data, replace(read_task(data, task_id), depends_on=depends_on))
+
+
+def open_editing(page: Page, server: str, task_id: int) -> None:
+    """Open the page, the task in the detail panel, and its edit form."""
+    page.goto(server)
+    page.locator(f'#queue li[data-id="{task_id}"] .issue-title').click()
+    page.click("#detail-edit")
+
+
+def rows(page: Page) -> Locator:
+    """Return the rows of the dependencies popup, headings included."""
+    return page.locator("#edit-depends-menu .picker-list > li")
+
+
+def box(page: Page, task_id: int) -> Locator:
+    """Return the checkbox of a task's row in the dependencies popup."""
+    return page.locator("#edit-depends-menu .picker-item", has_text=re.compile(rf"^#{task_id}(?!\d)")).locator("input")
+
+
+def chips(page: Page) -> Locator:
+    """Return the dependency chips of the edit form."""
+    return page.locator("#edit-depends-chips .dependency")
+
+
+def commit_count(git: Git, repo: Path) -> int:
+    """Return how many commits ``repo`` has."""
+    return int(git(repo, "rev-list", "--count", "HEAD").strip())
+
+
+def test_the_queue_is_listed_without_the_task_and_narrowed_by_id_or_title(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The other tasks of the queue come in queue order; "#3" keeps ID 3, a part of a title keeps its task."""
+    make(data, now, *TITLES)
+    open_editing(page, server, 2)
+
+    page.click("#edit-depends")
+    expect(page.locator("#edit-depends-menu .dependency-id")).to_have_text(["#1", "#3", "#4"])
+
+    page.fill("#edit-depends-input", "#3")
+    expect(page.locator("#edit-depends-menu .dependency-id")).to_have_text(["#3"])
+    page.fill("#edit-depends-input", "リリ")
+    expect(page.locator("#edit-depends-menu .dependency-title")).to_have_text(["リリース"])
+    page.fill("#edit-depends-input", "該当なし")
+    expect(rows(page)).to_have_text(["候補はありません"])
+
+
+def test_closed_tasks_are_searched_only_when_typed_and_can_be_picked(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """A done task is found by its title or its ID under 閉じたタスク, and picking it saves it as a dependency."""
+    make(data, now, "設計", "実装", "旧仕様の整理")
+    close_task(data, 3, "done", None, now)
+    open_editing(page, server, 2)
+
+    page.click("#edit-depends")
+    expect(page.locator("#edit-depends-menu .dependency-id")).to_have_text(["#1"])
+    page.wait_for_timeout(500)  # a search would have been read by now
+    expect(rows(page).filter(has_text="閉じたタスク")).to_have_count(0)
+
+    page.fill("#edit-depends-input", "旧仕様")
+    expect(rows(page)).to_have_text(["閉じたタスク", re.compile(r"^#3旧仕様の整理✓ done$")])
+    page.fill("#edit-depends-input", "3")
+    expect(rows(page)).to_have_text(["閉じたタスク", re.compile(r"^#3旧仕様の整理✓ done$")])
+
+    box(page, 3).check()
+    expect(chips(page)).to_have_text(["#3 旧仕様の整理"])
+    expect(rows(page)).to_have_text(["キューに無い依存先", re.compile(r"^#3旧仕様の整理")])
+    page.keyboard.press("Escape")
+    page.click("#edit-save")
+
+    expect(page.locator("#detail-depends-on")).to_have_text("#3 旧仕様の整理")
+    assert read_task(data, 2).depends_on == (3,)
+
+
+def test_a_new_text_drops_the_closed_tasks_found_before_even_when_its_search_fails(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The closed tasks found for the text before are not left to pick, and a failed search shows its error."""
+    make(data, now, "設計", "実装", "旧仕様の整理")
+    close_task(data, 3, "done", None, now)
+    open_editing(page, server, 2)
+    page.click("#edit-depends")
+    page.fill("#edit-depends-input", "旧仕様")
+    expect(rows(page)).to_have_text(["閉じたタスク", re.compile(r"^#3旧仕様の整理")])
+
+    page.route("**/api/closed?*", lambda route: route.fulfill(status=500, json={"error": "検索に失敗しました"}))
+    page.fill("#edit-depends-input", "別の語")
+
+    expect(rows(page)).to_have_text(["候補はありません"])
+    expect(page.locator("#error")).to_have_text("検索に失敗しました")
+    expect(rows(page)).to_have_text(["候補はありません"])
+
+
+def test_the_chips_follow_the_picks_and_saving_sends_the_whole_list(
+    page: Page, server: str, data: Path, now: datetime, git: Git
+) -> None:
+    """Picks show at once, the save keeps the old order with new ones after, and an unchanged save writes nothing."""
+    make(data, now, *TITLES)
+    add_task(data, NewTask(title="依存する", kind="implement", depends_on=(3,)), now)
+    edits: list[dict] = []
+
+    def record(request: Request) -> None:
+        if request.method == "PATCH":
+            edits.append(json.loads(request.post_data or "{}"))
+
+    page.on("request", record)
+    open_editing(page, server, 5)
+    expect(chips(page)).to_have_text(["#3 レビュー"])
+
+    page.click("#edit-depends")
+    box(page, 1).check()
+    box(page, 3).uncheck()
+    box(page, 4).check()
+    expect(chips(page)).to_have_text(["#1 設計", "#4 リリース"])
+    page.press("#edit-depends-input", "Enter")
+    page.keyboard.press("Escape")
+    assert read_task(data, 5).depends_on == (3,)  # Enter does not submit the form
+    page.click("#edit-save")
+
+    expect(page.locator("#detail-depends-on")).to_have_text("#1 設計, #4 リリース")
+    assert read_task(data, 5).depends_on == (1, 4)
+    assert [set(edit) for edit in edits] == [{"version", "depends_on"}]
+    commits = commit_count(git, data)
+
+    page.click("#detail-edit")
+    page.click("#edit-save")
+    expect(page.locator("#detail-view")).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    assert commit_count(git, data) == commits
+    assert len(edits) == 1
+    expect(page.locator("#error")).to_be_hidden()
+
+
+def test_a_dependency_without_a_file_is_listed_out_of_the_queue_and_can_be_removed(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """A dependency without a file has its own chip and checked row under キューに無い依存先, and can be removed."""
+    make(data, now, "設計")
+    set_dependencies(data, 1, (99,))
+    open_editing(page, server, 1)
+    expect(chips(page)).to_have_text(["#99（ファイルなし）"])
+
+    page.click("#edit-depends")
+    expect(rows(page)).to_have_text(["キューに無い依存先", "#99（ファイルなし）"])
+    expect(box(page, 99)).to_be_checked()
+    box(page, 99).click()  # its row goes away: it is neither picked nor in the queue
+    expect(chips(page)).to_have_count(0)
+    expect(rows(page)).to_have_text(["候補はありません"])
+    page.keyboard.press("Escape")
+    page.click("#edit-save")
+
+    expect(page.locator("#detail-depends-on")).to_have_text("なし")
+    assert read_task(data, 1).depends_on == ()
+
+
+def test_a_cycle_shows_the_server_error_and_writes_nothing(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Picking a task that depends on this one is listed, and its save is refused with the server's message."""
+    make(data, now, "設計", "実装")
+    set_dependencies(data, 1, (2,))
+    before = (data / "tasks" / "2.md").read_bytes()
+    open_editing(page, server, 2)
+
+    page.click("#edit-depends")
+    box(page, 1).check()
+    page.keyboard.press("Escape")
+    page.click("#edit-save")
+
+    expect(page.locator("#error")).to_contain_text("依存が循環します: ")
+    expect(page.locator("#edit-form")).to_be_visible()
+    expect(chips(page)).to_have_text(["#1 設計"])
+    assert (data / "tasks" / "2.md").read_bytes() == before

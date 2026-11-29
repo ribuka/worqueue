@@ -221,6 +221,36 @@ def test_a_task_has_the_html_of_its_body_and_history(client: TestClient) -> None
     assert response["history_html"] == "<ul>\n<li>2026-11-24 09:10 作成</li>\n</ul>\n"
 
 
+def test_a_task_has_its_dependencies_with_their_titles_and_statuses(client: TestClient, data: Path) -> None:
+    """``dependencies`` follows ``depends_on``, with null title and status for one without a file."""
+    for title in ("a", "b", "c"):
+        add(client, title)
+    add(client, "d", depends_on=[3, 2])
+    client.post("/api/tasks/3/close", json={"version": version_of(client, 3), "status": "done"})
+    write_task(data, replace(read_task(data, 4), depends_on=(3, 99, 2)))
+
+    response = client.get("/api/tasks/4").json()
+
+    assert response["dependencies"] == [
+        {"id": 3, "title": "c", "status": "done"},
+        {"id": 99, "title": None, "status": None},
+        {"id": 2, "title": "b", "status": "todo"},
+    ]
+
+
+def test_a_task_with_a_malformed_dependency_is_400_naming_the_file(client: TestClient, data: Path) -> None:
+    """A malformed dependency file is answered with 400 naming it."""
+    add(client, "a")
+    add(client, "b", depends_on=[1])
+    client.post("/api/tasks/1/close", json={"version": version_of(client, 1), "status": "done"})
+    (data / "tasks" / "1.md").write_text("broken", encoding="utf-8")  # out of the queue: only a dependency
+
+    response = client.get("/api/tasks/2")
+
+    assert response.status_code == 400
+    assert "tasks/1.md" in response.json()["error"]
+
+
 def test_a_missing_task_is_400(client: TestClient) -> None:
     """A task that does not exist is answered with 400 and the message of the data layer."""
     response = client.get("/api/tasks/9")

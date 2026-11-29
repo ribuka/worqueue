@@ -1,19 +1,13 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
-// a form; sends its edits (its labels picked in a popup), history entries, and completion.
+// a form; sends its edits (its dependencies and labels picked in popups), history entries, and completion.
 
-import { closeTask, editTask, getLabels, getTask, logTask } from "./api.js";
+import { closeTask, editTask, getLabels, getQueue, getTask, logTask } from "./api.js";
+import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { createLabelPicker, labelChips } from "./labels.js";
 import { kindLabel } from "./queue.js";
 
 // The panel does not open a closed task: it is out of the queue.
 const CLOSED_STATUSES = ["done", "canceled"];
-
-// Returns the IDs written in the dependencies field ("3, 5"), or null if a part is not an ID.
-export function parseDependencies(text) {
-  const parts = text.split(",").map((part) => part.trim()).filter((part) => part !== "");
-  if (!parts.every((part) => /^\d+$/.test(part))) return null;
-  return parts.map(Number);
-}
 
 // Returns the fields of `values` that differ from `initial`, comparing lists by their items.
 export function changedFields(initial, values) {
@@ -29,16 +23,18 @@ export function changedFields(initial, values) {
 export function createDetail(run, showError) {
   const panel = document.getElementById("detail");
   const field = (id) => document.getElementById(id);
-  let current = null; // {id, version, initial}
+  let current = null; // {id, version, initial, dependsOn}
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError);
+  const dependencies = createDependencyField(field("edit-depends-menu"), field("edit-depends-chips"), showError);
 
   // Shows the task in the panel to read, keeping nothing typed before; does nothing if another task was opened,
   // or the panel closed, while it was being read.
   async function open(id) {
     const mine = ++generation;
-    const { task, body, version, body_html: bodyHtml, history_html: historyHtml } = await getTask(id);
+    const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
+      await getTask(id);
     if (mine !== generation) return;
     if (CLOSED_STATUSES.includes(task.status)) {
       close();
@@ -54,9 +50,9 @@ export function createDetail(run, showError) {
       labels: task.labels,
       body,
     };
-    current = { id, version, initial };
+    current = { id, version, initial, dependsOn };
     field("detail-title").textContent = `${task.id} ${task.title}`;
-    showFields(initial);
+    showFields(initial, dependsOn);
     if (body === "") {
       const none = document.createElement("p");
       none.className = "muted";
@@ -66,15 +62,15 @@ export function createDetail(run, showError) {
       field("detail-body").innerHTML = bodyHtml;
     }
     field("history").innerHTML = historyHtml;
-    fillForm(initial);
+    fillForm();
     field("log-content").value = "";
     field("done-reason").value = "";
     setEditing(false);
     panel.hidden = false;
   }
 
-  // Shows the fields of the task in the reading mode.
-  function showFields(values) {
+  // Shows the fields of the task in the reading mode, its dependencies ([{id, title}]) with their titles.
+  function showFields(values, dependsOn) {
     const status = field("detail-status");
     status.className = `status-${values.status}`;
     status.textContent = values.status;
@@ -82,18 +78,19 @@ export function createDetail(run, showError) {
     field("detail-assignee").textContent = values.assignee;
     field("detail-due").textContent = values.due ?? "なし";
     field("detail-depends-on").textContent =
-      values.depends_on.length === 0 ? "なし" : values.depends_on.map((id) => `#${id}`).join(", ");
+      dependsOn.length === 0 ? "なし" : dependsOn.map(dependencyText).join(", ");
     field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelChips(values.labels));
   }
 
-  // Puts `values` (the task as opened) in the edit form, with no reason.
-  function fillForm(values) {
+  // Puts the task as opened in the edit form, with no reason.
+  function fillForm() {
+    const values = current.initial;
     field("edit-title").value = values.title;
     field("edit-status").value = values.status;
     field("edit-kind").value = values.kind;
     field("edit-assignee").value = values.assignee;
     field("edit-due").value = values.due ?? "";
-    field("edit-depends-on").value = values.depends_on.join(", ");
+    dependencies.reset(current.dependsOn, current.id);
     labels.reset(values.labels);
     field("edit-body").value = values.body;
     field("edit-reason").value = "";
@@ -115,15 +112,13 @@ export function createDetail(run, showError) {
 
   // Sends the fields changed from when the task was opened; sends nothing if none changed.
   function save() {
-    const dependsOn = parseDependencies(field("edit-depends-on").value);
-    if (dependsOn === null) throw new Error("依存先は , 区切りの ID にしてください");
     const values = {
       title: field("edit-title").value,
       status: field("edit-status").value,
       kind: field("edit-kind").value,
       assignee: field("edit-assignee").value,
       due: field("edit-due").value || null,
-      depends_on: dependsOn,
+      depends_on: dependencies.selected().map((dependency) => dependency.id),
       labels: labels.selected(),
       body: field("edit-body").value,
     };
@@ -152,7 +147,7 @@ export function createDetail(run, showError) {
   field("detail-edit").addEventListener("click", () => setEditing(true));
   // Sends nothing: puts back the values of the task as opened and shows it to read.
   field("edit-cancel").addEventListener("click", () => {
-    fillForm(current.initial);
+    fillForm();
     setEditing(false);
   });
 
@@ -197,6 +192,48 @@ function createLabelField(menu, chips, showError) {
       menu.open = false;
       picker.clear();
       pick([...names]);
+    },
+    selected: () => picked,
+  };
+}
+
+// Wires the dependencies field: the chips of the dependencies picked (`chips`) and the popup that picks them
+// (`menu`, a `details.menu`), which reads GET /api/queue each time it opens. Returns {reset(dependencies, self),
+// selected()}: what is picked ([{id, title, status}]) is kept here until the form is saved. Dependencies already
+// on the task keep their order; new ones follow in the order picked.
+function createDependencyField(menu, chips, showError) {
+  let picked = [];
+  let queue = [];
+  let self = null;
+  const picker = createDependencyPicker(menu.querySelector(".picker"), {
+    onToggle: (dependency, checked) =>
+      pick(checked ? [...picked, dependency] : picked.filter((d) => d.id !== dependency.id)),
+    onError: showError,
+  });
+
+  function pick(dependencies) {
+    picked = dependencies;
+    chips.replaceChildren(dependencyChips(picked));
+    picker.render(queue, picked, self);
+  }
+
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    getQueue()
+      .then((response) => {
+        queue = response.tasks;
+        picker.render(queue, picked, self);
+      })
+      .catch((error) => showError(error.message));
+  });
+
+  return {
+    reset(dependencies, id) {
+      menu.open = false;
+      self = id;
+      queue = [];
+      picker.clear();
+      pick([...dependencies]);
     },
     selected: () => picked,
   };

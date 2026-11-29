@@ -18,6 +18,7 @@ from worqueue.store.ops import (
     add_task,
     checked_filter,
     close_task,
+    dependency_tasks,
     edit_task,
     graph_tasks,
     list_closed,
@@ -364,6 +365,30 @@ def test_show_task_has_no_position_for_a_done_task_or_one_out_of_the_queue(data:
     write_queue(data, [1, 2])
 
     assert [show_task(data, task_id)[1] for task_id in (1, 2, 3)] == [None, 1, None]
+
+
+def test_dependency_tasks_keeps_the_order_and_has_none_for_a_missing_file(data: Path, now: datetime) -> None:
+    """``dependency_tasks`` follows ``depends_on`` and gives None for a dependency without a file."""
+    for _ in range(3):
+        add(data, now)
+    mark_done_by_hand(data, 2)
+    (data / "tasks" / "3.md").unlink()
+    task = replace(read_task(data, 1), depends_on=(2, 3))
+
+    found = dependency_tasks(data, task)
+
+    assert [(i, None if t is None else t.status) for i, t in found] == [(2, "done"), (3, None)]
+
+
+def test_dependency_tasks_names_a_malformed_file(data: Path, now: datetime) -> None:
+    """A malformed dependency file is an error naming it."""
+    for _ in range(2):
+        add(data, now)
+    (data / "tasks" / "2.md").write_text("broken", encoding="utf-8")
+    task = replace(read_task(data, 1), depends_on=(2,))
+
+    with pytest.raises(WorqueueError, match="tasks/2.md"):
+        dependency_tasks(data, task)
 
 
 def test_graph_tasks_reads_without_creating_data(data: Path) -> None:

@@ -162,6 +162,22 @@ button {
   white-space: nowrap;
 }
 
+.dependencies {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dependency {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 button.label {
   padding: 0 8px;
   cursor: pointer;
@@ -283,12 +299,25 @@ details.menu > summary::after {
   cursor: pointer;
 }
 
+.picker-heading {
+  margin-top: 6px;
+  padding: 2px 4px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dependency-id {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .picker-count {
   margin-left: auto;
   font-size: 12px;
 }
 
-.label-field {
+.chip-field {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -296,7 +325,7 @@ details.menu > summary::after {
   color: var(--muted);
 }
 
-.label-row {
+.chip-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

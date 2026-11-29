@@ -20,6 +20,7 @@ from worqueue.store.ops import (
     add_task,
     checked_filter,
     close_task,
+    dependency_tasks,
     edit_task,
     graph_tasks,
     list_closed,
@@ -157,6 +158,10 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
             "version": version,
             "body_html": render_markdown(body),
             "history_html": render_markdown(history_of(found.markdown)),
+            "dependencies": [
+                {"id": i, "title": None if d is None else d.title, "status": None if d is None else d.status}
+                for i, d in dependency_tasks(data, found)
+            ],
         }
 
 
