@@ -5,7 +5,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from worqueue.store.ops import LabelEdit, NewTask, TaskEdit
+from worqueue.store.label_ops import LabelEdit
+from worqueue.store.ops import NewTask, TaskEdit
 from worqueue.store.task import MY_ASSIGNEE, Link
 from worqueue.web.opener import OpenAction
 

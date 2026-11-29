@@ -1,9 +1,9 @@
 """The Web UI's server: its routes on the data layer, the static page, and error responses.
 
-Every write goes through ``worqueue.store.ops`` (one operation, one commit), with the
-version of the file the page read, so a file changed after the page read it is not
-overwritten (409). Opening a task's or a label's local link checks the version the
-same way, so that its index names the link the page showed.
+Every write goes through ``worqueue.store.ops`` or ``worqueue.store.label_ops`` (one
+operation, one commit), with the version of the file the page read, so a file changed
+after the page read it is not overwritten (409). Opening a task's or a label's local
+link checks the version the same way, so that its index names the link the page showed.
 
 A label's name is a path parameter that may hold ``/`` (``check_label`` allows it):
 its routes take it with Starlette's ``path`` convertor, because the server decodes
@@ -20,24 +20,26 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from worqueue.store.errors import StaleError, WorqueueError
+from worqueue.store.label_ops import (
+    delete_label,
+    edit_label,
+    list_labels,
+    rename_label,
+    show_label,
+)
 from worqueue.store.labels import labels_path
 from worqueue.store.ops import (
     MoveTarget,
     add_task,
     checked_filter,
     close_task,
-    delete_label,
     dependency_tasks,
-    edit_label,
     edit_task,
     graph_tasks,
     list_closed,
-    list_labels,
     list_queue,
     log_task,
     move_task,
-    rename_label,
-    show_label,
     show_task,
     suggest_queue,
 )

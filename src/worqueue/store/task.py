@@ -1,4 +1,7 @@
-"""The task type and reading and writing task files (``tasks/<ID>.md``)."""
+"""The task type and reading and writing task files (``tasks/<ID>.md``).
+
+``all_tasks`` reads every task file of ``tasks/``, the largest ID first.
+"""
 
 import re
 from dataclasses import dataclass
@@ -284,6 +287,27 @@ def task_ids(data: Path) -> list[int]:
     if not tasks_dir.is_dir():
         return []
     return [int(p.stem) for p in tasks_dir.glob("*.md") if p.stem.isdigit()]
+
+
+def all_tasks(data: Path) -> list[Task]:
+    """Read every task file in ``tasks/``, the largest ID first.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory. It may not exist.
+
+    Returns
+    -------
+    list of Task
+        The tasks of every status, the largest ID first.
+
+    Raises
+    ------
+    WorqueueError
+        If a task file is malformed.
+    """
+    return [read_task(data, task_id) for task_id in sorted(task_ids(data), reverse=True)]
 
 
 def initial_markdown(body: str, created_at: datetime, creation: str = "作成") -> str:
