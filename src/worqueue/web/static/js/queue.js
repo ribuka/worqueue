@@ -1,7 +1,8 @@
 // Draws the queue as a list of items (the title with its label chips, a line of details, and a line of its
 // suggestions if any), the ratio of the kinds, and reports drops of an item on another.
 
-import { keepDragsOffChips, labelChips } from "./labels.js";
+import { keepDragsOffControls } from "./drag.js";
+import { labelChips } from "./labels.js";
 import { statusText } from "./status.js";
 import { suggestLine, suggestText } from "./suggest.js";
 
@@ -68,7 +69,7 @@ function item(task, suggestion, onOpen, onLabel) {
   const li = taskRow(task, onOpen, onLabel);
   li.draggable = true;
   if (suggestion !== null) li.append(suggestLine("issue-suggest", suggestion));
-  keepDragsOffChips(li);
+  keepDragsOffControls(li);
   li.addEventListener("dragstart", (event) => {
     event.dataTransfer.setData("text/plain", String(task.id));
     event.dataTransfer.effectAllowed = "move";

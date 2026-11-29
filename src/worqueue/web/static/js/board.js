@@ -2,7 +2,8 @@
 // write: a move in the queue within a column, a status change between the open columns or out of the closed one
 // (reopening), or done.
 
-import { keepDragsOffChips, labelChips } from "./labels.js";
+import { keepDragsOffControls } from "./drag.js";
+import { labelChips } from "./labels.js";
 import { kindLabel, moveTarget } from "./queue.js";
 import { closedName, isClosed, statusMark } from "./status.js";
 import { suggestLine, suggestText } from "./suggest.js";
@@ -111,7 +112,7 @@ function card(task, suggestion, onOpen, onLabel) {
   div.append(head, title, labelChips(task.labels, onLabel), meta);
   if (suggestion !== null) div.append(suggestLine("card-suggest", suggestion));
   div.addEventListener("click", () => onOpen(task.id));
-  keepDragsOffChips(div);
+  keepDragsOffControls(div);
   div.addEventListener("dragstart", (event) => {
     event.dataTransfer.setData("text/plain", String(task.id));
     event.dataTransfer.effectAllowed = "move";
