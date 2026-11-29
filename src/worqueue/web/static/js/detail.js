@@ -1,7 +1,8 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
 // its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
-// shows the draft of a new task made from one (the same form, filled with its fields) and creates it.
+// shows the draft of a new task made from one (the same form, filled with its fields) and creates it. Tells what
+// is typed and not saved (by the color of 保存), and asks before discarding it.
 
 import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
@@ -11,11 +12,27 @@ import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
 import { closedName, isClosed, statusText } from "./status.js";
 import { wireTaskMenu } from "./taskmenu.js";
+import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
 // The status a reopened task gets (the server puts it at the bottom of the queue).
 const REOPENED = "todo";
 // The status of the draft of a new task, whatever that of the task it is made from.
 const DRAFTED = "todo";
+// The names on the screen of the fields of the edit form, in the order the unsaved ones are named.
+const FIELD_NAMES = {
+  title: "タイトル",
+  status: "状態",
+  kind: "種別",
+  assignee: "担当",
+  due: "期限",
+  depends_on: "依存先",
+  labels: "ラベル",
+  links: "リンク",
+  body: "本文",
+};
+// The name of an unsaved entry of the history, and that of a draft (always unsaved: it is no task yet).
+const LOG_NAME = "履歴の追記";
+const DRAFT_NAME = "新しいタスク";
 
 // Returns the text of a status in the panel: an open one as it is, a closed one with its mark and its word, e.g.
 // "✓ done（完了）".
@@ -47,8 +64,9 @@ function formFields(task, body) {
   };
 }
 
-// Returns the panel's controller: open(id), openDraft(id), reload(), close(), and the forms' handlers.
-// `run(action)` runs a write and refreshes the page, `showError(message)` shows an error; app.js gives them.
+// Returns the panel's controller: open(id), openDraft(id), reloadUnlessUnsaved(), close(), and the forms' handlers.
+// `run(action, reloadDetail)` runs a write and refreshes the page, reading the panel by `reloadDetail`;
+// `showError(message)` shows an error; app.js gives them.
 export function createDetail(run, showError) {
   const panel = document.getElementById("detail");
   const field = (id) => document.getElementById(id);
@@ -56,9 +74,14 @@ export function createDetail(run, showError) {
   let draft = null; // the draft shown instead: {basedOn}
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
-  const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError);
-  const dependencies = createDependencyField(field("edit-depends-menu"), field("edit-depends-chips"), showError);
-  const links = createLinkRows(field("edit-links"), field("add-link"));
+  const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError, drawSave);
+  const dependencies = createDependencyField(
+    field("edit-depends-menu"),
+    field("edit-depends-chips"),
+    showError,
+    drawSave,
+  );
+  const links = createLinkRows(field("edit-links"), field("add-link"), drawSave);
   // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
   const labelPanel = createLabelPanel({
     load: getLabels,
@@ -164,6 +187,55 @@ export function createDetail(run, showError) {
     field("edit-reason-field").hidden = isDraft;
     field("edit-save").textContent = isDraft ? "作成" : "保存";
     field("detail-record").hidden = isDraft;
+    drawSave();
+  }
+
+  // Draws 保存 (作成 of a draft): dirty and enabled while the edit form has unsaved changes (a draft always has),
+  // disabled otherwise.
+  function drawSave() {
+    const dirty = draft !== null || (current !== null && Object.keys(editedFields()).length > 0);
+    field("edit-save").classList.toggle("dirty", dirty);
+    field("edit-save").disabled = !dirty;
+  }
+
+  // Returns the fields of the edit form changed from when the task was opened (never the status of a closed task).
+  function editedFields() {
+    const { status, ...values } = formValues();
+    if (!isClosed(current.initial.status)) values.status = status;
+    return changedFields(current.initial, values);
+  }
+
+  // Returns the names of what is typed and not saved: the draft as a whole, or the changed fields of the edit form
+  // and the entry of the history (unless only spaces). The reason alone is not: it is only sent with changes.
+  // Empty when nothing is unsaved.
+  function unsavedFields() {
+    if (draft !== null) return [DRAFT_NAME];
+    if (current === null) return [];
+    const edited = editedFields();
+    const names = Object.keys(FIELD_NAMES)
+      .filter((name) => name in edited)
+      .map((name) => FIELD_NAMES[name]);
+    if (field("log-content").value.trim() !== "") names.push(LOG_NAME);
+    return names;
+  }
+
+  // Returns a Promise of whether to go on with something that discards the unsaved fields but those `kept`: true
+  // when there are none, else the answer of the dialog (see confirmDiscard for `options`).
+  async function mayDiscard(kept = [], options = {}) {
+    const lost = unsavedFields().filter((name) => !kept.includes(name));
+    return lost.length === 0 || confirmDiscard(lost, options);
+  }
+
+  // Runs a write of the panel that sends the unsaved fields `sent`, after asking when the others would be lost by
+  // the reading after it; then reads the panel again whatever was typed (the write was made from the panel).
+  async function write(action, sent) {
+    if (await mayDiscard(sent)) await run(action, reload);
+  }
+
+  // Reads the open task again (discarding what was typed); does nothing when closed or showing a draft, which
+  // stays as typed (it has no task to read).
+  function reload() {
+    return current === null ? Promise.resolve() : open(current.id);
   }
 
   // Hides the panel, discarding a draft.
@@ -189,15 +261,10 @@ export function createDetail(run, showError) {
     };
   }
 
-  // Sends the fields changed from when the task was opened (never the status of a closed task); sends nothing if none
-  // changed.
+  // Sends the fields changed from when the task was opened (保存 is disabled while none are).
   function save() {
-    const { status, ...values } = formValues();
-    if (!isClosed(current.initial.status)) values.status = status;
-    const changed = changedFields(current.initial, values);
-    if (Object.keys(changed).length === 0) return Promise.resolve();
     const reason = field("edit-reason").value.trim();
-    return editTask(current.id, { version: current.version, ...changed, ...(reason ? { reason } : {}) });
+    return editTask(current.id, { version: current.version, ...editedFields(), ...(reason ? { reason } : {}) });
   }
 
   // Creates the task of the draft from all the fields of the form, and shows it to read unless another task or draft
@@ -208,29 +275,45 @@ export function createDetail(run, showError) {
     if (mine === generation) await open(task.id);
   }
 
+  // Opens task `id` (or the draft of a new task made from it) in place of what the panel shows, after asking when
+  // something typed would be lost; also when it is the task shown, which is read again.
+  async function openAfterAsking(id) {
+    if (await mayDiscard()) await open(id);
+  }
+  async function openDraftAfterAsking(id) {
+    if (await mayDiscard()) await openDraft(id);
+  }
+
+  for (const type of ["input", "change"]) field("edit-form").addEventListener(type, drawSave);
   field("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    run(draft === null ? save : create);
+    if (draft === null) write(save, Object.values(FIELD_NAMES));
+    else write(create, [DRAFT_NAME]);
   });
   field("log-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    run(() => logTask(current.id, current.version, field("log-content").value));
+    write(() => logTask(current.id, current.version, field("log-content").value), [LOG_NAME]);
   });
   // Closes the task as done (完了にする, and Enter in the reason) or canceled (中止にする); the panel stays open.
   field("close-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const status = event.submitter?.id === "close-cancel" ? "canceled" : "done";
-    run(() => closeTask(current.id, current.version, status, field("close-reason").value.trim()));
+    write(() => closeTask(current.id, current.version, status, field("close-reason").value.trim()), []);
   });
   field("reopen").addEventListener("click", () =>
-    run(() => editTask(current.id, { version: current.version, status: REOPENED })),
+    write(() => editTask(current.id, { version: current.version, status: REOPENED }), []),
   );
-  field("detail-close").addEventListener("click", close);
+  field("detail-close").addEventListener("click", async () => {
+    if (await mayDiscard()) close();
+  });
   field("detail-edit").addEventListener("click", () => setMode("edit"));
-  wireTaskMenu(field("detail-menu"), () => openDraft(current.id).catch((error) => showError(error.message)));
+  wireTaskMenu(field("detail-menu"), () =>
+    openDraftAfterAsking(current.id).catch((error) => showError(error.message)),
+  );
   // Sends nothing: discards a draft (closing the panel), or puts back the values of the task as opened and shows it
-  // to read.
-  field("edit-cancel").addEventListener("click", () => {
+  // to read; asks first when that discards unsaved changes (the entry of the history typed stays).
+  field("edit-cancel").addEventListener("click", async () => {
+    if (!(await mayDiscard([LOG_NAME], { cancel: true }))) return;
     if (draft !== null) {
       close();
       return;
@@ -239,21 +322,23 @@ export function createDetail(run, showError) {
     setMode("view");
   });
 
+  confirmBeforeUnload(() => unsavedFields().length > 0);
+
   return {
-    open,
-    openDraft,
+    open: openAfterAsking,
+    openDraft: openDraftAfterAsking,
     close,
-    // Reads the open task again (discarding what was typed); does nothing when closed or showing a draft, which
-    // stays as typed (it has no task to read).
-    reload: () => (current === null ? Promise.resolve() : open(current.id)),
+    // Reads the open task again after a write from outside the panel, unless something typed is unsaved: that stays
+    // with the version it was opened at (a later 保存 is refused by 409 if the task's file has changed).
+    reloadUnlessUnsaved: () => (unsavedFields().length > 0 ? Promise.resolve() : reload()),
   };
 }
 
 // Wires the labels field: the chips of the labels picked (`chips`) and the popup that picks them (`menu`, a
 // `details.menu`), which reads GET /api/labels each time it opens. Returns {reset(names), selected()}: what is
 // picked is kept here until the form is saved. Labels already on the task keep their order; new ones follow in
-// the order picked.
-function createLabelField(menu, chips, showError) {
+// the order picked. `onPick()` is called after each change of what is picked.
+function createLabelField(menu, chips, showError, onPick) {
   let picked = [];
   let known = [];
   const picker = createLabelPicker(menu.querySelector(".picker"), {
@@ -265,6 +350,7 @@ function createLabelField(menu, chips, showError) {
     picked = names;
     chips.replaceChildren(labelChips(picked));
     picker.render(known, picked);
+    onPick();
   }
 
   menu.addEventListener("toggle", () => {
@@ -290,8 +376,9 @@ function createLabelField(menu, chips, showError) {
 // Wires the dependencies field: the chips of the dependencies picked (`chips`) and the popup that picks them
 // (`menu`, a `details.menu`), which reads GET /api/queue each time it opens. Returns {reset(dependencies, self),
 // selected()}: what is picked ([{id, title, status}]) is kept here until the form is saved. Dependencies already
-// on the task keep their order; new ones follow in the order picked.
-function createDependencyField(menu, chips, showError) {
+// on the task keep their order; new ones follow in the order picked. `onPick()` is called after each change of what
+// is picked.
+function createDependencyField(menu, chips, showError, onPick) {
   let picked = [];
   let queue = [];
   let self = null;
@@ -305,6 +392,7 @@ function createDependencyField(menu, chips, showError) {
     picked = dependencies;
     chips.replaceChildren(dependencyChips(picked));
     picker.render(queue, picked, self);
+    onPick();
   }
 
   menu.addEventListener("toggle", () => {

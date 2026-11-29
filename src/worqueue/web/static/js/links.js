@@ -81,16 +81,20 @@ function button(className, text, onClick) {
   return element;
 }
 
-// Wires the links field of the edit form: `list` (a `ul`) holds a row a link, and `addButton` adds an empty row.
-// Returns {reset(links), values()}: values() is the links of the rows with a location, each {url, title} stripped,
-// an empty name as null.
-export function createLinkRows(list, addButton) {
+// Wires the links field of the edit form: `list` (a `ul`) holds a row a link, and `addButton` adds an empty row;
+// `onRemove()` is called after a row is removed by its 削除. Returns {reset(links), values()}: values() is the links
+// of the rows with a location, each {url, title} stripped, an empty name as null.
+export function createLinkRows(list, addButton, onRemove) {
   function addRow(link) {
     const row = document.createElement("li");
     row.className = "link-row";
     const url = input("link-url", "場所（URL か絶対パス）", link.url);
     const title = input("link-title", "表示名（任意）", link.title ?? "");
-    row.append(url, title, button("link-remove", "削除", () => row.remove()));
+    const remove = () => {
+      row.remove();
+      onRemove();
+    };
+    row.append(url, title, button("link-remove", "削除", remove));
     list.append(row);
     return url;
   }

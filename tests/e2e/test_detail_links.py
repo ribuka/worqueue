@@ -39,11 +39,6 @@ def save(page: Page) -> None:
     expect(page.locator("#edit-form")).to_be_hidden()
 
 
-def commit_count(git: Git, repo: Path) -> int:
-    """Return how many commits ``repo`` has."""
-    return int(git(repo, "rev-list", "--count", "HEAD").strip())
-
-
 def test_a_web_link_opens_a_new_tab_and_a_local_one_has_open_buttons(
     page: Page, server: str, data: Path, now: datetime, tmp_path: Path, opened: list[tuple[str, str]]
 ) -> None:
@@ -128,19 +123,17 @@ def test_links_are_added_renamed_and_removed_in_the_edit_form(
     expect(page.locator("#error")).to_be_hidden()
 
 
-def test_saving_unchanged_links_commits_nothing(page: Page, server: str, data: Path, now: datetime, git: Git) -> None:
-    """Links as they were (an emptied name stays none) send no edit."""
+def test_unchanged_links_cannot_be_saved(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Links as they were (an emptied name stays none) are no change: 保存 stays disabled."""
     links = (Link("https://example.com/spec", "設計書"), Link("C:\\work"))
     add_task(data, NewTask(title="a", kind="implement", links=links), now)
-    commits = commit_count(git, data)
     open_task(page, server, 1)
 
     page.click("#detail-edit")
     expect(row(page, 1).locator(".link-url")).to_have_value("C:\\work")
     row(page, 1).locator(".link-title").fill("  ")
-    save(page)
 
-    assert commit_count(git, data) == commits
+    expect(page.locator("#edit-save")).to_be_disabled()
 
 
 def test_an_invalid_location_shows_the_error(page: Page, server: str, data: Path, now: datetime) -> None:

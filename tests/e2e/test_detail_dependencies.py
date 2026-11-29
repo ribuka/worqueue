@@ -52,11 +52,6 @@ def chips(page: Page) -> Locator:
     return page.locator("#edit-depends-chips .dependency")
 
 
-def commit_count(git: Git, repo: Path) -> int:
-    """Return how many commits ``repo`` has."""
-    return int(git(repo, "rev-list", "--count", "HEAD").strip())
-
-
 def test_the_queue_is_listed_without_the_task_and_narrowed_by_id_or_title(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
@@ -123,9 +118,9 @@ def test_a_new_text_drops_the_closed_tasks_found_before_even_when_its_search_fai
 
 
 def test_the_chips_follow_the_picks_and_saving_sends_the_whole_list(
-    page: Page, server: str, data: Path, now: datetime, git: Git
+    page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """Picks show at once, the save keeps the old order with new ones after, and an unchanged save writes nothing."""
+    """Picks show at once, the save keeps the old order with new ones after, and an unchanged form cannot be saved."""
     make(data, now, *TITLES)
     add_task(data, NewTask(title="依存する", kind="implement", depends_on=(3,)), now)
     edits: list[dict] = []
@@ -151,14 +146,9 @@ def test_the_chips_follow_the_picks_and_saving_sends_the_whole_list(
     expect(page.locator("#detail-depends-on")).to_have_text("#1 設計, #4 リリース")
     assert read_task(data, 5).depends_on == (1, 4)
     assert [set(edit) for edit in edits] == [{"version", "depends_on"}]
-    commits = commit_count(git, data)
 
     page.click("#detail-edit")
-    page.click("#edit-save")
-    expect(page.locator("#detail-view")).to_be_visible()
-    page.wait_for_load_state("networkidle")
-    assert commit_count(git, data) == commits
-    assert len(edits) == 1
+    expect(page.locator("#edit-save")).to_be_disabled()
     expect(page.locator("#error")).to_be_hidden()
 
 
