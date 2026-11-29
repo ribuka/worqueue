@@ -7,18 +7,21 @@ from pathlib import Path
 
 import pytest
 
+from worqueue.cli.settings import CONFIG_ENV
 from worqueue.store.paths import DATA_ENV
 
 
 @pytest.fixture(autouse=True)
 def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point ``WORQUEUE_DATA`` at a temporary data/ and isolate git from the user's settings.
+    """Point ``WORQUEUE_DATA`` and ``WORQUEUE_CONFIG`` at temporary places and isolate git from the user's settings.
 
-    Every test gets this, so no test can write to the real data/. The directory itself
-    is not created: the code under test creates it when it writes.
+    Every test gets this, so no test can write to the real data/ or read the real
+    config/. Neither directory is created: the code under test creates data/ when it
+    writes, and a test that needs settings writes them to ``tmp_path / "config"``.
     """
     data = tmp_path / "data"
     monkeypatch.setenv(DATA_ENV, str(data))
+    monkeypatch.setenv(CONFIG_ENV, str(tmp_path / "config"))
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text("", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))

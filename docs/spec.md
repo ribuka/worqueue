@@ -188,8 +188,9 @@
 
 - worqueue のリポジトリ直下の `data/` に置く。
   - 理由：データは Worqueue でしか使わないので、アプリのそばに置く。
-  - 場所はパッケージの場所から求める：`Path(worqueue.__file__).resolve().parents[2] / "data"`（`src/worqueue/__init__.py` → `src/worqueue` → `src` → リポジトリ直下）。どのフォルダから実行しても同じ `data/` になる。worktree では worktree の `data`（メインの `data/` へのジャンクション。下の「worktree の `data/`」）になる（2026-11-24 ユーザー判断）。
+  - 場所はパッケージの場所から求める：`Path(worqueue.__file__).resolve().parents[2] / "data"`（`src/worqueue/__init__.py` → `src/worqueue` → `src` → リポジトリ直下）。どのフォルダから実行しても同じ `data/` になる。worktree では worktree の `data`（メインの `data/` へのジャンクション。下の「worktree の `data/` と `config/settings.local.toml`」）になる（2026-11-24 ユーザー判断）。
   - 環境変数 `WORQUEUE_DATA` が空でなければ、そのパスを `data/` とする。テストはすべて、`tests/conftest.py` の autouse の fixture でこれを一時ディレクトリにして、本物の `data/` に書けないようにする。同じ fixture で git をユーザーの設定から切り離す（`GIT_CONFIG_GLOBAL` を空のファイル、`GIT_CONFIG_NOSYSTEM=1`、コミットする人を環境変数で渡す）。ユーザーの hook や署名の設定でテストが変わらないようにするため。
+  - 同じ fixture で、環境変数 `WORQUEUE_CONFIG`（下の「アプリの設定」）を一時ディレクトリの `config/`（作らない）にする。テストが本物の `config/settings.toml`・`settings.local.toml` を読まないようにするため（2026-11-30 決定。Issue #44）。
 - worqueue のリポジトリでは `.gitignore` の `/data` で除外する。`data/` の中は、それ自体を独立した git リポジトリにして追跡する。
   - 2 つの git の役割：worqueue のリポジトリはコードを、`data/` のリポジトリはタスクの変更を追跡する。タスクのファイルへの追記（上の「作業の履歴と判断」）には判断の理由を書き、`data/` の git には何が変わったかが残る。
   - `/data/`（末尾に `/`）ではなく `/data` にする。git はシンボリックリンクをフォルダではなくファイルとして扱うので、`/data/` ではシンボリックリンクの `data` を除外できないため（2026-11-22 確認）。
@@ -205,23 +206,37 @@
   - 読むだけの操作（`wq list`・`wq show`・`wq suggest`）は、`data/` も git のリポジトリも作らない。
 - `data/` のリポジトリのバックアップ（remote への push）は、今はしない（2026-11-23 ユーザー判断）。
 
-### worktree の `data/`（2026-11-22 ユーザー判断・実装）
+### worktree の `data/` と `config/settings.local.toml`（2026-11-22 ユーザー判断・実装。設定のリンクは 2026-11-30 決定。Issue #44）
 
-worktree はそれぞれ別の作業フォルダなので、追跡しない `data/` は worktree ごとにできてしまう。worktree で CLI を試すと、別の `data/` を読み書きすることになる。そこで、worktree の `data/` を、メインのチェックアウトの `data/` へのジャンクションにする。
+worktree はそれぞれ別の作業フォルダなので、追跡しない `data/` は worktree ごとにできてしまう。worktree で CLI を試すと、別の `data/` を読み書きすることになる。そこで、worktree の `data/` を、メインのチェックアウトの `data/` へのジャンクションにする。追跡しない `config/settings.local.toml`（下の「アプリの設定」）も同じく、メインのチェックアウトのものへのシンボリックリンクにする。worktree でもメインと同じ手元の設定で動かすため。
 
-- `.githooks/post-checkout` が、PowerShell のスクリプト `.githooks/_link-data.ps1` を呼ぶ。`git worktree add` の直後にも呼ばれる。chatgpt-vault の `config/settings.local.toml` のリンク（`.githooks/_link-local-settings.ps1`）を流用した。
+- `.githooks/post-checkout` が、PowerShell のスクリプト `.githooks/_link-main.ps1` を呼ぶ。`git worktree add` の直後にも呼ばれる。chatgpt-vault の `config/settings.local.toml` のリンク（`.githooks/_link-local-settings.ps1`）を流用した。
   1. メインのチェックアウトのパスを、`git rev-parse --git-common-dir` の親フォルダとして得る。今の worktree がメインなら何もしない。
-  2. 今の worktree に `data` がすでにあれば（壊れたリンクも「ある」とみなす）何もしない。毎回のチェックアウトで呼ばれるが、これで害はない。
-  3. メインに `data/` がなければ先に作る。worktree が自分だけの `data/` を持つことがないようにするため（流用元は、リンク先がなければリンクしない）。
-  4. ジャンクションを作る。
-- リンクを作れなかったとき（`pwsh` がないなど）は警告を出すだけにし、チェックアウトは失敗させない。コピーは作らない。
-- シンボリックリンクではなくジャンクションにする（流用元はシンボリックリンク）。理由：フォルダへのリンクなら、ジャンクションは開発者モードも管理者権限も要らないため。
-- 有効にするには、クローンごとに 1 回 `git config core.hooksPath .githooks` を実行する（すべての worktree に効く）。hook を有効にする前からある worktree では、その worktree で `pwsh -NoProfile -File .githooks/_link-data.ps1` を実行する。
+  2. `data/` のリンク：
+     1. 今の worktree に `data` がすでにあれば（壊れたリンクも「ある」とみなす。`Get-Item -Force`）何もしない。毎回のチェックアウトで呼ばれるが、これで害はない。
+     2. メインに `data/` がなければ先に作る。worktree が自分だけの `data/` を持つことがないようにするため（流用元は、リンク先がなければリンクしない）。
+     3. ジャンクションを作る。
+  3. `config/settings.local.toml` のリンク：
+     1. 今の worktree に `config/settings.local.toml` がすでにあれば（壊れたリンクも「ある」とみなす）何もしない。
+     2. worktree に `config/` が無ければ作る。
+     3. `New-Item -ItemType SymbolicLink` で、メインの `config/settings.local.toml` へのリンクを作る。メインにファイルが無くても、ファイルは作らずにリンク先の無いリンクを作る。後でメインに作れば、そのまま効く。
+- 2. と 3. はそれぞれ別の `try` にする。片方を作れなくても、もう片方は作る。以前の `_link-data.ps1` は `data` がすでにあると `exit 0` で終わっていたので、その早期終了をやめ、リンクごとに「あれば飛ばす」にした（hook を有効にした後の既存の worktree には `data` がもうあるため）。
+- リンクを作れなかったとき（`pwsh` がない、開発者モードがないなど）は `[link-main]` を前置きした警告を出すだけにし、チェックアウトは失敗させない。コピーは作らない。
+- `data/` はシンボリックリンクではなくジャンクションにする（流用元はシンボリックリンク）。理由：フォルダへのリンクなら、ジャンクションは開発者モードも管理者権限も要らないため。
+- `config/settings.local.toml` はファイルへのシンボリックリンクにする。理由：ジャンクションはフォルダにしか使えない。`config/` ごとのジャンクションは、追跡する `settings.toml` と同じフォルダなのでできない。ハードリンクは、エディタの保存や `os.replace` の置き換えで切れる。
+  - ファイルへのシンボリックリンクは、開発者モードか管理者権限が要る。この PC は開発者モードが有効（`AllowDevelopmentWithoutDevLicense` が 1。2026-11-30 確認）。開発者モードが無い PC では警告だけになる。受け入れる。
+  - worktree で `settings.local.toml` を編集すると、リンク先（メインのファイル）が変わる。エディタによっては保存のときにリンクを普通のファイルに置き換える。これは受け入れ、メインで編集する前提にする。
+- 有効にするには、クローンごとに 1 回 `git config core.hooksPath .githooks` を実行する（すべての worktree に効く）。hook を有効にする前からある worktree（設定のリンクが無い worktree も）では、その worktree で `pwsh -NoProfile -File .githooks/_link-main.ps1` を実行する。
+- 確認したこと（2026-11-30、この PC。Issue #44。リポジトリの外の一時フォルダにこのブランチを `git clone` し、`git config core.hooksPath .githooks` の後に `git worktree add`）：
+  - worktree の `config/settings.local.toml` は `LinkType` が `SymbolicLink`、`Target` がクローンのメインの `config\settings.local.toml`。`data` は `Junction`。クローンのメインには `config/` も無い状態で、リンク先の無いリンクができた。
+  - その後にクローンのメインに `config/settings.local.toml`（`[serve]` `port = 9300`）を作ると、worktree のリンクから中身が読め、`WORQUEUE_CONFIG` を worktree の `config/` にした `load_settings` が `9300` を返した。worktree の `git status` は空（`.gitignore` の `/config/settings.local.toml` が効く）。
+  - 設定のリンクを消して（`data` は残したまま）`_link-main.ps1` を実行し直すと、設定のリンクだけが作り直された。両方あるときにもう一度実行すると、何もせず終了コード 0。
+  - `git worktree remove` で消すと、設定のリンクは消え、リンク先（クローンのメインの `config/settings.local.toml`）は残った。`data` のジャンクションは worktree のフォルダに残り、リンク先の中身も残った（ジャンクションは再帰でない削除で消した）。
 - 確認したこと（2026-11-22、この PC。Git for Windows 2.54.0、PowerShell 7.7.0）：
   - `git worktree add` の直後にジャンクションが作られる。メインに `data/` がなければ、メインに作られてからリンクされる。
   - シンボリックリンクとジャンクションのどちらでも、`git worktree remove --force` で worktree を消すとリンクだけが消え、リンク先（メインの `data/`）の中身は残る。
   - `rm -rf`・`Remove-Item -Recurse`・`git clean -fdx` で worktree を消したときにリンク先が残るかは確かめていない。この環境では hook がこれらの削除を禁じている。Orca が worktree を消すときの方法も確かめていない。
-- テストは一時ディレクトリを渡して、本物の `data/` に触れない。
+- テストは一時ディレクトリを渡して、本物の `data/` と `config/` に触れない。
 
 ## データの形式（2026-11-23 ユーザー判断）
 
@@ -326,11 +341,11 @@ Worqueue が書くときの細部（2026-11-24 ユーザー判断）：
 
 ## 設定（2026-11-23 ユーザー判断）
 
-- 設定は `data/config.toml` に置く。既定値はコードに持ち（値は spec に書く）、`config.toml` には変えたい値だけを書く。ファイルがなければすべて既定値で動く。
-- 理由：
-  - `data/` のジャンクションに含まれるので、worktree ごとに別の設定ができない。ddviz 式の `config/settings.local.toml`（追跡しない）にすると、worktree へのリンクがもう 1 つ要る。
+- データ（自分のキュー）に属する設定は `data/config.toml` に置く。既定値はコードに持ち（値は spec に書く）、`config.toml` には変えたい値だけを書く。ファイルがなければすべて既定値で動く。アプリそのものの設定は `config/` に置く（下の「アプリの設定」）。
+- `data/config.toml` に置く理由：
+  - `data/` のジャンクションに含まれるので、worktree ごとに別の設定ができない。
   - `data/` の git で追跡されるので、設定を変えた履歴が残る。
-  - 自分専用なので、配る既定値と自分の上書きの 2 段（ddviz の `config/settings.toml` と `settings.local.toml`）に分ける意味が薄い。
+  - キューのしきい値は自分のデータに属するので、配る既定値と自分の上書きの 2 段（ddviz の `config/settings.toml` と `settings.local.toml`）に分ける意味が薄い。
 - キーと既定値（2026-11-24 ユーザー判断）。`store/config.py` の `load_config` が読み、既定値で埋める。使うのは `wq suggest`。
 
   ```toml
@@ -342,7 +357,31 @@ Worqueue が書くときの細部（2026-11-24 ユーザー判断）：
 
   - 未知のテーブル・キー、1 以上の整数でない値（`true` などの真偽値を含む）、TOML の文法の誤り、UTF-8 でないファイルはエラーにする（キーの名前を含む）。
   - 理由：打ち間違いを黙って無視しない。
-- 指摘のしきい値のような、データ（自分のキュー）に属する設定をここに置く。Web UI のポート番号のようなアプリそのものの設定が要るようになったら、`config/settings.toml` に分けるか、そのときに決める。
+- 指摘のしきい値のような、データ（自分のキュー）に属する設定をここに置く。
+
+### アプリの設定（2026-11-30 決定。Issue #44）
+
+Web UI のポート番号のような、データではなくアプリそのものの設定は、リポジトリ直下の `config/` の 2 つのファイルに置く。
+
+- `config/settings.toml`：worqueue のリポジトリで追跡する。worktree でも同じ値になる。値を変えるとコードのリポジトリのコミットになるのは受け入れる。今はファイル自体はコミットしていない（無ければすべて既定値）。
+- `config/settings.local.toml`：追跡しない（`.gitignore` の `/config/settings.local.toml`）。手元だけの値をコミットせずに置く。worktree では、メインのチェックアウトのものへのシンボリックリンクになる（上の「worktree の `data/` と `config/settings.local.toml`」）。名前は ddviz の形と同じで、`settings.toml` の上書きだと名前で分かる。
+- フォルダはパッケージの場所から求める：`Path(worqueue.__file__).resolve().parents[2] / "config"`（`data/` と同じ求め方）。環境変数 `WORQUEUE_CONFIG` が空でなければ、そのフォルダを `config/` とする（テストが本物のファイルを読まないため。上の「データの置き場所」）。
+- 読み方（`cli/settings.py` の `load_settings`）：
+  1. `settings.toml` を読み、次に `settings.local.toml` を読む。
+  2. `settings.local.toml` に書いたキーだけが、`settings.toml` の値を上書きする（キーごと）。
+  3. どちらにも無いキーは既定値になる。
+  - どちらのファイルも、`config/` も無くてよい（無いファイルは空とみなす）。リンク先の無いシンボリックリンクも、無いファイルとみなす。
+- キーと既定値：
+
+  ```toml
+  [serve]
+  port = 8765   # wq serve の既定のポート（--port が上書きする）
+  ```
+
+- 確かめ方は、2 つのファイルのそれぞれについて `data/config.toml` と同じ。未知のテーブル・キー、TOML の文法の誤り、UTF-8 でないファイルはエラーにする（キーの名前を含む）。`port` は 1 以上 65535 以下の整数（`true` などの真偽値は不可）。
+  - エラーは `WorqueueError` で、メッセージに誤りのあったファイルの名前（`settings.toml` か `settings.local.toml`）を含める。例：`settings.local.toml の serve.port は 1 から 65535 の整数にしてください: 0`、`settings.toml に未知のキーがあります: serve.host`。
+- 読むのは `wq serve` だけ。ほかのコマンドは読まない（壊れていても `wq list` などは動く）。`wq serve` は `--port` を渡されたときも読み、誤りがあればエラーにする（打ち間違いを黙って無視しない）。
+- 読む処理を `store` ではなく `cli` に置く理由：読むのは `wq serve` だけで、`store` はデータの層のため。
 
 ## 技術スタック
 
@@ -698,6 +737,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 | メソッドとパス | 本体 | 成功の応答 |
 | --- | --- | --- |
+| `GET /api/server` | — | `{"app": "worqueue", "data": <data/ を resolve した場所>}`（`wq serve` が、もう動いている Worqueue とその `data/` を見分けるため。読むだけで、ロックを取らず、`data/` が無くても作らずに返す。版は返さない） |
 | `GET /api/queue` | — | `{"tasks": [<タスクの JSON>, ...], "version": <queue.md の版>, "task_versions": {"<ID>": <タスクのファイルの版>, ...}}` |
 | `GET /api/suggest` | — | `{"suggestions": [{"task": <タスクの JSON>, "reasons": [<理由の JSON>, ...]}, ...]}`（`wq suggest --json` と同じ） |
 | `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
@@ -1113,17 +1153,27 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `task` には `labels` も出る。ラベルは指摘の条件に関わらず、人向けの表と判定は変えない（2026-11-29 決定。Issue #20）。
   - 理由：エージェントが 1 件のタスクの指摘をまとめて読める。
 
-### `wq serve`（2026-11-25 決定）
+### `wq serve`（2026-11-25 決定。もう動いているときの動きと設定のポートは 2026-11-30 決定。Issue #44）
 
 | 引数 | 内容 |
 | --- | --- |
-| `--port <番号>` | 待ち受けるポート。既定 `8765` |
-| `--no-browser` | ブラウザを開かない。既定では、待ち受けを始める直前に `webbrowser.open` で開く |
-| `--json` | 起動時に `{"url": "http://127.0.0.1:<port>/"}` を出す |
+| `--port <番号>` | 待ち受けるポート。既定は `config/settings.local.toml` か `config/settings.toml` の `[serve] port`、無ければ `8765`（上の「アプリの設定」） |
+| `--no-browser` | ブラウザを開かない。既定では、待ち受けを始める直前（もう動いていれば、出力の後）に `webbrowser.open` で開く |
+| `--json` | `{"url": "http://127.0.0.1:<port>/", "started": <真偽値>}` を出す。`started` は、このコマンドがサーバーを立てたら `true`、同じ `data/` の Worqueue がもう動いていたら `false`（呼んだエージェントが、自分で止めるべきサーバーかどうかを見分けられる） |
 
-- `127.0.0.1` だけで待ち受ける（uvicorn）。人向けの出力は `Worqueue: http://127.0.0.1:<port>/ （Ctrl+C で止める）`。Ctrl+C で止まり、終了コード 0。
-- ポートが使われているなどで待ち受けられなければ、uvicorn のエラーのまま終了コード 1。
-- ポートは設定ファイルに置かない。今は引数で足りるため（上の「設定」）。
+1. ポートを決める：`--port` があればそれ、無ければ設定の `[serve] port`、それも無ければ `8765`。設定のファイルに誤りがあれば、エラー（終了コード 1）で、待ち受けもブラウザもなし。
+2. 待ち受ける前に、`http://127.0.0.1:<port>/api/server` に GET で問い合わせる（標準ライブラリの `urllib.request`、待ち時間 2 秒、プロキシを通さない）。
+   - 応答が 200 で、本体が JSON の `{"app": "worqueue", "data": <場所>}`（`data` は文字列）なら「Worqueue が動いている」。
+   - つながらない・2 秒で応答が無い・200 以外・JSON でない・`app` が `"worqueue"` でない：「Worqueue は動いていない」。
+3. 結果ごとに：
+   - (a) Worqueue が動いていて、`data` が自分の `data/` と同じ：待ち受けない。人向けの出力は `Worqueue: http://127.0.0.1:<port>/ はもう動いています`、`--json` は `started: false`。`--no-browser` が無ければ `webbrowser.open` で開く。終了コード 0。
+   - (b) Worqueue が動いていて、`data` が自分の `data/` と違う：待ち受けず、ブラウザも開かない。エラー `ポート <port> では別の data/ の Worqueue が動いています: <相手の data を resolve した場所>`（`WorqueueError`。`--json` なら JSON のエラー）。終了コード 1。違うデータの画面を開いたと気づかずに操作するのを防ぐため。
+   - (c) Worqueue は動いていない：`127.0.0.1` だけで待ち受ける（uvicorn）。人向けの出力は `Worqueue: http://127.0.0.1:<port>/ （Ctrl+C で止める）`、`--json` は `started: true`。Ctrl+C で止まり、終了コード 0。
+- `data/` が同じかどうかは、どちらの側も `Path.resolve()` した場所を `os.path.normcase` で比べる。worktree の `data` はメインの `data/` へのジャンクションなので、resolve すると同じ場所になり、(a) になる。
+- Worqueue 以外のプログラムがポートを使っているなどで待ち受けられなければ、今と同じく uvicorn のエラーのまま終了コード 1。空いている番号には移らない（URL が起動ごとに変わらない。`--port` か設定のファイルで避けられる）。
+- 問い合わせは待ち受けの前にする。待ち受けの失敗の後に問い合わせると、uvicorn のエラーの出力を抑える必要があるため。2 つの `wq serve` を同時に起動すると、両方が「動いていない」と判断して後の方が uvicorn のエラーで終わる。固まった Worqueue があると、2 秒後に「動いていない」とみなして uvicorn のエラーで終わる。どちらも受け入れる。
+- worktree で新しいコードの画面を試すときの注意：メインのサーバーが動いていれば、worktree の `data` は同じ場所なので (a) になり、メインの（古いコードの）画面が開く。worktree では `--port` で別の番号を渡す。
+- テストは `serve.find_running` を「動いていない」に置き換える（テストの最中に本物のサーバーが 8765 で動いていても結果が変わらないため）。(a)(b)(c) のテストは、置き換えずに、空いているポートに立てた本物のサーバー（`uvicorn.Server` をスレッドで動かす）や `http.server` の 404 を返すだけのサーバーを相手にする。
 - 書き込みの時刻は `cli/clock.py` の `now`（`web` は `cli` を import しないので、`create_app` に渡す）。
 
 ### タスクの JSON（2026-11-24 ユーザー判断）
@@ -1205,7 +1255,8 @@ src/worqueue/
     label.py       wq label（list、show、edit、rename、delete）
     args.py        コマンドの間で共有する引数の型とオプション（日付、リンクの <場所> [<表示名>]）
     table.py       人向けの表（東アジアの文字幅）
-    serve.py       wq serve
+    serve.py       wq serve（もう動いている Worqueue の問い合わせ find_running）
+    settings.py    アプリの設定（config/settings.toml と settings.local.toml、WORQUEUE_CONFIG）。読むのは wq serve だけ
     suggest.py     wq suggest
   store/           データの層。cli を import しない
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError

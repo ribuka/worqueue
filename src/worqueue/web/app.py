@@ -74,6 +74,8 @@ from worqueue.web.opener import Opener, SystemOpener, open_link
 STATIC = Path(__file__).parent / "static"
 # How many matching closed tasks one page of ``GET /api/closed`` holds, the largest ID first.
 CLOSED_PER_PAGE = 100
+# The ``app`` of ``GET /api/server``: tells ``wq serve`` that a server on the port is a Worqueue.
+SERVER_APP = "worqueue"
 
 
 def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = None) -> FastAPI:
@@ -114,8 +116,13 @@ def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = 
 
 
 def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
-    """Add the routes that read: the queue, the suggestions, the closed tasks, the graph, the labels, and one task."""
+    """Add the routes that read: the server, the queue, the suggestions, the closed tasks, the graph, the labels, and one task."""
     # Versions are read before the content: a change in between makes them stale, never newer.
+
+    @app.get("/api/server")
+    def server() -> dict:
+        # ``wq serve`` asks this before listening, to find a Worqueue already serving the same data/.
+        return {"app": SERVER_APP, "data": str(data.resolve())}
 
     @app.get("/api/queue")
     def queue() -> dict:
