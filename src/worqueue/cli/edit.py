@@ -20,6 +20,9 @@ _EDIT_OPTIONS = (
     "add_depends_on",
     "remove_depends_on",
     "clear_depends_on",
+    "add_label",
+    "remove_label",
+    "clear_labels",
     "body",
 )
 
@@ -49,6 +52,12 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "--remove-depends-on", type=int, action="append", default=[], metavar="<ID>", help="依存先から外す（繰り返し可）"
     )
     removal.add_argument("--clear-depends-on", action="store_true", help="依存先を空にする（--add-depends-on と一緒なら置き換え）")
+    parser.add_argument("--add-label", action="append", default=[], metavar="<名前>", help="ラベルを足す（繰り返し可）")
+    label_removal = parser.add_mutually_exclusive_group()
+    label_removal.add_argument(
+        "--remove-label", action="append", default=[], metavar="<名前>", help="ラベルを外す（繰り返し可）"
+    )
+    label_removal.add_argument("--clear-labels", action="store_true", help="ラベルを空にする（--add-label と一緒なら置き換え）")
     parser.add_argument("--body", metavar="<本文>", help="本文を置き換える（履歴は残す）")
     parser.add_argument("--reason", metavar="<理由>", help="変えたときに履歴に書く理由")
     add_json_option(parser)
@@ -77,6 +86,9 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         add_depends_on=tuple(args.add_depends_on),
         remove_depends_on=tuple(args.remove_depends_on),
         clear_depends_on=args.clear_depends_on,
+        add_labels=tuple(args.add_label),
+        remove_labels=tuple(args.remove_label),
+        clear_labels=args.clear_labels,
         body=args.body,
     )
     result = edit_task(data_dir(), args.id, edit, args.reason, now=clock.now())

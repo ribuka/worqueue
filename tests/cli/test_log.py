@@ -30,6 +30,7 @@ def test_log_appends_lines_to_the_history_in_one_commit_each(
         "assignee: me\n"
         "due: null\n"
         "depends_on: []\n"
+        "labels: []\n"
         f"created: '{now.isoformat()}'\n"
         "---\n"
         "\n"
@@ -97,3 +98,19 @@ def test_log_reports_a_missing_task(wq: Callable) -> None:
     result = wq("log", "99", "メモ", "--json")
 
     assert (result.code, json.loads(result.err)) == (1, {"error": "タスク 99 がありません"})
+
+
+def test_a_file_without_labels_is_read_and_written_back_with_none(
+    wq: Callable, data: Path, now: datetime
+) -> None:
+    """A task file without ``labels`` shows no labels, and writing it adds ``labels: []`` before ``created``."""
+    wq("add", "古いタスク", "--kind", "manage")
+    path = data / "tasks" / "1.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("labels: []\n", ""), encoding="utf-8")
+
+    shown = wq("show", "1", "--json")
+    logged = wq("log", "1", "追記")
+
+    assert (shown.code, json.loads(shown.out)["task"]["labels"]) == (0, [])
+    assert logged.code == 0
+    assert f"depends_on: []\nlabels: []\ncreated: '{now.isoformat()}'\n---\n" in path.read_text(encoding="utf-8")

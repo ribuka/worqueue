@@ -65,7 +65,7 @@ def test_edit_changes_several_fields_in_one_commit(
     created = now.astimezone().replace(microsecond=0).isoformat()
     assert front_matter(data, 2) == (
         "title: 見積もりを出す\nstatus: doing\nkind: implement\nassignee: 佐藤\ndue: 2026-12-01\n"
-        f"depends_on: [1, 3]\ncreated: '{created}'\n"
+        f"depends_on: [1, 3]\nlabels: []\ncreated: '{created}'\n"
     )
     text = (data / "tasks" / "2.md").read_text(encoding="utf-8")
     assert text.endswith(f"\n古い本文\n\n## 履歴\n\n- {stamp(now)} 作成\n- {stamp(now)} {description}: 佐藤さんに依頼\n")
@@ -102,14 +102,51 @@ def test_edit_clears_and_changes_the_due_date_and_dependencies(
 
 
 @pytest.mark.parametrize(
+    ("initial", "args", "labels", "entry"),
+    [
+        ([], ["--add-label", "バグ", "--add-label", " 調査 "], ["バグ", "調査"], "ラベル なし → バグ, 調査"),
+        (["バグ"], ["--add-label", "調査", "--add-label", "バグ", "--add-label", "調査"], ["バグ", "調査"],
+         "ラベル バグ → バグ, 調査"),
+        (["バグ", "調査"], ["--remove-label", "バグ", "--remove-label", "無い"], ["調査"], "ラベル バグ, 調査 → 調査"),
+        (["バグ"], ["--clear-labels"], [], "ラベル バグ → なし"),
+        (["バグ", "調査"], ["--clear-labels", "--add-label", "急ぎ"], ["急ぎ"], "ラベル バグ, 調査 → 急ぎ"),
+        (["バグ", "調査"], ["--clear-labels", "--add-label", "調査", "--add-label", "バグ"], ["調査", "バグ"],
+         "ラベル バグ, 調査 → 調査, バグ"),
+    ],
+    ids=["add", "add-present-and-twice", "remove", "clear", "replace", "reorder"],
+)  # fmt: skip
+def test_edit_adds_removes_and_replaces_labels(
+    wq: Callable,
+    data: Path,
+    now: datetime,
+    git: Git,
+    initial: list[str],
+    args: list[str],
+    labels: list[str],
+    entry: str,
+) -> None:
+    """``wq edit`` changes the labels as it does the dependencies, writing the change in the history and commit."""
+    wq("add", "a", "--kind", "manage", *(arg for label in initial for arg in ("--label", label)))
+
+    result = wq("edit", "1", *args, "--json")
+
+    assert (result.code, json.loads(result.out)["changed"]) == (0, ["labels"])
+    assert json.loads(result.out)["task"]["labels"] == labels
+    assert f"\ndepends_on: []\nlabels: [{', '.join(labels)}]\ncreated: " in front_matter(data, 1)
+    assert (data / "tasks" / "1.md").read_text(encoding="utf-8").endswith(f"- {stamp(now)} {entry}\n")
+    assert git(data, "log", "-1", "--format=%s") == f"edit 1: {entry}\n"
+
+
+@pytest.mark.parametrize(
     "args",
     [
         ["--due", "2026-12-01", "--no-due"],
         ["--remove-depends-on", "1", "--clear-depends-on"],
+        ["--remove-label", "バグ", "--clear-labels"],
         ["--status", "done"],
         ["--due", "2026-12-32"],
     ],
-    ids=["due-and-no-due", "remove-and-clear", "done", "bad-date"],
+    ids=["due-and-no-due", "remove-and-clear", "remove-and-clear-labels", "done", "bad-date"],
 )
 def test_edit_rejects_bad_arguments_with_usage_error(
     wq: Callable, tasks: None, data: Path, git: Git, args: list[str]
@@ -146,6 +183,12 @@ def test_edit_without_a_field_to_change_is_a_usage_error(
         ([], ["--body", "本文\n## 履歴\n- 偽の履歴"], "本文に「## 履歴」の行は入れられません"),
         ([], ["--body", "本文\r\n## 履歴\r\n- 偽の履歴"], "本文に「## 履歴」の行は入れられません"),
         ([], ["--body", "本文\r## 履歴\r- 偽の履歴"], "本文に「## 履歴」の行は入れられません"),
+        ([], ["--add-label", "バグ", "--remove-label", " バグ "], "ラベル バグ を足しつつ外すことはできません"),
+        ([], ["--add-label", " "], "ラベルが空です"),
+        ([], ["--add-label", "a\nb"], "ラベルに改行は入れられません"),
+        ([], ["--add-label", "a,b"], "ラベルに「,」は入れられません: a,b"),
+        ([], ["--remove-label", ""], "ラベルが空です"),
+        ([], ["--remove-label", "a,b"], "ラベルに「,」は入れられません: a,b"),
     ],
     ids=[
         "self",
@@ -158,6 +201,12 @@ def test_edit_without_a_field_to_change_is_a_usage_error(
         "body-heading",
         "body-heading-crlf",
         "body-heading-cr",
+        "add-and-remove-label",
+        "empty-label",
+        "label-newline",
+        "label-comma",
+        "empty-label-to-remove",
+        "label-to-remove-comma",
     ],
 )
 def test_edit_rejects_bad_values_without_writing(
@@ -280,8 +329,9 @@ def test_edit_body_to_empty(wq: Callable, tasks: None, data: Path, now: datetime
     [
         ["--status", "todo", "--reason", "理由"],
         ["--title", " 見積もる ", "--body", "古い本文", "--remove-depends-on", "9", "--no-due"],
+        ["--remove-label", "無い"],
     ],
-    ids=["status", "several"],
+    ids=["status", "several", "label-not-there"],
 )
 def test_edit_to_the_same_values_writes_and_commits_nothing(
     wq: Callable, tasks: None, data: Path, git: Git, args: list[str]

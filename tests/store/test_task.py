@@ -11,6 +11,7 @@ from worqueue.store.task import (
     Task,
     append_history,
     body_of,
+    check_label,
     initial_markdown,
     read_task,
     replace_body,
@@ -30,6 +31,7 @@ def make_task(now: datetime, **changes: object) -> Task:
         assignee="me",
         due=date(2026, 11, 27),
         depends_on=(38,),
+        labels=(),
         created="2026-11-24T09:10:00+09:00",
         markdown=initial_markdown("API のエンドポイントの命名をそろえる。", now),
     )
@@ -49,6 +51,7 @@ def test_write_task_writes_the_documented_form(data: Path, now: datetime) -> Non
         "assignee: me\n"
         "due: 2026-11-27\n"
         "depends_on: [38]\n"
+        "labels: []\n"
         "created: '2026-11-24T09:10:00+09:00'\n"
         "---\n"
         "\n"
@@ -67,6 +70,7 @@ def test_write_task_without_values_writes_null_and_empty_list(data: Path, now: d
     text = task_path(data, 42).read_text(encoding="utf-8")
     assert "due: null\n" in text
     assert "depends_on: []\n" in text
+    assert "labels: []\n" in text
     assert "---\n\n## 履歴\n\n- " in text
 
 
@@ -76,6 +80,58 @@ def test_read_task_returns_what_was_written(data: Path, now: datetime) -> None:
     write_task(data, task)
 
     assert read_task(data, 42) == task
+
+
+def test_read_task_returns_the_labels_that_were_written(data: Path, now: datetime) -> None:
+    """Label names YAML would read as other values come back as the same strings, in their order."""
+    task = make_task(now, labels=("バグ", "a: b", "123", "yes", "null", "[x]", "調査 中"))
+    write_task(data, task)
+
+    assert read_task(data, 42) == task
+
+
+def test_read_task_takes_a_file_without_labels_as_none(data: Path, now: datetime) -> None:
+    """A file written before labels existed is read with no labels."""
+    write_task(data, make_task(now))
+    path = task_path(data, 42)
+    path.write_text(path.read_text(encoding="utf-8").replace("labels: []\n", ""), encoding="utf-8")
+
+    assert read_task(data, 42).labels == ()
+
+
+@pytest.mark.parametrize(
+    "labels",
+    ["バグ", "null", "[1]", "['']", "[' ']", "[' バグ']", "['バグ ']", "['a,b']", '["a\\nb"]', '["a\\rb"]', "[バグ, バグ]"],
+    ids=["not-a-list", "null", "not-a-string", "empty", "blank", "leading-space", "trailing-space", "comma", "newline",
+         "carriage-return", "duplicate"],
+)  # fmt: skip
+def test_read_task_rejects_invalid_labels(data: Path, now: datetime, labels: str) -> None:
+    """Labels that are not distinct names as ``check_label`` returns them are an error naming the file."""
+    write_task(data, make_task(now))
+    path = task_path(data, 42)
+    path.write_text(path.read_text(encoding="utf-8").replace("labels: []", f"labels: {labels}"), encoding="utf-8")
+
+    with pytest.raises(WorqueueError, match=r"^tasks/42\.md: labels は") as excinfo:
+        read_task(data, 42)
+    assert "「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("", "ラベルが空です"), (" \t", "ラベルが空です"), ("a\nb", "ラベルに改行は入れられません"),
+     ("a\rb", "ラベルに改行は入れられません"), (" a,b ", "ラベルに「,」は入れられません: a,b")],
+    ids=["empty", "blank", "newline", "carriage-return", "comma"],
+)  # fmt: skip
+def test_check_label_rejects_an_invalid_name(name: str, message: str) -> None:
+    """``check_label`` refuses an empty name, a line break, and a comma."""
+    with pytest.raises(WorqueueError) as excinfo:
+        check_label(name)
+    assert str(excinfo.value) == message
+
+
+def test_check_label_strips_the_name_and_keeps_case_and_inner_spaces() -> None:
+    """``check_label`` removes surrounding whitespace only."""
+    assert check_label("  Bug 調査 ") == "Bug 調査"
 
 
 def test_read_task_accepts_unquoted_created(data: Path, now: datetime) -> None:

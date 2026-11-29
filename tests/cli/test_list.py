@@ -25,9 +25,9 @@ def test_list_prints_the_queue_as_an_aligned_table(wq: Callable, three_tasks: No
 
     assert result.code == 0
     assert result.out == (
-        "#  ID  STATUS   KIND    ASSIGNEE  DUE         TITLE\n"
-        "1  1   doing    manage  me        2026-11-24  リリースの判断\n"
-        "2  3   waiting  manage  佐藤      2026-11-27  API の設計をレビューする\n"
+        "#  ID  STATUS   KIND    ASSIGNEE  DUE         LABELS  TITLE\n"
+        "1  1   doing    manage  me        2026-11-24  -       リリースの判断\n"
+        "2  3   waiting  manage  佐藤      2026-11-27  -       API の設計をレビューする\n"
     )
 
 
@@ -47,6 +47,7 @@ def test_list_json_prints_the_shown_tasks(wq: Callable, three_tasks: None, now: 
                 "assignee": "me",
                 "due": "2026-11-24",
                 "depends_on": [],
+                "labels": [],
                 "created": now.isoformat(),
             },
             {
@@ -58,6 +59,7 @@ def test_list_json_prints_the_shown_tasks(wq: Callable, three_tasks: None, now: 
                 "assignee": "佐藤",
                 "due": "2026-11-27",
                 "depends_on": [1],
+                "labels": [],
                 "created": now.isoformat(),
             },
         ]
@@ -119,3 +121,83 @@ def test_list_reports_a_queued_task_without_a_file(wq: Callable, three_tasks: No
 
     assert result.code == 1
     assert "タスク 3" in result.err
+
+
+@pytest.fixture
+def labeled_tasks(wq: Callable) -> None:
+    """Create four tasks in the queue with labels, assignees, kinds, and statuses, and one done task."""
+    wq("add", "リリースの判断", "--kind", "manage", "--status", "doing", "--label", "バグ", "--label", "急ぎ")
+    wq("add", "API の設計", "--kind", "manage", "--assignee", "佐藤", "--status", "waiting", "--label", "バグ")
+    wq("add", "Api のテスト", "--kind", "implement", "--label", "急ぎ")
+    wq("add", "終わったバグ", "--kind", "manage", "--label", "バグ")
+    wq("done", "4")
+    wq("add", "ログを読む", "--kind", "implement", "--assignee", "佐藤")
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["--label", "バグ"], [(1, 1), (2, 2)]),
+        (["--label", "バグ", "--label", " 急ぎ "], [(1, 1)]),
+        (["--label", "Bug"], []),
+        (["--assignee", " 佐藤 "], [(2, 2), (4, 5)]),
+        (["--kind", "implement"], [(3, 3), (4, 5)]),
+        (["--status", "todo"], [(3, 3), (4, 5)]),
+        (["--search", "  api "], [(2, 2), (3, 3)]),
+        (["--kind", "manage", "--assignee", "佐藤", "--label", "バグ"], [(2, 2)]),
+    ],
+    ids=["label", "all-labels", "label-case", "assignee", "kind", "status", "search", "and"],
+)
+def test_list_narrows_the_queue_and_keeps_the_positions(
+    wq: Callable, labeled_tasks: None, args: list[str], expected: list[tuple[int, int]]
+) -> None:
+    """The conditions all apply, ``done`` tasks stay out, and positions are those of the whole queue."""
+    result = wq("list", *args, "--json")
+
+    assert result.code == 0
+    assert [(task["position"], task["id"]) for task in json.loads(result.out)["tasks"]] == expected
+
+
+def test_list_prints_the_labels_of_the_narrowed_queue(wq: Callable, labeled_tasks: None) -> None:
+    """The table has the labels joined by commas, or ``-``, before the title."""
+    result = wq("list", "--assignee", "佐藤")
+
+    assert result.code == 0
+    assert result.out == (
+        "#  ID  STATUS   KIND       ASSIGNEE  DUE  LABELS  TITLE\n"
+        "2  2   waiting  manage     佐藤      -    バグ    API の設計\n"
+        "4  5   todo     implement  佐藤      -    -       ログを読む\n"
+    )
+    assert wq("list", "--label", "急ぎ").out.splitlines()[1:] == [
+        "1  1   doing   manage     me        -    バグ, 急ぎ  リリースの判断",
+        "3  3   todo    implement  me        -    急ぎ        Api のテスト",
+    ]
+
+
+def test_list_says_when_no_task_matches(wq: Callable, labeled_tasks: None) -> None:
+    """A queue with tasks but none matching has its own message, and an empty list in JSON."""
+    assert wq("list", "--label", "無い").out == "条件に合うタスクはありません\n"
+    assert json.loads(wq("list", "--label", "無い", "--json").out) == {"tasks": []}
+
+
+def test_list_of_an_empty_queue_with_a_condition_says_the_queue_is_empty(wq: Callable) -> None:
+    """An empty queue is reported as empty whatever the condition."""
+    assert wq("list", "--label", "バグ").out == "キューは空です\n"
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [(["--label", " "], "ラベルが空です"), (["--assignee", ""], "担当が空です"), (["--search", " "], "検索の文字が空です")],
+    ids=["label", "assignee", "search"],
+)
+def test_list_rejects_an_empty_condition(wq: Callable, labeled_tasks: None, args: list[str], message: str) -> None:
+    """An empty label, assignee, or search text is exit code 1."""
+    result = wq("list", *args)
+
+    assert (result.code, result.out, result.err) == (1, "", f"{message}\n")
+
+
+@pytest.mark.parametrize("args", [["--kind", "other"], ["--status", "done"]], ids=["kind", "status"])
+def test_list_rejects_a_kind_or_status_out_of_its_values(wq: Callable, args: list[str]) -> None:
+    """A kind or status that is not one of the values (``done`` included) is an argument error."""
+    assert wq("list", *args).code == 2

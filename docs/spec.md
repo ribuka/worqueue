@@ -59,9 +59,23 @@
 | 担当 | 自分か、チームのメンバー（名前）か。メンバーに振った仕事も、自分が追いかける仕事として同じキューに載せる |
 | 期限 | 締め切りの日付（任意） |
 | 依存関係 | 終わるのを待っている他のタスク（任意、複数可） |
+| ラベル | 自由な文字列の名前（任意、複数可）。絞り込みに使う（下の「ラベル」。2026-11-29 決定。Issue #20） |
 
 - 理由：プレイングマネージャーの判断に要る「管理と実装のどちらに偏っているか」「誰の手にあるか」「いつまでか」「何に詰まっているか」を、それぞれ 1 項目で表せるようにするため。
 - 重要度や緊急度の項目は持たない。順位は手で並べた順で表す（下の「優先順位」）。
+
+### ラベル（2026-11-29 決定。Issue #20）
+
+- タスクは自由な文字列のラベルを持つ。ラベル・担当・種別・状態・タイトルの文字で絞り込める（`wq list` と Web UI の API。画面は後続の Issue）。
+  - 理由：Web UI で使ってみて、GitHub の issue の一覧のようにラベルを付けて絞り込みたくなった。エージェントも CLI で付け外しし、絞り込めるようにする。
+- ラベルの定義のファイルは持たない。どこかのタスクに付いているものがラベルである。色は Web UI が名前から決める（後続の Issue）。名前の一括変更・削除のコマンド（`wq label` のような名詞のコマンド）も持たない。
+  - 理由：作るものが少なく、管理の画面が要らない。打ち間違いで似たラベルが増えうるが受け入れる。
+- 名前の決まり（書くときも読むときも）：前後の空白を除いて、空でない・改行（`\n`・`\r`）を含まない・`,` を含まない。大文字・小文字は区別する（`Bug` と `bug` は別）。空白や日本語は使える。
+  - 理由：URL や将来の区切りに `,` を使えるように。
+  - 書くとき（`wq add`・`wq edit`・API）は前後の空白を除いてから確かめる（`store/task.py` の `check_label`）。エラー（終了コード 1、API は 400）：`ラベルが空です`・`ラベルに改行は入れられません`・`ラベルに「,」は入れられません: <名前>`。
+  - `wq edit --remove-label` と、API の `PATCH` の `labels` の名前も、足す名前と同じく確かめる（決まりに合わない名前はどのタスクにも付いていないので、黙って何もしないより打ち間違いを知らせる）。
+- 1 つのタスクの中の並びは付けた順。同じ名前は最初の 1 つを残す。
+- 複数のラベルで絞り込むと、すべてを持つタスク（AND）。理由：GitHub の `label:a label:b` と同じ。
 
 ## 優先順位（2026-11-22 ユーザー判断）
 
@@ -188,8 +202,9 @@ data/
 
 ### タスクのファイルの書き方（2026-11-23 ユーザー判断）
 
-- 項目の名前は英語：`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`created`。
-- `kind` は `manage`（管理）か `implement`（実装）。`assignee` は自分なら `me`、メンバーならその名前。`due` は日付（`YYYY-MM-DD`）、`created` はタイムゾーン付きの日時。
+- 項目の名前は英語：`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`created`（`store/task.py` の `FIELD_NAMES`）。
+- `kind` は `manage`（管理）か `implement`（実装）。`assignee` は自分なら `me`、メンバーならその名前。`due` は日付（`YYYY-MM-DD`）、`labels` はラベルの名前のリスト（例：`labels: [バグ, 調査]`）、`created` はタイムゾーン付きの日時。
+  - `labels` を `depends_on` の次、`created` の前に置く理由：項目を先に、作った日時を最後に保つ（2026-11-29 決定。Issue #20）。
 - 本文のあとに `## 履歴` の見出しを置き、`- <日時> <内容>` の箇条書きで追記する。
 
 例：
@@ -202,6 +217,7 @@ kind: manage        # manage（管理）か implement（実装）
 assignee: 佐藤       # me（自分）かメンバーの名前
 due: 2026-11-27
 depends_on: [38]
+labels: [設計]
 created: 2026-11-23T09:10:00+09:00
 ---
 
@@ -215,12 +231,15 @@ API のエンドポイントの命名と、エラーの形をそろえる。
 
 Worqueue が書くときの細部（2026-11-24 ユーザー判断）：
 
-- front matter は `yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, default_flow_style=None)` で書く（上の例のコメントは説明のためで、Worqueue は書かない）。7 つのキーを上の順で、いつもすべて書く。値がないとき、`due` は `null`、`depends_on` は `[]`。
+- front matter は `yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, default_flow_style=None)` で書く（上の例のコメントは説明のためで、Worqueue は書かない）。8 つのキーを上の順で、いつもすべて書く。値がないとき、`due` は `null`、`depends_on` と `labels` は `[]`。
   - 理由：エディタで直すときに、すべての項目が見える。
 - `created` は `datetime.now().astimezone().replace(microsecond=0).isoformat()` の文字列（引用符の有無は PyYAML に任せる。今は `'...'` で囲まれる）。読むときは、YAML が日時に変えても文字列でも受け付け、ISO 8601 の文字列に直す。
 - 本文が空のときは、front matter の閉じの `---` の次に空行を 1 つ置き、すぐ `## 履歴` を書く。
 - 履歴の 1 行は `- <YYYY-MM-DD HH:MM（ローカル時刻）> <内容>`。`wq add` は `作成` の 1 行を書く。
-- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
+- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`labels` が下の決まりに合わない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
+  - 「キーが足りない」の例外：`labels` のキーだけは無くてもよく、無ければ `[]` とする。他の 7 つのキーは必須。Worqueue が書き直すと `labels: []` が入る（2026-11-29 決定。Issue #20）。
+    - 理由：ラベルより前に作った既存のファイルを直さずに済む。「キーはすべて必須」に例外が 1 つできるが受け入れる。
+  - `labels` は、文字列のリストで、どの要素も上の「ラベル」の名前の決まりに合い（前後に空白があるものは合わない）、同じ名前が 2 回ないこと。合わなければ `labels は「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください: <値>`。
   - 未知のキーをエラーにする理由：あとで Worqueue がファイルを書き直すとき、黙って消してしまわないため。
 - Worqueue がタスクのファイルを書き直すとき（`wq move --reason`・`wq done`・`wq log`・`wq edit`）は、front matter を上と同じ `write_task` で書き直す。手で書いた front matter のコメントや書き方（引用符など）は残らない。Markdown（本文と履歴）はそのまま残し、末尾に履歴の行を足すだけ（2026-11-25 決定）。ただし `wq edit --body` だけは、本文（最初の `## 履歴` の行より前）を置き換える（下の「`wq edit <ID>`」）。
   - 理由：項目を書くところを 1 か所にする。コメントを残すには YAML を往復で保つライブラリが要り、依存が増える。手のコメントが消えることは受け入れる。
@@ -343,10 +362,11 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | メソッドとパス | 本体 | 成功の応答 |
 | --- | --- | --- |
 | `GET /api/queue` | — | `{"tasks": [<タスクの JSON>, ...], "version": <queue.md の版>, "task_versions": {"<ID>": <タスクのファイルの版>, ...}}` |
-| `GET /api/done` | — | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <done の件数>, "task_versions": {"<ID>": <版>, ...}}` |
+| `GET /api/done` | クエリ `label`（繰り返し可）・`assignee`・`kind`・`q` | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <合う done の件数>, "task_versions": {"<ID>": <版>, ...}}` |
+| `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>}, ...]}` |
 | `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>}` |
-| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`status`・`body` | 201 `{"task": ...}` |
-| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
+| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`status`・`body` | 201 `{"task": ...}` |
+| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
 | `POST /api/tasks/{id}/log` | `version`・`content` | `{"task": ...}` |
 | `POST /api/tasks/{id}/done` | `version`、`reason` | `{"task": ...}`（`position` は `null`） |
 | `POST /api/tasks/{id}/move` | `version`（`queue.md` の版）・`before`（ID か `null`＝末尾。必須） | `{"task": ..., "from": <from>}` |
@@ -354,9 +374,15 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - 応答の形は、対応する CLI の `--json` と同じ。
 - `task_versions` は、応答の `tasks` の各タスクのファイルの版（キーは ID の文字列）。かんばんで状態を変えるときに渡す。`tasks` の各要素の形を CLI の `--json` と同じに保つため、別の項目にする。
   - `GET /api/queue` は `queue.md` の版 → `queue.md` の ID ごとのタスクのファイルの版 → `list_queue` の順に読む。間で `queue.md` が変わり、`tasks` に版を読んでいない ID が出たら、その版は `"none"`（書き込みは 409 になる）。
-  - `GET /api/done` は `tasks/` のすべてのタスクのファイルの版 → `list_done` の順に読む。`tasks` は `list_done`（`done` のタスクを ID の大きい順。`store/ops.py`）の先頭 20 件、`total` はその件数。`data/` が無くても何も作らない。`list_done` はすべてのタスクのファイルを読むので、`done` でないタスクのファイルが壊れていても 400 になる。
-- 本体は pydantic（`web/bodies.py`）。未知のキーは 422。`PATCH` で省いた項目は変えない。`due: null` は期限を消す。それ以外の項目の `null` は 422。
+  - `GET /api/done` は `tasks/` のすべてのタスクのファイルの版 → `list_done` の順に読む。`tasks` は `list_done`（`done` のタスクを ID の大きい順。`store/ops.py`）のうちクエリの条件に合うものの先頭 20 件、`total` は合う件数。`data/` が無くても何も作らない。`list_done` はすべてのタスクのファイルを読むので、`done` でないタスクのファイルが壊れていても 400 になる。
+- `GET /api/done` のクエリ（2026-11-29 決定。Issue #20）：`label`（繰り返し可。すべてを持つ）・`assignee`（ちょうどこの名前）・`kind`・`q`（タイトルの文字。`wq list --search` と同じ比べ方）。どれも任意で、指定したものすべてに合うものだけ（AND）。条件は `store/ops.py` の `TaskFilter` で、値は `checked_filter` で確かめる（`wq list` と同じ）。`kind` が `manage`・`implement` 以外なら 400（`種別は manage, implement のどれかにしてください: <値>`）、`label`・`assignee`・`q` が前後の空白を除いて空なら 400（`ラベルが空です`・`担当が空です`・`検索の文字が空です`）。`status` のクエリは持たない（`done` だけなので）。
+  - 理由：かんばんの `done` の列でも、古い `done` のタスクがラベルで出るように、サーバーで絞ってから 20 件にする。
+- `GET /api/labels`（2026-11-29 決定。Issue #20）：`tasks/` のすべてのタスクのファイル（`done` を含む）のラベルと、それを持つタスクの数。並びは名前の Python の文字列の順。`data/` が無くても何も作らず `{"labels": []}`。読めないタスクのファイルがあれば 400（`GET /api/done` と同じ）。`store/ops.py` の `list_labels(data)` が数える。
+  - 理由：画面の選択で、`done` にしか残っていないラベルも選べるように。すべてのファイルを読むが、手で管理する数では問題にならない。
+- `GET /api/queue` は絞り込みを持たない。画面が手元で絞る。理由：キューは全件を読んでいるので、条件を変えるたびに読み直さずに済む。
+- 本体は pydantic（`web/bodies.py`）。未知のキーは 422。`PATCH` で省いた項目は変えない。`due: null` は期限を消す。それ以外の項目の `null` は 422。`labels` は文字列のリスト（`POST` の既定は `[]`）。
 - `PATCH` の `depends_on` は依存先の全体。`TaskEdit.depends_on` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルの依存先との差を、外す ID と足す ID にする（残る ID は今の順のまま、足す ID は指定の順で後ろに続く）。確かめるのは足す ID だけ。今からある依存先を確かめ直さないという `wq edit` の決まりを保つため。サーバーが照合の前にファイルを読まないので、画面を開いた後にファイルが消えたり壊れたりしても 409 になる。
+- `PATCH` の `labels` もラベルの全体。`depends_on` と同じく `TaskEdit.labels` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルのラベルとの差を、外す名前と足す名前にする（残る名前は今の順のまま、足す名前は指定の順で後ろに続く）。名前は `wq edit` と同じく確かめ、合わなければ 400（2026-11-29 決定。Issue #20）。
 - エラーは `{"error": "<メッセージ>"}`。`StaleError` は 409、その他の `WorqueueError`（タスクが無いときも）は 400。本体の型の誤りは FastAPI の既定の 422。
 - 守り（`web/guard.py`）：`Host` の名前が `127.0.0.1` か `localhost` でなければ 403（DNS rebinding を防ぐ）。GET・HEAD 以外で `Content-Type` が `application/json` でなければ 415（他のサイトのページからの書き込みはプリフライトが要るようになり、CORS を許さないので通らない）。トークンでの認証は持たない（自分専用の PC で使うため。ddviz のトークンは共有の RDP サーバーのため）。
 
@@ -409,6 +435,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `--assignee <名前>` | 既定は `me`。空ならエラー（終了コード 1） |
 | `--due <YYYY-MM-DD>` | 任意。`YYYY-MM-DD` の形で、`date.fromisoformat` で読めること |
 | `--depends-on <ID>` | 任意、繰り返し可。整数。存在しない ID はエラー（`タスク 99 がありません`、終了コード 1）。重複は最初の 1 つを残す |
+| `--label <名前>` | 任意、繰り返し可。上の「ラベル」の名前の決まり（前後の空白を除いてから確かめる）。重複は最初の 1 つを残す（2026-11-29 決定。Issue #20） |
 | `--status {todo,doing,waiting}` | 既定は `todo`。`done` は選べない（`done` のタスクはキューに載らないため） |
 | `--body <本文>` | 任意。既定は空。前後の空白を除く |
 | `--json` | 作ったタスクを JSON で出す |
@@ -421,19 +448,33 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 ### `wq list`（2026-11-24 ユーザー判断）
 
 - キューを上から表示する。キューにないタスクは出さない。キューに残っていても `status` が `done` のタスク（手で直した場合）は出さない。
+- 絞り込みのオプション（2026-11-29 決定。Issue #20）。どれも任意で、指定したものすべてに合うタスクだけを出す（AND）：
+
+| 引数 | 内容 |
+| --- | --- |
+| `--label <名前>` | 繰り返し可。指定したラベルをすべて持つタスク |
+| `--assignee <名前>` | 担当がちょうどこの名前 |
+| `--kind {manage,implement}` | 種別 |
+| `--status {todo,doing,waiting}` | 状態 |
+| `--search <文字>` | タイトルにこの文字を含む（`str.casefold()` で比べ、大文字・小文字を区別しない） |
+
+  - `--label`・`--assignee`・`--search` の値は前後の空白を除く。空なら `<名前>が空です`（`ラベル`・`担当`・`検索の文字`。終了コード 1）。`--kind`・`--status` の値の誤りは argparse の終了コード 2。条件は `store/ops.py` の `TaskFilter`（`labels`・`assignee`・`kind`・`status`・`search`）とその `matches(task)`、値の確かめは `checked_filter`（`GET /api/done` と共有）。
+  - タイトルの文字を大文字・小文字を区別せずに比べる理由：打ちやすさを優先する。
+  - `#`（`position`）は絞り込む前のキューでの位置のまま（番号を振り直さない）。理由：`wq move --to` の番号と同じ意味を保つ。
+  - `done` のタスクは出さない（今までどおり）。
 - 人向けの出力：
 
   ```
-  #  ID  STATUS   KIND       ASSIGNEE  DUE         TITLE
-  1  40  doing    manage     me        2026-11-24  リリースの判断
-  2  42  waiting  manage     佐藤      2026-11-27  API の設計をレビューする
-  3  38  todo     implement  me        -           仕様を書く
+  #  ID  STATUS   KIND       ASSIGNEE  DUE         LABELS      TITLE
+  1  40  doing    manage     me        2026-11-24  -           リリースの判断
+  2  42  waiting  manage     佐藤      2026-11-27  バグ, 調査  API の設計をレビューする
+  3  38  todo     implement  me        -           調査        仕様を書く
   ```
 
-  - 列は 2 つの空白で区切って左に揃える。幅は `unicodedata.east_asian_width` が `W`・`F` の文字を 2 として数える。最後の列（TITLE）は埋めない。期限がなければ `-`。
-  - 理由：属性の列が揃い、タイトルが長くても崩れない。
-  - キューが空（`data/` や `queue.md` がない場合も）なら `キューは空です` の 1 行。
-- JSON：`{"tasks": [<タスクの JSON>, ...]}`（空なら `{"tasks": []}`）。
+  - 列は 2 つの空白で区切って左に揃える。幅は `unicodedata.east_asian_width` が `W`・`F` の文字を 2 として数える。最後の列（TITLE）は埋めない。期限がなければ `-`。`LABELS` はラベルを `, ` でつなぎ、無ければ `-`。
+  - 理由：属性の列が揃い、タイトルが長くても崩れない。`LABELS` を `DUE` の次に置くのは TITLE を最後に保つため（ラベルが多いと行が長くなるが受け入れる）。
+  - キューが空（`data/` や `queue.md` がない場合も）なら、条件があっても `キューは空です` の 1 行。キューは空でないが絞り込みで 1 件も残らなければ `条件に合うタスクはありません` の 1 行。
+- JSON：`{"tasks": [<タスクの JSON>, ...]}`（空なら、また合うものが無ければ `{"tasks": []}`）。
   - 理由：あとで指摘や比率を横に足しても形が壊れない。
 
 ### `wq show`・`wq move`・`wq done`・`wq log`・`wq edit` の共通（2026-11-25 決定）
@@ -464,6 +505,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   ASSIGNEE:   佐藤
   DUE:        2026-11-27
   DEPENDS_ON: 38, 40
+  LABELS:     バグ, 調査
   CREATED:    2026-11-24T09:10:00+09:00
   POSITION:   2
 
@@ -475,7 +517,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   ```
 
   - 項目の行は `<名前>:` を 12 文字（`DEPENDS_ON: ` の長さ）に空白で埋め、値を続ける。名前は `wq list` の列名と同じ。
-  - `DUE` が無ければ `-`、`DEPENDS_ON` が空なら `-`、複数なら `, ` でつなぐ。`POSITION` は位置、無ければ `-`。
+  - `DUE` が無ければ `-`、`DEPENDS_ON` が空なら `-`、複数なら `, ` でつなぐ。`LABELS`（`DEPENDS_ON` の次。2026-11-29 決定。Issue #20）も、無ければ `-`、複数なら `, ` でつなぐ。`POSITION` は位置、無ければ `-`。
   - 項目の行の後に、空行 1 つと、Markdown の先頭と末尾の改行を除いたものを出す。それが空なら空行も出さない。
   - 理由：本文と履歴は書いたとおりに読める。
 - JSON：`{"task": <タスクの JSON に "markdown" を足したもの>}`。`"markdown"` は front matter の後の Markdown から先頭と末尾の改行を除いた文字列（本文と履歴を分けずにそのまま）。
@@ -557,6 +599,9 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `--add-depends-on <ID>` | 依存先に足す。繰り返し可 |
 | `--remove-depends-on <ID>` | 依存先から外す。繰り返し可 |
 | `--clear-depends-on` | 依存先を空にする。`--remove-depends-on` とは排他（終了コード 2）。`--add-depends-on` と一緒なら置き換え |
+| `--add-label <名前>` | ラベルを足す。繰り返し可（2026-11-29 決定。Issue #20。以下の 2 つも） |
+| `--remove-label <名前>` | ラベルを外す。繰り返し可 |
+| `--clear-labels` | ラベルを空にする。`--remove-label` とは排他（終了コード 2）。`--add-label` と一緒なら置き換え |
 | `--body <本文>` | 本文を置き換える。改行（CRLF・CR）を LF にそろえてから、前後の空白を除く。`--body ""` で空にする。複数行でもよい |
 | `--reason <理由>` | 任意。変えたときだけ履歴の行の末尾に書く。上の「共通」の理由の規則 |
 | `--json` | タスクと変えた項目を JSON で出す |
@@ -566,22 +611,23 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - `created` と ID は変えない。`title`・`status`・`kind`・`assignee` は必須の項目なので、消す方法は無い。
 - 新しい値：指定しなかった項目は今のまま。`depends_on` は、`--clear-depends-on` なら空、そうでなければ今の並びから始め、`--remove-depends-on` の ID を除き、`--add-depends-on` の ID を指定した順に、まだ無いものだけ末尾に足す。無い ID を外しても、もうある ID を足しても、エラーにしない。
   - 理由：エージェントがよくする「1 つ足す」に、今の並びを読まずに済む。まるごと置き換えだと、今の並びを読み落としたときに黙って依存を消してしまう。
+  - `labels` も同じ決まり：`--clear-labels` なら空から、そうでなければ今の並びから始め、`--remove-label` の名前を除き、`--add-label` の名前を指定した順に、まだ無いものだけ末尾に足す。無い名前を外しても、もうある名前を足しても、エラーにしない。名前は前後の空白を除いてから比べる。理由：既存のオプションと形をそろえる。
 - 確かめること（どれも終了コード 1、何も書かない）。この順に確かめる：
-  1. ロックの前に：タイトル・担当・理由の規則。本文に `## 履歴` だけの行があれば `本文に「## 履歴」の行は入れられません`（本文と履歴の境目が分からなくなるため）。同じ ID を足しつつ外せば `タスク <ID> を依存先に足しつつ外すことはできません`。
+  1. ロックの前に：タイトル・担当・理由の規則。本文に `## 履歴` だけの行があれば `本文に「## 履歴」の行は入れられません`（本文と履歴の境目が分からなくなるため）。同じ ID を足しつつ外せば `タスク <ID> を依存先に足しつつ外すことはできません`。`--add-label`・`--remove-label` の名前が上の「ラベル」の決まりに合わなければそのエラー。同じ名前を足しつつ外せば `ラベル <名前> を足しつつ外すことはできません`。
   2. ロックの後に：`<ID>` のファイルが無ければ `タスク <ID> がありません`。`--add-depends-on` の ID を順に、自分自身なら `タスク <ID> は自分自身に依存できません`、ファイルが無ければ `タスク <依存先> がありません`（`done` のタスクは足せる）、循環するなら `依存が循環します: <ID> → <依存先> → … → <ID>`。
   - 循環：足す ID から、各タスクのファイルの `depends_on` を並びの順に深さ優先でたどり、`<ID>` に着けば循環とする。`done` のタスクもたどる。ファイルが無い ID は行き止まり。理由：循環すると `wq suggest` の「着手できるようになった」がいつまでも出ない。最悪はすべてのタスクのファイルを読むが、手で管理する数では問題にならない。
   - もとからある依存先は確かめない。手で消したタスクを `--remove-depends-on` で外せるようにするため。
-- 変わったかどうか：項目ごとに今の値と比べる（`depends_on` は順も含める）。どれも同じなら、何も書かず、コミットもしない（終了コード 0）。`--reason` があっても履歴に書かない。`wq move` の同じ位置への移動と同じ扱い。
+- 変わったかどうか：項目ごとに今の値と比べる（`depends_on` と `labels` は順も含める）。どれも同じなら、何も書かず、コミットもしない（終了コード 0）。`--reason` があっても履歴に書かない。`wq move` の同じ位置への移動と同じ扱い。
   - 人向けの出力：`変えませんでした: <ID> <タイトル>（どの項目も今と同じ）`
 - 変えたとき：タスクのファイルに、新しい値と履歴の行を書く。次に、状態が `done` から `done` 以外になり、`queue.md` に `<ID>` が無ければ、`queue.md` の末尾に足して書く（`wq add` と同じく末尾。前にいた位置は覚えていない）。`queue.md` に手で残した行があればその位置に戻る。それ以外では `queue.md` を書かない（キューに無い `done` 以外のタスクも、キューには足さない）。
 - 本文：front matter の後の Markdown のうち、最初の `## 履歴` だけの行より前（`store/task.py` の `body_of`）。`--body` は、`## 履歴` の行があれば `\n` + （空でなければ `<本文>\n\n`）+ 見出しの行から末尾まで（そのまま）に、無ければ `\n<本文>\n`（空なら `\n`）に置き換える（`replace_body`）。見出しより前に手で書いたものは、本文として置き換わる。
-- 変更の文：変えた項目を次の順と書き方で `、` でつなぐ。`タイトル <前> → <後>`・`状態 <前> → <後>`・`種別 <前> → <後>`・`担当 <前> → <後>`・`期限 <前> → <後>`（無ければ `なし`）・`依存先 <前> → <後>`（ID を `, ` でつなぐ。空なら `なし`）・`本文を変更`（本文は長くなるうえ、差分は `data/` の git に残るので、前後の値を書かない）。
+- 変更の文：変えた項目を次の順と書き方で `、` でつなぐ。`タイトル <前> → <後>`・`状態 <前> → <後>`・`種別 <前> → <後>`・`担当 <前> → <後>`・`期限 <前> → <後>`（無ければ `なし`）・`依存先 <前> → <後>`（ID を `, ` でつなぐ。空なら `なし`）・`ラベル <前> → <後>`（名前を `, ` でつなぐ。空なら `なし`。例：`ラベル なし → バグ, 調査`）・`本文を変更`（本文は長くなるうえ、差分は `data/` の git に残るので、前後の値を書かない）。
   - 例：`状態 todo → doing、担当 me → 佐藤、依存先 なし → 38, 40`
 - 履歴の行：`<変更の文>`、`--reason` があれば `<変更の文>: <理由>`。
 - コミットのメッセージ：`edit <ID>: <変更の文>`（理由は入れない。`wq move` と同じ）。タイトルを変えると長くなるが、受け入れる。
 - 人向けの出力：`変えました: <ID> <タイトル>（<変更の文>）`（`<タイトル>` は変えた後）
-- JSON（どちらのときも）：`{"task": <タスクの JSON>, "changed": [<変えた項目の名前>, ...]}`。名前は上の順の `title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`body`。変えなかったときは `[]`。前の値は履歴とコミットに残るので入れない。
-- `store/ops.py` の `edit_task(data, task_id, edit: TaskEdit, reason, now, lock_timeout)` は `EditResult`（`task`・`position`・`changed`・`description`（変更の文））を返す。`TaskEdit` は変える値（`due` と `clear_due`、`remove_depends_on` と `clear_depends_on` の両方は `ValueError`）。
+- JSON（どちらのときも）：`{"task": <タスクの JSON>, "changed": [<変えた項目の名前>, ...]}`。名前は上の順の `title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`body`（`store/ops.py` の `EDIT_FIELDS`）。変えなかったときは `[]`。前の値は履歴とコミットに残るので入れない。
+- `store/ops.py` の `edit_task(data, task_id, edit: TaskEdit, reason, now, lock_timeout)` は `EditResult`（`task`・`position`・`changed`・`description`（変更の文））を返す。`TaskEdit` は変える値（`due` と `clear_due`、`remove_depends_on` と `clear_depends_on` の両方は `ValueError`）。ラベルは `add_labels`・`remove_labels`・`clear_labels`・`labels`（全体。API の `PATCH` が使う）で、`remove_labels` と `clear_labels` の両方、`labels` と他の 3 つの一緒の指定は `ValueError`（依存先の `depends_on` と同じ）。依存先とラベルの付け外し・全体の差の処理は、項目に依らない共通の処理（`_ListEdit` と `_edited_list`・`_difference`・`_check_list_options`）を使う。
 
 ### `wq suggest`（2026-11-26 決定。Issue #18）
 
@@ -634,6 +680,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `blocking` | `上の <ID>, <ID> が待っている` | `blocked_ids`（上で待っているタスクの ID。キューの順） |
 
 - JSON：`{"suggestions": [{"task": <タスクの JSON>, "reasons": [{"kind": "due_soon", "days_left": 2}, {"kind": "unblocked"}]}]}`。指摘のあるタスクだけをキューの順に並べ、`reasons` は 1 件以上。無ければ `{"suggestions": []}`。期限や依存先は `task` にあるので `reasons` に繰り返さない。
+  - `task` には `labels` も出る。ラベルは指摘の条件に関わらず、人向けの表と判定は変えない（2026-11-29 決定。Issue #20）。
   - 理由：エージェントが 1 件のタスクの指摘をまとめて読める。
 
 ### `wq serve`（2026-11-25 決定）
@@ -661,6 +708,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   "assignee": "佐藤",
   "due": "2026-11-27",
   "depends_on": [38],
+  "labels": ["バグ", "調査"],
   "created": "2026-11-24T09:10:00+09:00"
 }
 ```
@@ -668,6 +716,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - `position` と表の `#` は、`wq list` で出したタスクの中での 1 から始まる位置（出さなかった `done` のタスクは数えない）。`wq add` では、作ったタスクのその位置。
   - `position` は整数か `null`（2026-11-25 決定）。`wq list` で出すタスクでない（`done`、または `queue.md` に無い）ときは `null`。`wq list`・`wq add` ではいつも整数。`wq move` では動かした後の位置、`wq done` ではいつも `null`、`wq edit` では変えた後の位置か `null`。
   - 理由：`wq list` の位置と同じ意味のまま、`done` のタスクも同じ JSON の形で出せる。
+- `labels` はラベルの名前のリスト（付けた順）、無ければ `[]`（2026-11-29 決定。Issue #20）。`wq list`・`wq show`・`wq add`・`wq move`・`wq done`・`wq log`・`wq edit` の `--json`、`wq suggest --json` の各指摘の `task`、同じ形の Web UI の API の応答のすべてに出る。
 - `due` はなければ `null`。本文と履歴は含めない。`wq show` だけは、最後に `"markdown"`（本文と履歴）を足す（上の「`wq show <ID>`」）。
 
 ## CI（2026-11-25 決定）
@@ -716,13 +765,13 @@ src/worqueue/
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError
     paths.py       data/ の場所（WORQUEUE_DATA）
     atomic.py      一時ファイル + os.replace での書き込み
-    task.py        タスクの型、タスクのファイルの読み書き
+    task.py        タスクの型、タスクのファイルの読み書き、ラベルの名前の確かめ（check_label）
     queue.py       queue.md の読み書き
     ids.py         next_id
     config.py      config.toml
     lock.py        ロック（filelock）
     repo.py        git の確認・init・コミット
-    ops.py         操作（add、list、list_done、show、suggest、move、done、log、edit）。書く操作はロック → 読む → 書く → コミット
+    ops.py         操作（add、list、list_done、list_labels、show、suggest、move、done、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）
     suggest.py     並べ替えの指摘の判定（ファイルは読み書きしない）
     versions.py    ファイルの版（Web UI の変更の見分け）
   web/             Web UI のサーバー（FastAPI）。store を使い、cli を import しない

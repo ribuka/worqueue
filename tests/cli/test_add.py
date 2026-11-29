@@ -29,6 +29,7 @@ def test_add_writes_the_task_queue_and_next_id_in_one_commit(
         "assignee: 佐藤\n"
         "due: 2026-11-27\n"
         "depends_on: []\n"
+        "labels: []\n"
         f"created: '{now.isoformat()}'\n"
         "---\n"
         "\n"
@@ -63,6 +64,7 @@ def test_add_json_prints_the_task(wq: Callable, now: datetime) -> None:
             "assignee": "me",
             "due": None,
             "depends_on": [1],
+            "labels": [],
             "created": now.isoformat(),
         }
     }
@@ -111,4 +113,26 @@ def test_add_rejects_a_bad_title_with_exit_code_1(wq: Callable, data: Path, titl
 
     assert result.code == 1
     assert message in result.err
+    assert not data.exists()
+
+
+def test_add_label_keeps_the_order_and_the_first_of_duplicates(wq: Callable, data: Path) -> None:
+    """``--label`` is stripped, kept in the given order, and given twice kept once."""
+    result = wq("add", "a", "--kind", "manage", "--label", " バグ ", "--label", "調査", "--label", "バグ", "--json")
+
+    assert result.code == 0
+    assert json.loads(result.out)["task"]["labels"] == ["バグ", "調査"]
+    assert "\ndepends_on: []\nlabels: [バグ, 調査]\ncreated: " in (data / "tasks" / "1.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("label", "message"),
+    [(" ", "ラベルが空です"), ("a\nb", "ラベルに改行は入れられません"), ("a,b", "ラベルに「,」は入れられません: a,b")],
+    ids=["empty", "newline", "comma"],
+)
+def test_add_rejects_an_invalid_label_without_writing(wq: Callable, data: Path, label: str, message: str) -> None:
+    """An invalid label is exit code 1, and nothing is created."""
+    result = wq("add", "a", "--kind", "manage", "--label", "バグ", "--label", label)
+
+    assert (result.code, result.out, result.err) == (1, "", f"{message}\n")
     assert not data.exists()

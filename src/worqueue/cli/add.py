@@ -26,6 +26,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--depends-on", type=int, action="append", default=[], metavar="<ID>", help="依存先のタスクの ID（繰り返し可）"
     )
+    parser.add_argument("--label", action="append", default=[], metavar="<名前>", help="ラベル（繰り返し可）")
     parser.add_argument("--status", default="todo", choices=OPEN_STATUSES, help="状態。既定は todo")
     parser.add_argument("--body", default="", metavar="<本文>", help="本文")
     add_json_option(parser)
@@ -46,6 +47,7 @@ def run(args: argparse.Namespace) -> None:
         assignee=args.assignee,
         due=args.due,
         depends_on=tuple(args.depends_on),
+        labels=tuple(args.label),
         status=args.status,
         body=args.body,
     )
