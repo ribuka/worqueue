@@ -4,9 +4,9 @@
 import { taskRow } from "./queue.js";
 
 // Wires the pager (`pager`, with #closed-prev, #closed-range, and #closed-next) once and returns
-// {render(closed)}: `closed` is one page of GET /api/closed ({tasks, total, page, per_page}). `onOpen(id)` runs on a
-// click of a row, `onLabel(name)` on a chip, `onPage(page)` on 前へ or 次へ with the page to show.
-export function createClosedList(list, pager, { onOpen, onLabel, onPage }) {
+// {render(closed)}: `closed` is one page of GET /api/closed ({tasks, total, page, per_page}). `onPage(page)` runs on
+// 前へ or 次へ with the page to show; `onOpen`, `onLabel`, and `onBase` as taskRow says.
+export function createClosedList(list, pager, { onPage, ...handlers }) {
   let current = { tasks: [], total: 0, page: 1, per_page: 1 };
   const prev = pager.querySelector("#closed-prev");
   const next = pager.querySelector("#closed-next");
@@ -16,7 +16,7 @@ export function createClosedList(list, pager, { onOpen, onLabel, onPage }) {
 
   function render(closed) {
     current = closed;
-    list.replaceChildren(...closed.tasks.map((task) => taskRow(task, onOpen, onLabel)));
+    list.replaceChildren(...closed.tasks.map((task) => taskRow(task, handlers)));
     pager.hidden = closed.total <= closed.per_page;
     prev.disabled = closed.page <= 1;
     next.disabled = closed.page >= lastPage();

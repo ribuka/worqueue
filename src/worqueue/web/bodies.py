@@ -41,7 +41,7 @@ def _links(bodies: list[LinkBody]) -> tuple[Link, ...]:
 
 
 class NewTaskBody(_Body):
-    """``POST /api/tasks``: the task to create, as ``wq add`` takes it."""
+    """``POST /api/tasks``: the task to create, as ``wq add`` takes it, and the task it is made from."""
 
     title: str
     kind: str
@@ -52,6 +52,7 @@ class NewTaskBody(_Body):
     links: list[LinkBody] = []
     status: str = "todo"
     body: str = ""
+    based_on: int | None = None
 
     def to_new_task(self) -> NewTask:
         """Return the task for ``add_task``.
@@ -71,6 +72,7 @@ class NewTaskBody(_Body):
             links=_links(self.links),
             status=self.status,
             body=self.body,
+            based_on=self.based_on,
         )
 
 

@@ -766,3 +766,20 @@ def test_the_graph_with_a_broken_dependency_file_is_400(client: TestClient, data
 
     assert response.status_code == 400
     assert "tasks/1.md" in response.json()["error"]
+
+
+def test_adding_a_task_based_on_another_names_it_in_the_history(client: TestClient) -> None:
+    """``based_on`` is written in the history entry of the task created."""
+    source = add(client, "月次の報告")
+
+    created = add(client, "月次の報告（12 月）", based_on=source)
+
+    assert f"作成（{source} をもとに）" in client.get(f"/api/tasks/{created}").json()["history_html"]
+
+
+def test_adding_a_task_based_on_a_missing_task_is_400(client: TestClient, data: Path) -> None:
+    """``based_on`` naming no task is answered with 400, and nothing is created."""
+    response = client.post("/api/tasks", json={"title": "a", "kind": "manage", "based_on": 99})
+
+    assert (response.status_code, response.json()) == (400, {"error": "タスク 99 がありません"})
+    assert not (data / "tasks").exists()

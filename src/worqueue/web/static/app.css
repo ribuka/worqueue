@@ -228,6 +228,34 @@ details.menu > summary::after {
   color: var(--muted);
 }
 
+/* The ⋯ menu of a task: a small button without the ▾, its items opening to the left (it sits at the right end). */
+details.task-menu > summary {
+  padding: 0 6px;
+  border-color: transparent;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+details.task-menu > summary:hover,
+details.task-menu[open] > summary {
+  border-color: var(--border);
+}
+
+details.task-menu > summary::after {
+  content: none;
+}
+
+details.task-menu > .menu-body {
+  left: auto;
+  right: 0;
+  cursor: default;
+}
+
+/* The ⋯ menu at the right end of a row's first line. */
+.issue-head > .task-menu {
+  margin-left: auto;
+}
+
 .menu-body {
   position: absolute;
   z-index: 10;
@@ -638,6 +666,7 @@ details.menu > summary::after {
 }
 
 .card {
+  position: relative;
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -648,7 +677,20 @@ details.menu > summary::after {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.column[data-status="closed"] .card {
+/* A card with its ⋯ menu open is drawn above the cards after it, so that the menu's items are not hidden. */
+.card:has(> .task-menu[open]) {
+  z-index: 1;
+}
+
+/* The ⋯ menu at the top right of a card. */
+.card > .task-menu {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+/* A closed card is faded, but not its ⋯ menu, whose items stay readable. */
+.column[data-status="closed"] .card > :not(.task-menu) {
   opacity: 0.7;
 }
 

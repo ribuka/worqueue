@@ -36,20 +36,6 @@ export function labelChips(names, onClick = null) {
   return span;
 }
 
-// Keeps a drag of `element` (a draggable row or card) from starting on one of its chips, so that a chip only
-// clicks. Call it before adding the element's own dragstart listener.
-export function keepDragsOffChips(element) {
-  let onChip = false;
-  element.addEventListener("pointerdown", (event) => {
-    onChip = event.target instanceof Element && event.target.closest(".label") !== null;
-  });
-  element.addEventListener("dragstart", (event) => {
-    if (!onChip) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  });
-}
-
 // Returns whether `typed` (already trimmed) can be made a new label: not empty, without "," or a line break,
 // and not one of `names`.
 export function canCreate(typed, names) {

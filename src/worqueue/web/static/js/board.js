@@ -2,10 +2,12 @@
 // write: a move in the queue within a column, a status change between the open columns or out of the closed one
 // (reopening), or done.
 
-import { keepDragsOffChips, labelChips } from "./labels.js";
+import { keepDragsOffControls } from "./drag.js";
+import { labelChips } from "./labels.js";
 import { kindLabel, moveTarget } from "./queue.js";
 import { closedName, isClosed, statusMark } from "./status.js";
 import { suggestLine, suggestText } from "./suggest.js";
+import { taskMenu } from "./taskmenu.js";
 
 // The `data-status` of the column of the closed tasks.
 const CLOSED = "closed";
@@ -38,8 +40,8 @@ function showsColumn(column, status) {
 // `closedTotal` how many match, `reasons` the suggestions (a Map of reasonsById), shown on the cards of the open
 // columns. `onOpen(id)` runs on a click of a card, `onDrop(id, action, board)` on a drop that writes (see
 // dropAction), with the board drawn when it was dropped, so the write carries the versions of the files as the
-// cards show them. `onLabel(name)` runs on a click of a chip.
-export function createBoard(root, { onOpen, onDrop, onLabel }) {
+// cards show them. `onLabel(name)` runs on a click of a chip, `onBase(id)` on このタスクをもとに作る of a card's ⋯ menu.
+export function createBoard(root, { onDrop, ...handlers }) {
   let current = {
     tasks: [],
     shown: [],
@@ -78,7 +80,7 @@ export function createBoard(root, { onOpen, onDrop, onLabel }) {
       const tasks = status === CLOSED ? board.closed : board.shown.filter((t) => t.status === status);
       column.querySelector(".column-count").textContent = String(status === CLOSED ? board.closedTotal : tasks.length);
       const suggestion = (task) => (status === CLOSED ? null : suggestText(task, board.reasons));
-      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, suggestion(task), onOpen, onLabel)));
+      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, suggestion(task), handlers)));
       const more = column.querySelector(".more");
       if (more !== null) {
         const hidden = board.closedTotal - board.closed.length;
@@ -91,9 +93,9 @@ export function createBoard(root, { onOpen, onDrop, onLabel }) {
   return { render };
 }
 
-// Returns one card: its fields (a closed one with its mark) and label chips, the line of `suggestion` (none for
-// null), its click, and its drag.
-function card(task, suggestion, onOpen, onLabel) {
+// Returns one card: its fields (a closed one with its mark) and label chips, the ⋯ menu at its top right, the line of
+// `suggestion` (none for null), its click, and its drag.
+function card(task, suggestion, { onOpen, onLabel, onBase }) {
   const div = document.createElement("div");
   div.className = "card";
   div.dataset.id = String(task.id);
@@ -108,10 +110,10 @@ function card(task, suggestion, onOpen, onLabel) {
   const meta = document.createElement("div");
   meta.className = "card-meta muted";
   meta.textContent = [kindLabel(task.kind), task.assignee, task.due].filter((v) => v !== null).join(" · ");
-  div.append(head, title, labelChips(task.labels, onLabel), meta);
+  div.append(head, title, labelChips(task.labels, onLabel), meta, taskMenu(() => onBase(task.id)));
   if (suggestion !== null) div.append(suggestLine("card-suggest", suggestion));
   div.addEventListener("click", () => onOpen(task.id));
-  keepDragsOffChips(div);
+  keepDragsOffControls(div);
   div.addEventListener("dragstart", (event) => {
     event.dataTransfer.setData("text/plain", String(task.id));
     event.dataTransfer.effectAllowed = "move";
