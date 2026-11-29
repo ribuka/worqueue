@@ -25,10 +25,13 @@ from worqueue.store.task import (
     MY_ASSIGNEE,
     OPEN_STATUSES,
     STATUSES,
+    Link,
     Task,
     append_history,
     body_of,
+    check_link,
     checked_labels,
+    checked_links,
     history_line,
     initial_markdown,
     read_task,
@@ -58,6 +61,8 @@ class NewTask:
         IDs of existing tasks this task waits for. Duplicates keep the first.
     labels : tuple of str
         Label names, checked as ``check_label`` does. Duplicates keep the first.
+    links : tuple of Link
+        Links, checked as ``check_link`` does. A repeated location keeps the first.
     status : str
         Initial status, one of ``OPEN_STATUSES`` (a closed one would not be in the queue).
     body : str
@@ -70,6 +75,7 @@ class NewTask:
     due: date | None = None
     depends_on: tuple[int, ...] = ()
     labels: tuple[str, ...] = ()
+    links: tuple[Link, ...] = ()
     status: str = "todo"
     body: str = ""
 
@@ -98,12 +104,13 @@ def add_task(
     Raises
     ------
     WorqueueError
-        If the title or a label is invalid, a dependency does not exist, data/ is malformed,
+        If the title, a label, or a link is invalid, a dependency does not exist, data/ is malformed,
         git is unusable, the lock is not acquired, or the commit fails.
     """
     title = _one_line("タイトル", new.title)
     assignee = _one_line("担当", new.assignee)
     labels = checked_labels(new.labels)
+    links = checked_links(new.links)
     if new.kind not in KINDS:
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {new.kind}")
     if new.status not in OPEN_STATUSES:
@@ -124,6 +131,7 @@ def add_task(
             due=new.due,
             depends_on=depends_on,
             labels=labels,
+            links=links,
             created=now.astimezone().replace(microsecond=0).isoformat(),
             markdown=initial_markdown(new.body.strip(), now),
         )
@@ -730,6 +738,20 @@ class TaskEdit:
         as ``depends_on`` is. Not with ``add_labels``, ``remove_labels``, or
         ``clear_labels``. Every label name of the edit is checked as
         ``check_label`` does.
+    add_links : tuple of Link
+        Links to add to the end of the links, in order. A link whose location is
+        already there replaces that link (its name) where it is.
+    remove_links : tuple of str
+        Locations of the links to take out. Not with ``clear_links``.
+    clear_links : bool
+        Start the links from none (then ``add_links`` replaces them).
+    links : tuple of Link or None
+        The whole new list of links, resolved against the file read under the lock:
+        the links whose location is not in it are removed, the others keep their
+        place and take its name, and new locations are added in order. Not with
+        ``add_links``, ``remove_links``, or ``clear_links``. Every link and location
+        of the edit is checked as ``check_link`` does, so locations are compared
+        stripped.
     body : str or None
         New body, replacing the Markdown before the history. Surrounding whitespace
         is removed; empty for none.
@@ -749,10 +771,14 @@ class TaskEdit:
     remove_labels: tuple[str, ...] = ()
     clear_labels: bool = False
     labels: tuple[str, ...] | None = None
+    add_links: tuple[Link, ...] = ()
+    remove_links: tuple[str, ...] = ()
+    clear_links: bool = False
+    links: tuple[Link, ...] | None = None
     body: str | None = None
 
 
-EDIT_FIELDS = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "body")
+EDIT_FIELDS = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "links", "body")
 
 
 @dataclass(frozen=True)
@@ -777,6 +803,8 @@ class EditResult:
     position: int | None
     changed: tuple[str, ...]
     description: str
+# Fields whose change is written without the values before and after: long, and kept in data/'s git.
+_UNDESCRIBED_FIELDS = {"links": "リンクを変更", "body": "本文を変更"}
 _FIELD_LABELS = {
     "title": "タイトル",
     "status": "状態",
@@ -832,7 +860,8 @@ def edit_task(
     Raises
     ------
     WorqueueError
-        If a value or a label name is invalid, a label is both added and removed,
+        If a value, a label name, or a link is invalid, a label or a link's location
+        is both added and removed,
         a dependency to add is the task itself, does not
         exist, or makes a cycle, the task does not exist, data/ is malformed, git is
         unusable, the lock is not acquired, or the commit fails.
@@ -840,7 +869,7 @@ def edit_task(
     ValueError
         If ``edit`` sets both ``due`` and ``clear_due``, both ``remove_depends_on``
         and ``clear_depends_on``, or ``depends_on`` with another dependency option,
-        or the same for the labels.
+        or the same for the labels or the links.
     """
     edit = replace(
         edit,
@@ -849,6 +878,9 @@ def edit_task(
         add_labels=checked_labels(edit.add_labels),
         remove_labels=checked_labels(edit.remove_labels),
         labels=None if edit.labels is None else checked_labels(edit.labels),
+        add_links=checked_links(edit.add_links),
+        remove_links=tuple(dict.fromkeys(check_link(url).url for url in edit.remove_links)),
+        links=None if edit.links is None else checked_links(edit.links),
     )
     reason = _optional_one_line("理由", reason)
     edit = replace(edit, body=_checked_body(edit.body))
@@ -906,6 +938,7 @@ def _check_edit_options(edit: TaskEdit) -> None:
         lambda dependency: f"タスク {dependency} を依存先に足しつつ外すことはできません",
     )
     _check_list_options("labels", _label_change(edit), lambda label: f"ラベル {label} を足しつつ外すことはできません")
+    _check_list_options("links", _link_change(edit), lambda url: f"リンク {url} を足しつつ外すことはできません")
     if edit.status is not None and edit.status not in OPEN_STATUSES:
         raise WorqueueError(f"状態は {', '.join(OPEN_STATUSES)} のどれかにしてください: {edit.status}")
     if edit.kind is not None and edit.kind not in KINDS:
@@ -913,50 +946,71 @@ def _check_edit_options(edit: TaskEdit) -> None:
 
 
 @dataclass(frozen=True)
-class _ListEdit[T]:
-    """How ``TaskEdit`` changes one list field (``depends_on`` or ``labels``).
+class _ListEdit[T, K]:
+    """How ``TaskEdit`` changes one list field (``depends_on``, ``labels``, or ``links``).
+
+    Items are told apart by ``key``: the item itself, or a link's location.
 
     Attributes
     ----------
     add : tuple
-        Items to add to the end, in order, unless already there.
+        Items to add to the end, in order. One whose key is already there replaces
+        that item where it is.
     remove : tuple
-        Items to take out.
+        Keys of the items to take out.
     clear : bool
         Start from an empty list.
     whole : tuple or None
         The whole new list, resolved against the file read under the lock.
+    key : Callable
+        Returns an item's key.
     """
 
     add: tuple[T, ...]
-    remove: tuple[T, ...]
+    remove: tuple[K, ...]
     clear: bool
     whole: tuple[T, ...] | None
+    key: Callable[[T], K]
 
 
-def _dependency_change(edit: TaskEdit) -> _ListEdit[int]:
+def _itself[T](item: T) -> T:
+    """Return ``item``: the key of an item told apart by its value."""
+    return item
+
+
+def _link_location(link: Link) -> str:
+    """Return a link's location: the key a link is told apart by."""
+    return link.url
+
+
+def _dependency_change(edit: TaskEdit) -> _ListEdit[int, int]:
     """Return how ``edit`` changes ``depends_on``."""
-    return _ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on)
+    return _ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on, _itself)
 
 
-def _label_change(edit: TaskEdit) -> _ListEdit[str]:
+def _label_change(edit: TaskEdit) -> _ListEdit[str, str]:
     """Return how ``edit`` changes ``labels``."""
-    return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels)
+    return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels, _itself)
 
 
-def _check_list_options[T](field: str, change: _ListEdit[T], conflict: Callable[[T], str]) -> None:
+def _link_change(edit: TaskEdit) -> _ListEdit[Link, str]:
+    """Return how ``edit`` changes ``links``."""
+    return _ListEdit(edit.add_links, edit.remove_links, edit.clear_links, edit.links, _link_location)
+
+
+def _check_list_options[T, K](field: str, change: _ListEdit[T, K], conflict: Callable[[K], str]) -> None:
     """Raise if ``change`` has contradicting options for ``field``.
 
     ``ValueError`` for options a caller must not combine; ``WorqueueError`` with
-    ``conflict(item)`` for an item both added and removed.
+    ``conflict(key)`` for an item both added and removed.
     """
     if change.remove and change.clear:
         raise ValueError(f"TaskEdit cannot set both remove_{field} and clear_{field}")
     if change.whole is not None and (change.add or change.remove or change.clear):
         raise ValueError(f"TaskEdit cannot set {field} with another {field} option")
     for item in change.add:
-        if item in change.remove:
-            raise WorqueueError(conflict(item))
+        if change.key(item) in change.remove:
+            raise WorqueueError(conflict(change.key(item)))
 
 
 def _check_new_dependencies(data: Path, task_id: int, dependencies: tuple[int, ...]) -> None:
@@ -1002,32 +1056,50 @@ def _edited(task: Task, edit: TaskEdit) -> Task:
         due=None if edit.clear_due else task.due if edit.due is None else edit.due,
         depends_on=_edited_list(task.depends_on, _dependency_change(edit)),
         labels=_edited_list(task.labels, _label_change(edit)),
+        links=_edited_list(task.links, _link_change(edit)),
         markdown=markdown,
     )
 
 
 def _resolved(edit: TaskEdit, task: Task) -> TaskEdit:
-    """Return ``edit`` with the whole ``depends_on`` and ``labels`` turned into the items to remove and add."""
+    """Return ``edit`` with the whole ``depends_on``, ``labels``, and ``links`` turned into what to remove and add."""
     if edit.depends_on is not None:
-        add, remove = _difference(edit.depends_on, task.depends_on)
+        add, remove = _difference(task.depends_on, _dependency_change(edit))
         edit = replace(edit, depends_on=None, add_depends_on=add, remove_depends_on=remove)
     if edit.labels is not None:
-        add, remove = _difference(edit.labels, task.labels)
+        add, remove = _difference(task.labels, _label_change(edit))
         edit = replace(edit, labels=None, add_labels=add, remove_labels=remove)
+    if edit.links is not None:
+        add, remove = _difference(task.links, _link_change(edit))
+        edit = replace(edit, links=None, add_links=add, remove_links=remove)
     return edit
 
 
-def _difference[T](whole: tuple[T, ...], current: tuple[T, ...]) -> tuple[tuple[T, ...], tuple[T, ...]]:
-    """Return the items of ``whole`` not in ``current`` (to add) and of ``current`` not in ``whole`` (to remove)."""
-    return tuple(i for i in whole if i not in current), tuple(i for i in current if i not in whole)
+def _difference[T, K](current: tuple[T, ...], change: _ListEdit[T, K]) -> tuple[tuple[T, ...], tuple[K, ...]]:
+    """Return what turns ``current`` into ``change.whole``: the items to add, and the keys to remove.
+
+    The items of the whole list not in ``current`` are added (one whose key is
+    already there replaces that item), and the keys of ``current`` not in the whole
+    list are removed.
+    """
+    whole = change.whole or ()
+    keys = {change.key(i) for i in whole}
+    return tuple(i for i in whole if i not in current), tuple(change.key(i) for i in current if change.key(i) not in keys)
 
 
-def _edited_list[T](current: tuple[T, ...], change: _ListEdit[T]) -> tuple[T, ...]:
-    """Return a list field after ``change``: clear, remove, then add the missing items in order."""
+def _edited_list[T, K](current: tuple[T, ...], change: _ListEdit[T, K]) -> tuple[T, ...]:
+    """Return a list field after ``change``: clear, remove, replace the items whose key is added, then add the rest.
+
+    Of the items added with the same key, the first counts.
+    """
     if not (change.clear or change.remove or change.add):
         return current
-    kept = () if change.clear else tuple(i for i in current if i not in change.remove)
-    return kept + tuple(dict.fromkeys(i for i in change.add if i not in kept))
+    added: dict[K, T] = {}
+    for item in change.add:
+        added.setdefault(change.key(item), item)
+    kept = () if change.clear else tuple(added.get(change.key(i), i) for i in current if change.key(i) not in change.remove)
+    kept_keys = {change.key(i) for i in kept}
+    return kept + tuple(item for key, item in added.items() if key not in kept_keys)
 
 
 def _field_value(task: Task, name: str) -> object:
@@ -1037,8 +1109,8 @@ def _field_value(task: Task, name: str) -> object:
 
 def _describe_change(name: str, before: Task, after: Task) -> str:
     """Return how one field changed, as written in the history and the commit message."""
-    if name == "body":
-        return "本文を変更"
+    if name in _UNDESCRIBED_FIELDS:
+        return _UNDESCRIBED_FIELDS[name]
     return f"{_FIELD_LABELS[name]} {_field_text(getattr(before, name))} → {_field_text(getattr(after, name))}"
 
 

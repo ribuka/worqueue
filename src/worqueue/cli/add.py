@@ -3,7 +3,7 @@
 import argparse
 
 from worqueue.cli import clock
-from worqueue.cli.args import parse_date
+from worqueue.cli.args import add_link_option, parse_date, parse_links
 from worqueue.cli.output import add_json_option, print_json
 from worqueue.store.ops import NewTask, add_task
 from worqueue.store.paths import data_dir
@@ -27,17 +27,20 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "--depends-on", type=int, action="append", default=[], metavar="<ID>", help="依存先のタスクの ID（繰り返し可）"
     )
     parser.add_argument("--label", action="append", default=[], metavar="<名前>", help="ラベル（繰り返し可）")
+    add_link_option(parser, "--link", "リンク：URL か絶対パスと、任意の表示名（繰り返し可）")
     parser.add_argument("--status", default="todo", choices=OPEN_STATUSES, help="状態。既定は todo")
     parser.add_argument("--body", default="", metavar="<本文>", help="本文")
     add_json_option(parser)
-    parser.set_defaults(run=run)
+    parser.set_defaults(run=lambda args: run(parser, args))
 
 
-def run(args: argparse.Namespace) -> None:
+def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Carry out ``wq add``.
 
     Parameters
     ----------
+    parser : argparse.ArgumentParser
+        The parser of ``wq add``, to report a ``--link`` with too many values.
     args : argparse.Namespace
         Parsed arguments.
     """
@@ -48,6 +51,7 @@ def run(args: argparse.Namespace) -> None:
         due=args.due,
         depends_on=tuple(args.depends_on),
         labels=tuple(args.label),
+        links=parse_links(parser, "--link", args.link),
         status=args.status,
         body=args.body,
     )

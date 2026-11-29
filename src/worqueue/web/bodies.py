@@ -6,15 +6,38 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from worqueue.store.ops import NewTask, TaskEdit
-from worqueue.store.task import MY_ASSIGNEE
+from worqueue.store.task import MY_ASSIGNEE, Link
+from worqueue.web.opener import OpenAction
 
-_NOT_NULL_EDIT_FIELDS = ("title", "status", "kind", "assignee", "depends_on", "labels", "body", "reason")
+_NOT_NULL_EDIT_FIELDS = ("title", "status", "kind", "assignee", "depends_on", "labels", "links", "body", "reason")
 
 
 class _Body(BaseModel):
     """A request body: unknown keys are refused."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+class LinkBody(_Body):
+    """A link of a task: its location and, if any, its name to show."""
+
+    url: str
+    title: str | None = None
+
+    def to_link(self) -> Link:
+        """Return the link, unchecked (the data layer checks it).
+
+        Returns
+        -------
+        Link
+            The same values.
+        """
+        return Link(self.url, self.title)
+
+
+def _links(bodies: list[LinkBody]) -> tuple[Link, ...]:
+    """Return the links of a request body."""
+    return tuple(body.to_link() for body in bodies)
 
 
 class NewTaskBody(_Body):
@@ -26,6 +49,7 @@ class NewTaskBody(_Body):
     due: date | None = None
     depends_on: list[int] = []
     labels: list[str] = []
+    links: list[LinkBody] = []
     status: str = "todo"
     body: str = ""
 
@@ -44,6 +68,7 @@ class NewTaskBody(_Body):
             due=self.due,
             depends_on=tuple(self.depends_on),
             labels=tuple(self.labels),
+            links=_links(self.links),
             status=self.status,
             body=self.body,
         )
@@ -53,7 +78,8 @@ class EditBody(_Body):
     """``PATCH /api/tasks/{id}``: the fields to change. A field left out keeps its value.
 
     ``due`` may be null (remove the due date); the other fields may not.
-    ``depends_on`` is the whole new list of dependencies, ``labels`` of labels.
+    ``depends_on`` is the whole new list of dependencies, ``labels`` of labels,
+    ``links`` of links.
     """
 
     version: str
@@ -64,6 +90,7 @@ class EditBody(_Body):
     due: date | None = None
     depends_on: list[int] | None = None
     labels: list[str] | None = None
+    links: list[LinkBody] | None = None
     body: str | None = None
     reason: str | None = None
 
@@ -81,9 +108,9 @@ class EditBody(_Body):
         Returns
         -------
         TaskEdit
-            The fields given, with ``due: null`` as ``clear_due``. ``depends_on`` and
-            ``labels`` are passed whole: ``edit_task`` resolves them against the file
-            it reads under the lock, after checking the version.
+            The fields given, with ``due: null`` as ``clear_due``. ``depends_on``,
+            ``labels``, and ``links`` are passed whole: ``edit_task`` resolves them
+            against the file it reads under the lock, after checking the version.
         """
         return TaskEdit(
             title=self.title,
@@ -94,8 +121,16 @@ class EditBody(_Body):
             clear_due="due" in self.model_fields_set and self.due is None,
             depends_on=None if self.depends_on is None else tuple(self.depends_on),
             labels=None if self.labels is None else tuple(self.labels),
+            links=None if self.links is None else _links(self.links),
             body=self.body,
         )
+
+
+class OpenLinkBody(_Body):
+    """``POST /api/tasks/{id}/links/{index}/open``: the version of the task file read, and how to open the link."""
+
+    version: str
+    action: OpenAction
 
 
 class LogBody(_Body):

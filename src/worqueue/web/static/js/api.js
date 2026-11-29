@@ -54,6 +54,11 @@ export const addTask = (fields) => request("POST", "/api/tasks", fields);
 // Changes the given fields of a task; returns {task, changed}.
 export const editTask = (id, fields) => request("PATCH", `/api/tasks/${id}`, fields);
 
+// Asks the server to open a task's local link (its index in the task's file, read at `version`): "open" opens the
+// file or folder itself, "folder" its folder with it selected; returns {opened}.
+export const openLink = (id, version, index, action) =>
+  request("POST", `/api/tasks/${id}/links/${index}/open`, { version, action });
+
 // Adds one history entry; returns {task}.
 export const logTask = (id, version, content) => request("POST", `/api/tasks/${id}/log`, { version, content });
 

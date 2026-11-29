@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import yaml
 
@@ -19,12 +19,45 @@ KINDS = ("manage", "implement")
 # The assignee of a task that is my own, not handed to a member.
 MY_ASSIGNEE = "me"
 HISTORY_HEADING = "## 履歴"
-FIELD_NAMES = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "created")
-# Keys a task file may leave out, read as their empty value: files written before labels existed.
-_OPTIONAL_FIELD_NAMES = ("labels",)
+FIELD_NAMES = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "links", "created")
+# Keys a task file may leave out, read as their empty value: files written before labels or links existed.
+_OPTIONAL_FIELD_NAMES = ("labels", "links")
+# How a web link starts, compared without case; any other link is a Windows absolute path.
+_WEB_PREFIXES = ("http://", "https://")
 FRONT_MATTER_FENCE = "---"
 # A history entry's date; the time and the rest are free, so that lines written by hand count.
 _HISTORY_DATE = re.compile(r"^- ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:\s|$)")
+
+
+@dataclass(frozen=True)
+class Link:
+    """A task's link: a web page, or a local file or folder, with an optional name to show.
+
+    Attributes
+    ----------
+    url : str
+        Where it points: an ``http(s)://`` URL or a Windows absolute path.
+    title : str or None
+        The name to show instead of ``url``, or None for none.
+    """
+
+    url: str
+    title: str | None = None
+
+    @property
+    def is_web(self) -> bool:
+        """Whether ``url`` is an ``http(s)://`` URL (otherwise it is a local path)."""
+        return self.url.lower().startswith(_WEB_PREFIXES)
+
+    def summary(self) -> dict[str, object]:
+        """Return the link's JSON object.
+
+        Returns
+        -------
+        dict
+            ``{"url": <location>, "title": <name or None>}``.
+        """
+        return {"url": self.url, "title": self.title}
 
 
 @dataclass(frozen=True)
@@ -49,6 +82,8 @@ class Task:
         IDs of the tasks this task waits for.
     labels : tuple of str
         Label names in the order they were added, each as ``check_label`` returns it.
+    links : tuple of Link
+        Links in the order they were added, each as ``check_link`` returns it, their locations distinct.
     created : str
         Creation time as an ISO 8601 string with a time zone.
     markdown : str
@@ -63,6 +98,7 @@ class Task:
     due: date | None
     depends_on: tuple[int, ...]
     labels: tuple[str, ...]
+    links: tuple[Link, ...]
     created: str
     markdown: str
 
@@ -90,6 +126,7 @@ class Task:
             "due": self.due.isoformat() if self.due else None,
             "depends_on": list(self.depends_on),
             "labels": list(self.labels),
+            "links": [link.summary() for link in self.links],
             "created": self.created,
         }
 
@@ -141,6 +178,73 @@ def checked_labels(names: tuple[str, ...]) -> tuple[str, ...]:
         If a name is invalid, as ``check_label`` raises.
     """
     return tuple(dict.fromkeys(check_label(name) for name in names))
+
+
+def check_link(url: str, title: str | None = None) -> Link:
+    r"""Return a link to write, its location and name stripped and checked.
+
+    Parameters
+    ----------
+    url : str
+        The location as given: an ``http(s)://`` URL (in any case) or a Windows
+        absolute path (``C:\...``, ``C:/...``, ``\\server\share\...``).
+    title : str or None
+        The name to show as given, or None for none.
+
+    Returns
+    -------
+    Link
+        ``url`` and ``title`` without surrounding whitespace.
+
+    Raises
+    ------
+    WorqueueError
+        If the stripped location is empty, holds a line break, or is neither an
+        ``http(s)://`` URL nor a Windows absolute path, or the stripped name is
+        empty or holds a line break.
+    """
+    link = Link(url.strip(), None if title is None else title.strip())
+    if not link.url:
+        raise WorqueueError("リンクの場所が空です")
+    if _has_line_break(link.url):
+        raise WorqueueError("リンクの場所に改行は入れられません")
+    if not link.is_web and not PureWindowsPath(link.url).is_absolute():
+        raise WorqueueError(f"リンクは http(s):// の URL か絶対パスにしてください: {link.url}")
+    if link.title is not None and not link.title:
+        raise WorqueueError("リンクの表示名が空です")
+    if link.title is not None and _has_line_break(link.title):
+        raise WorqueueError("リンクの表示名に改行は入れられません")
+    return link
+
+
+def checked_links(links: tuple[Link, ...]) -> tuple[Link, ...]:
+    """Return links to write, each as ``check_link`` returns it, a repeated location keeping the first.
+
+    Parameters
+    ----------
+    links : tuple of Link
+        The links as given.
+
+    Returns
+    -------
+    tuple of Link
+        The checked links in their order, each location once.
+
+    Raises
+    ------
+    WorqueueError
+        If a link is invalid, as ``check_link`` raises.
+    """
+    checked: dict[str, Link] = {}
+    for link in links:
+        valid = check_link(link.url, link.title)
+        checked.setdefault(valid.url, valid)
+    return tuple(checked.values())
+
+
+def _has_line_break(text: str) -> bool:
+    """Return whether ``text`` holds LF or CR."""
+    return "\n" in text or "\r" in text
 
 
 def task_path(data: Path, task_id: int) -> Path:
@@ -369,6 +473,7 @@ def write_task(data: Path, task: Task) -> Path:
         "due": task.due,
         "depends_on": list(task.depends_on),
         "labels": list(task.labels),
+        "links": [_link_fields(link) for link in task.links],
         "created": task.created,
     }
     front_matter = yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, default_flow_style=None)
@@ -376,6 +481,11 @@ def write_task(data: Path, task: Task) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(path, f"{FRONT_MATTER_FENCE}\n{front_matter}{FRONT_MATTER_FENCE}\n{task.markdown}")
     return path
+
+
+def _link_fields(link: Link) -> dict[str, str]:
+    """Return a link as the front matter holds it: ``url``, and ``title`` only when it has one."""
+    return {"url": link.url} if link.title is None else {"url": link.url, "title": link.title}
 
 
 def read_task(data: Path, task_id: int) -> Task:
@@ -441,6 +551,7 @@ def _parse_task(task_id: int, text: str) -> Task:
         due=_due(fields["due"]),
         depends_on=_depends_on(fields["depends_on"]),
         labels=_labels(fields.get("labels", [])),
+        links=_links(fields.get("links", [])),
         created=_created(fields["created"]),
         markdown=markdown,
     )
@@ -504,6 +615,31 @@ def _is_label(value: object) -> bool:
         return check_label(value) == value
     except WorqueueError:
         return False
+
+
+def _links(value: object) -> tuple[Link, ...]:
+    """Return the ``links`` field: a list of links as written (``_link``), their locations distinct."""
+    links = [_link(v) for v in value] if isinstance(value, list) else [None]
+    valid = tuple(link for link in links if link is not None)
+    if len(valid) != len(links) or len({link.url for link in valid}) != len(valid):
+        raise _InvalidTaskError(f"links は url と任意の title を持つマッピングのリスト（url の重複なし）にしてください: {value!r}")
+    return valid
+
+
+def _link(value: object) -> Link | None:
+    """Return one link of the ``links`` field, or None unless it is ``url`` and an optional ``title`` as written.
+
+    As written means ``check_link`` returns it unchanged; a ``title`` of null is no name.
+    """
+    if not isinstance(value, dict) or "url" not in value or not set(value) <= {"url", "title"}:
+        return None
+    link = Link(value["url"], value.get("title"))
+    if not isinstance(link.url, str) or not isinstance(link.title, str | None):
+        return None
+    try:
+        return link if check_link(link.url, link.title) == link else None
+    except WorqueueError:
+        return None
 
 
 def _created(value: object) -> str:

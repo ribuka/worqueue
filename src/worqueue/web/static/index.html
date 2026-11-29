@@ -91,6 +91,7 @@
           <dt>期限</dt><dd id="detail-due"></dd>
           <dt>依存先</dt><dd id="detail-depends-on"></dd>
           <dt>ラベル</dt><dd id="detail-labels"></dd>
+          <dt>リンク</dt><dd><ul id="detail-links" class="links"></ul></dd>
         </dl>
         <div id="detail-body" class="markdown"></div>
       </div>
@@ -137,6 +138,11 @@
               </div>
             </details>
           </div>
+        </div>
+        <div class="wide link-field">
+          <span>リンク</span>
+          <ul id="edit-links" class="link-rows"></ul>
+          <button id="add-link" type="button">リンクを追加</button>
         </div>
         <label class="wide">本文 <textarea id="edit-body" rows="6"></textarea></label>
         <label class="wide">理由（任意） <input id="edit-reason"></label>

@@ -1,4 +1,4 @@
-"""Shared test setup: a temporary data/ and a git isolated from the user's configuration."""
+"""Shared test setup: a temporary data/, a git isolated from the user's configuration, and a recording opener."""
 
 import subprocess
 from collections.abc import Callable
@@ -46,3 +46,31 @@ def git() -> Callable[..., str]:
         return result.stdout
 
     return run
+
+
+
+class RecordingOpener:
+    """An ``Opener`` that records what it is asked to open in a list instead of opening it."""
+
+    def __init__(self, calls: list[tuple[str, str]]) -> None:
+        self.calls = calls
+
+    def open(self, path: str) -> None:
+        """Record ``("open", path)``."""
+        self.calls.append(("open", path))
+
+    def reveal(self, path: str) -> None:
+        """Record ``("reveal", path)``."""
+        self.calls.append(("reveal", path))
+
+
+@pytest.fixture
+def opened() -> list[tuple[str, str]]:
+    """Return the calls the ``opener`` fixture records: ``("open", path)`` or ``("reveal", path)``, in order."""
+    return []
+
+
+@pytest.fixture
+def opener(opened: list[tuple[str, str]]) -> RecordingOpener:
+    """Return an opener for the Web UI's app that records into ``opened``, so no test starts Explorer."""
+    return RecordingOpener(opened)

@@ -65,7 +65,7 @@ def test_edit_changes_several_fields_in_one_commit(
     created = now.astimezone().replace(microsecond=0).isoformat()
     assert front_matter(data, 2) == (
         "title: 見積もりを出す\nstatus: doing\nkind: implement\nassignee: 佐藤\ndue: 2026-12-01\n"
-        f"depends_on: [1, 3]\nlabels: []\ncreated: '{created}'\n"
+        f"depends_on: [1, 3]\nlabels: []\nlinks: []\ncreated: '{created}'\n"
     )
     text = (data / "tasks" / "2.md").read_text(encoding="utf-8")
     assert text.endswith(f"\n古い本文\n\n## 履歴\n\n- {stamp(now)} 作成\n- {stamp(now)} {description}: 佐藤さんに依頼\n")
@@ -132,9 +132,56 @@ def test_edit_adds_removes_and_replaces_labels(
 
     assert (result.code, json.loads(result.out)["changed"]) == (0, ["labels"])
     assert json.loads(result.out)["task"]["labels"] == labels
-    assert f"\ndepends_on: []\nlabels: [{', '.join(labels)}]\ncreated: " in front_matter(data, 1)
+    assert f"\ndepends_on: []\nlabels: [{', '.join(labels)}]\nlinks: []\ncreated: " in front_matter(data, 1)
     assert (data / "tasks" / "1.md").read_text(encoding="utf-8").endswith(f"- {stamp(now)} {entry}\n")
     assert git(data, "log", "-1", "--format=%s") == f"edit 1: {entry}\n"
+
+
+@pytest.mark.parametrize(
+    ("initial", "args", "links"),
+    [
+        ([], ["--add-link", "https://a", " 設計書 ", "--add-link", r" C:\x "],
+         [{"url": "https://a", "title": "設計書"}, {"url": r"C:\x", "title": None}]),
+        ([["https://a", "設計書"], [r"C:\x"]], ["--add-link", "https://a", "新しい名前"],
+         [{"url": "https://a", "title": "新しい名前"}, {"url": r"C:\x", "title": None}]),
+        ([["https://a", "設計書"], [r"C:\x"]], ["--add-link", "https://a"],
+         [{"url": "https://a", "title": None}, {"url": r"C:\x", "title": None}]),
+        ([["https://a", "設計書"], [r"C:\x"]], ["--remove-link", r" C:\x ", "--remove-link", r"C:\無い"],
+         [{"url": "https://a", "title": "設計書"}]),
+        ([["https://a", "設計書"], [r"C:\x"]], ["--clear-links"], []),
+        ([["https://a", "設計書"], [r"C:\x"]], ["--clear-links", "--add-link", r"C:\x", "x"],
+         [{"url": r"C:\x", "title": "x"}]),
+    ],
+    ids=["add", "retitle", "untitle", "remove", "clear", "replace"],
+)  # fmt: skip
+def test_edit_adds_retitles_removes_and_replaces_links(
+    wq: Callable,
+    data: Path,
+    now: datetime,
+    git: Git,
+    initial: list[list[str]],
+    args: list[str],
+    links: list[dict],
+) -> None:
+    """``wq edit`` changes the links as it does the labels; adding a location already there renames it in place."""
+    wq("add", "a", "--kind", "manage", *(arg for link in initial for arg in ("--link", *link)))
+
+    result = wq("edit", "1", *args, "--json")
+
+    assert (result.code, json.loads(result.out)["changed"]) == (0, ["links"])
+    assert json.loads(result.out)["task"]["links"] == links
+    assert (data / "tasks" / "1.md").read_text(encoding="utf-8").endswith(f"- {stamp(now)} リンクを変更\n")
+    assert git(data, "log", "-1", "--format=%s") == "edit 1: リンクを変更\n"
+
+
+def test_edit_add_link_with_the_same_name_changes_nothing(wq: Callable, data: Path, git: Git) -> None:
+    """Adding a link that is already there with the same name writes and commits nothing."""
+    wq("add", "a", "--kind", "manage", "--link", "https://a", "設計書")
+
+    result = wq("edit", "1", "--add-link", "https://a", "設計書", "--json")
+
+    assert (result.code, json.loads(result.out)["changed"]) == (0, [])
+    assert commit_count(git, data) == 1
 
 
 @pytest.mark.parametrize(
@@ -143,11 +190,14 @@ def test_edit_adds_removes_and_replaces_labels(
         ["--due", "2026-12-01", "--no-due"],
         ["--remove-depends-on", "1", "--clear-depends-on"],
         ["--remove-label", "バグ", "--clear-labels"],
+        ["--remove-link", r"C:\x", "--clear-links"],
+        ["--add-link", r"C:\x", "名前", "余り"],
         ["--status", "done"],
         ["--status", "canceled"],
         ["--due", "2026-12-32"],
     ],
-    ids=["due-and-no-due", "remove-and-clear", "remove-and-clear-labels", "done", "canceled", "bad-date"],
+    ids=["due-and-no-due", "remove-and-clear", "remove-and-clear-labels", "remove-and-clear-links", "link-values",
+         "done", "canceled", "bad-date"],
 )
 def test_edit_rejects_bad_arguments_with_usage_error(
     wq: Callable, tasks: None, data: Path, git: Git, args: list[str]
@@ -190,6 +240,10 @@ def test_edit_without_a_field_to_change_is_a_usage_error(
         ([], ["--add-label", "a,b"], "ラベルに「,」は入れられません: a,b"),
         ([], ["--remove-label", ""], "ラベルが空です"),
         ([], ["--remove-label", "a,b"], "ラベルに「,」は入れられません: a,b"),
+        ([], ["--add-link", r"C:\x", "--remove-link", r" C:\x "], r"リンク C:\x を足しつつ外すことはできません"),
+        ([], ["--add-link", "relative"], "リンクは http(s):// の URL か絶対パスにしてください: relative"),
+        ([], ["--add-link", "https://a", " "], "リンクの表示名が空です"),
+        ([], ["--remove-link", ""], "リンクの場所が空です"),
     ],
     ids=[
         "self",
@@ -208,6 +262,10 @@ def test_edit_without_a_field_to_change_is_a_usage_error(
         "label-comma",
         "empty-label-to-remove",
         "label-to-remove-comma",
+        "add-and-remove-link",
+        "relative-link",
+        "empty-link-title",
+        "empty-link-to-remove",
     ],
 )
 def test_edit_rejects_bad_values_without_writing(

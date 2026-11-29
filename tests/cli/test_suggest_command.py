@@ -86,6 +86,7 @@ def test_suggest_json_prints_each_task_with_its_reasons(
                     "due": None,
                     "depends_on": [],
                     "labels": [],
+                    "links": [],
                     "created": now.isoformat(),
                 },
                 "reasons": [{"kind": "blocking", "blocked_ids": [2]}],
@@ -101,6 +102,7 @@ def test_suggest_json_prints_each_task_with_its_reasons(
                     "due": "2026-12-05",
                     "depends_on": [1],
                     "labels": [],
+                    "links": [],
                     "created": now.isoformat(),
                 },
                 "reasons": [

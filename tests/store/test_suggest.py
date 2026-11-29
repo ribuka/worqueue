@@ -32,6 +32,7 @@ def task(task_id: int, **fields: object) -> Task:
         due=None,
         depends_on=(),
         labels=(),
+        links=(),
         created=CREATED,
         markdown="\n",
     )

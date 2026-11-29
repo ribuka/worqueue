@@ -2,7 +2,8 @@
 
 Every write goes through ``worqueue.store.ops`` (one operation, one commit), with the
 version of the file the page read, so a file changed after the page read it is not
-overwritten (409).
+overwritten (409). Opening a task's local link checks the version the same way, so
+that its index names the link the page showed.
 """
 
 from collections.abc import Callable
@@ -39,17 +40,30 @@ from worqueue.store.task import (
     task_ids,
     task_path,
 )
-from worqueue.store.versions import MISSING_VERSION, FileVersion, file_version
-from worqueue.web.bodies import CloseBody, EditBody, LogBody, MoveBody, NewTaskBody
+from worqueue.store.versions import (
+    MISSING_VERSION,
+    FileVersion,
+    check_versions,
+    file_version,
+)
+from worqueue.web.bodies import (
+    CloseBody,
+    EditBody,
+    LogBody,
+    MoveBody,
+    NewTaskBody,
+    OpenLinkBody,
+)
 from worqueue.web.guard import RequestGuard
 from worqueue.web.markdown import render_markdown
+from worqueue.web.opener import Opener, SystemOpener, open_link
 
 STATIC = Path(__file__).parent / "static"
 # How many matching closed tasks one page of ``GET /api/closed`` holds, the largest ID first.
 CLOSED_PER_PAGE = 100
 
 
-def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
+def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = None) -> FastAPI:
     """Return the Web UI's application for a data/ directory.
 
     Parameters
@@ -59,6 +73,9 @@ def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
     now : Callable[[], datetime]
         Returns the current time: for the history entries of writes, and for the day
         the suggestions are judged on (its local date).
+    opener : Opener or None
+        Opens the tasks' local links; None for ``SystemOpener`` (Explorer and the
+        default applications). Tests pass one that records the calls.
 
     Returns
     -------
@@ -78,6 +95,7 @@ def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
 
     _add_read_routes(app, data, now)
     _add_write_routes(app, data, now)
+    _add_open_route(app, data, SystemOpener() if opener is None else opener)
     return app
 
 
@@ -199,6 +217,22 @@ def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> 
         expected = (FileVersion(data / QUEUE_FILE, body.version),)
         moved, start, end = move_task(data, task_id, target, None, now(), expected=expected)
         return {"task": moved.summary(end), "from": start}
+
+
+def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:
+    """Add the route that opens a task's local link, named by its index in the task's file."""
+
+    @app.post("/api/tasks/{task_id}/links/{index}/open")
+    def open_task_link(task_id: int, index: int, body: OpenLinkBody) -> dict:
+        # Not a write: no lock. The version, checked after the read (a change in between
+        # makes it stale), keeps the index on the link the page showed.
+        found, _ = show_task(data, task_id)
+        check_versions(data, (FileVersion(task_path(data, task_id), body.version),))
+        if not 0 <= index < len(found.links):
+            raise WorqueueError(f"リンク {index} がありません")
+        link = found.links[index]
+        open_link(link, body.action, opener)
+        return {"opened": link.url}
 
 
 def _task_versions(data: Path, ids: list[int]) -> dict[int, str]:

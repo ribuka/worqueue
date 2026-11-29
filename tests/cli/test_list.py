@@ -48,6 +48,7 @@ def test_list_json_prints_the_shown_tasks(wq: Callable, three_tasks: None, now: 
                 "due": "2026-11-24",
                 "depends_on": [],
                 "labels": [],
+                "links": [],
                 "created": now.isoformat(),
             },
             {
@@ -60,6 +61,7 @@ def test_list_json_prints_the_shown_tasks(wq: Callable, three_tasks: None, now: 
                 "due": "2026-11-27",
                 "depends_on": [1],
                 "labels": [],
+                "links": [],
                 "created": now.isoformat(),
             },
         ]

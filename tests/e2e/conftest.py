@@ -10,14 +10,15 @@ import pytest
 import uvicorn
 
 from worqueue.web.app import create_app
+from worqueue.web.opener import Opener
 
 START_TIMEOUT_SECONDS = 10
 
 
 @pytest.fixture
-def server(data: Path, now: datetime) -> Iterator[str]:
+def server(data: Path, now: datetime, opener: Opener) -> Iterator[str]:
     """Serve the app on ``data`` in a thread until the test ends, and return its URL."""
-    config = uvicorn.Config(create_app(data, lambda: now), host="127.0.0.1", port=0, log_level="warning")
+    config = uvicorn.Config(create_app(data, lambda: now, opener), host="127.0.0.1", port=0, log_level="warning")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

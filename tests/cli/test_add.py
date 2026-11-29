@@ -30,6 +30,7 @@ def test_add_writes_the_task_queue_and_next_id_in_one_commit(
         "due: 2026-11-27\n"
         "depends_on: []\n"
         "labels: []\n"
+        "links: []\n"
         f"created: '{now.isoformat()}'\n"
         "---\n"
         "\n"
@@ -65,6 +66,7 @@ def test_add_json_prints_the_task(wq: Callable, now: datetime) -> None:
             "due": None,
             "depends_on": [1],
             "labels": [],
+            "links": [],
             "created": now.isoformat(),
         }
     }
@@ -123,7 +125,41 @@ def test_add_label_keeps_the_order_and_the_first_of_duplicates(wq: Callable, dat
 
     assert result.code == 0
     assert json.loads(result.out)["task"]["labels"] == ["バグ", "調査"]
-    assert "\ndepends_on: []\nlabels: [バグ, 調査]\ncreated: " in (data / "tasks" / "1.md").read_text(encoding="utf-8")
+    assert "\ndepends_on: []\nlabels: [バグ, 調査]\nlinks: []\ncreated: " in (data / "tasks" / "1.md").read_text(encoding="utf-8")
+
+
+def test_add_link_takes_a_location_and_an_optional_name(wq: Callable, data: Path) -> None:
+    """``--link`` takes a location and a name or not, in the given order, a repeated location kept once."""
+    result = wq(
+        "add", "t", "--kind", "implement", "--link", "https://a", "設計書", "--link", r"C:\x", "--link", "https://a", "b",
+        "--json",
+    )  # fmt: skip
+
+    assert result.code == 0
+    assert json.loads(result.out)["task"]["links"] == [
+        {"url": "https://a", "title": "設計書"},
+        {"url": r"C:\x", "title": None},
+    ]
+    text = (data / "tasks" / "1.md").read_text(encoding="utf-8")
+    assert "\nlinks:\n- {url: 'https://a', title: 設計書}\n- {url: 'C:\\x'}\ncreated: " in text
+
+
+def test_add_link_with_three_values_is_a_usage_error(wq: Callable, data: Path) -> None:
+    """``--link`` takes one or two values."""
+    result = wq("add", "t", "--kind", "implement", "--link", "https://a", "b", "c")
+
+    assert result.code == 2
+    assert "--link は <場所> [<表示名>] にしてください" in result.err
+    assert not data.exists()
+
+
+def test_add_rejects_an_invalid_link_without_writing(wq: Callable, data: Path) -> None:
+    """A link that is neither a web URL nor an absolute path is exit code 1, and nothing is created."""
+    result = wq("add", "t", "--kind", "implement", "--link", r"relative\path")
+
+    assert (result.code, result.out) == (1, "")
+    assert result.err == "リンクは http(s):// の URL か絶対パスにしてください: relative\\path\n"
+    assert not data.exists()
 
 
 @pytest.mark.parametrize(

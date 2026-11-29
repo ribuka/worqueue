@@ -35,6 +35,7 @@ def test_show_prints_the_fields_body_and_history(wq: Callable, tasks: None, now:
         "DUE:        2026-11-27\n"
         "DEPENDS_ON: 1, 2\n"
         "LABELS:     バグ, 調査\n"
+        "LINKS:      -\n"
         f"CREATED:    {now.isoformat()}\n"
         "POSITION:   3\n"
         "\n"
@@ -60,6 +61,7 @@ def test_show_prints_dashes_for_missing_values(wq: Callable, tasks: None, now: d
         "DUE:        -\n"
         "DEPENDS_ON: -\n"
         "LABELS:     -\n"
+        "LINKS:      -\n"
         f"CREATED:    {now.isoformat()}\n"
         "POSITION:   4\n"
         "\n"
@@ -67,6 +69,16 @@ def test_show_prints_dashes_for_missing_values(wq: Callable, tasks: None, now: d
         "\n"
         f"- {now.strftime('%Y-%m-%d %H:%M')} 作成\n"
     )
+
+
+def test_show_prints_one_link_a_line_indented_to_the_values(wq: Callable) -> None:
+    """``LINKS:`` has its first link on its line and the others indented, each the name and location or the location."""
+    wq("add", "t", "--kind", "implement", "--link", "https://a", "設計書", "--link", r"C:\x", "--link", r"\\srv\s")
+
+    result = wq("show", "1")
+
+    assert result.code == 0
+    assert "\nLABELS:     -\nLINKS:      設計書 https://a\n            C:\\x\n            \\\\srv\\s\nCREATED:" in result.out
 
 
 def test_show_prints_no_blank_line_without_markdown(wq: Callable, tasks: None, data: Path) -> None:
@@ -97,6 +109,7 @@ def test_show_json_prints_the_task_with_its_markdown(wq: Callable, tasks: None, 
             "due": "2026-11-27",
             "depends_on": [1, 2],
             "labels": ["バグ", "調査"],
+            "links": [],
             "created": now.isoformat(),
             "markdown": f"命名をそろえる。\n\n## 履歴\n\n- {now.strftime('%Y-%m-%d %H:%M')} 作成",
         }
