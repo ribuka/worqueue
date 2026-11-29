@@ -1,11 +1,12 @@
 // Wires the page together: switches between the views and the filter in the URL's hash, loads them, and runs
 // each write with its error shown and the page refreshed.
 
-import { doneTask, editTask, getDone, getLabels, getQueue, getSuggest, moveTask } from "./api.js";
+import { doneTask, editTask, getDone, getGraph, getLabels, getQueue, getSuggest, moveTask } from "./api.js";
 import { setUpAddForm } from "./addform.js";
 import { createBoard } from "./board.js";
 import { createDetail } from "./detail.js";
 import { createFilterBar, hashOf, isFiltered, matches, NO_FILTER, parseHash, withLabel } from "./filter.js";
+import { createGraph } from "./graph.js";
 import { closeMenusOutside } from "./menu.js";
 import { ratioText, renderQueue } from "./queue.js";
 import { reasonsById } from "./suggest.js";
@@ -37,8 +38,14 @@ function filterByLabel(name) {
   go({ filter: withLabel(filter, name) });
 }
 
-// Returns the tasks of the queue that match the filter.
-const shownTasks = () => queue.tasks.filter((task) => matches(task, filter));
+// The views and their buttons. The graph does not narrow by the filter: it hides the filter bar.
+const VIEWS = { list: "view-list", board: "view-board", graph: "view-graph" };
+
+// Returns the filter the view narrows by: none on the graph, which keeps the filter of the hash for the others.
+const viewFilter = () => (view === "graph" ? NO_FILTER : filter);
+
+// Returns the tasks of the queue that match the filter of the view.
+const shownTasks = () => queue.tasks.filter((task) => matches(task, viewFilter()));
 
 // Draws the filter bar, with the assignees of the queue to choose from.
 function drawFilters() {
@@ -46,7 +53,7 @@ function drawFilters() {
   filterBar.render(filter, { labels, assignees });
 }
 
-// Draws the list, the count, and the ratio (of the tasks that match the filter) from the queue read last.
+// Draws the list, the count, and the ratio (of the tasks that match the filter of the view) from the queue read last.
 function drawQueue() {
   const { tasks, version } = queue;
   const shown = shownTasks();
@@ -59,7 +66,7 @@ function drawQueue() {
   const empty = document.getElementById("queue-empty");
   empty.hidden = shown.length > 0;
   empty.textContent = tasks.length === 0 ? "キューは空です" : "条件に合うタスクはありません";
-  document.getElementById("count").textContent = isFiltered(filter)
+  document.getElementById("count").textContent = isFiltered(viewFilter())
     ? `${shown.length} 件 / 全 ${tasks.length} 件`
     : `${tasks.length} 件`;
   document.getElementById("ratio").textContent = ratioText(shown);
@@ -75,7 +82,7 @@ function drawSuggestCount(shown, tasks) {
   count.hidden = reasons === null;
   if (reasons === null) return;
   const suggested = (list) => list.filter((task) => reasons.has(task.id)).length;
-  count.textContent = isFiltered(filter)
+  count.textContent = isFiltered(viewFilter())
     ? `指摘 ${suggested(shown)} 件 / 全 ${suggested(tasks)} 件`
     : `指摘 ${suggested(tasks)} 件`;
 }
@@ -108,24 +115,27 @@ function readSuggestions() {
   );
 }
 
-// Reads what the current view shows (the queue with its suggestions, and on the board the done tasks that match
-// the filter) and draws it. Only the latest read is kept: one started for an earlier view or filter, answered
-// after a later one, is dropped, so the page never shows tasks of a filter it no longer has. When only the
-// suggestions fail, the queue is drawn without them and their error is shown, unless the bar already shows
-// another error (such as that of the write this read follows), which is kept.
+// Reads what the current view shows (the queue with its suggestions, on the board the done tasks that match the
+// filter, and on the graph its tasks) and draws it. Only the latest read is kept: one started for an earlier view
+// or filter, answered after a later one, is dropped, so the page never shows tasks of a filter it no longer has.
+// When only the suggestions fail, the queue is drawn without them and their error is shown, unless the bar
+// already shows another error (such as that of the write this read follows), which is kept.
 async function loadView() {
   const mine = ++viewReads;
   const onBoard = view === "board";
-  const [queueRead, doneRead, suggestRead] = await Promise.all([
+  const onGraph = view === "graph";
+  const [queueRead, doneRead, suggestRead, graphRead] = await Promise.all([
     getQueue(),
     onBoard ? getDone(filter) : null,
     readSuggestions(),
+    onGraph ? getGraph() : null,
   ]);
   if (mine !== viewReads) return;
   queue = { tasks: queueRead.tasks, version: queueRead.version, taskVersions: queueRead.task_versions };
   reasons = suggestRead.reasons ?? null;
   if (suggestRead.error !== undefined && errorBar.hidden) showError(suggestRead.error.message);
   drawQueue();
+  if (onGraph) graph.render(graphRead);
   if (!onBoard) return;
   done = { tasks: doneRead.tasks, total: doneRead.total, taskVersions: doneRead.task_versions };
   drawBoard();
@@ -163,13 +173,15 @@ function writeDrop(id, action, drawn) {
   return run(() => editTask(id, { version, status: action.status }));
 }
 
-// Shows the view and the filter the URL's hash names (the board for #kanban, the list otherwise) and reads it.
+// Shows the view and the filter the URL's hash names (the board for #kanban, the graph for #graph, the list
+// otherwise) and reads it.
 function showView() {
   ({ view, filter } = parseHash(location.hash));
-  document.getElementById("list").hidden = view !== "list";
-  document.getElementById("board").hidden = view !== "board";
-  document.getElementById("view-list").setAttribute("aria-pressed", String(view === "list"));
-  document.getElementById("view-board").setAttribute("aria-pressed", String(view === "board"));
+  for (const [name, button] of Object.entries(VIEWS)) {
+    document.getElementById(name).hidden = view !== name;
+    document.getElementById(button).setAttribute("aria-pressed", String(view === name));
+  }
+  document.getElementById("filters").hidden = view === "graph";
   drawFilters();
   loadView().catch((error) => showError(error.message));
 }
@@ -180,11 +192,13 @@ const board = createBoard(document.getElementById("board"), {
   onDrop: writeDrop,
   onLabel: filterByLabel,
 });
+const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail });
 const filterBar = createFilterBar(document.getElementById("filters"), (next) => go({ filter: next }));
 setUpAddForm(run);
 closeMenusOutside();
-document.getElementById("view-list").addEventListener("click", () => go({ view: "list" }));
-document.getElementById("view-board").addEventListener("click", () => go({ view: "board" }));
+for (const [name, button] of Object.entries(VIEWS)) {
+  document.getElementById(button).addEventListener("click", () => go({ view: name }));
+}
 window.addEventListener("hashchange", showView);
 showView();
 loadLabels().catch((error) => showError(error.message));

@@ -1,4 +1,4 @@
-"""Operations on data/ (add, list, list_done, list_labels, show, suggest, log, done, move, edit).
+"""Operations on data/ (add, list, list_done, list_labels, show, suggest, graph, log, done, move, edit).
 
 Writing ones lock, read, write, and commit as one step. ``TaskFilter`` is the
 condition that ``wq list`` and the done tasks of the Web UI narrow tasks by.
@@ -374,14 +374,55 @@ def suggest_queue(data: Path, now: datetime) -> list[Suggestion]:
     return judge_queue(tasks, _done_dependencies(data, tasks), config, now.astimezone().date())
 
 
+def graph_tasks(data: Path) -> tuple[list[Task], list[Task], list[int]]:
+    """Return the tasks of the dependency graph: the queue and its direct dependencies.
+
+    Reads only: takes no lock and creates nothing.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory. It may not exist.
+
+    Returns
+    -------
+    tuple of (list of Task, list of Task, list of int)
+        The tasks ``list_queue`` returns (in queue order); the dependencies of those
+        tasks that are not among them (``done`` ones, or ones not in ``queue.md``),
+        the smallest ID first, each once; and the IDs of the dependencies without a
+        file, the smallest first, each once. The dependencies of those dependencies
+        are not followed.
+
+    Raises
+    ------
+    WorqueueError
+        If ``queue.md``, a task file in the queue, or the file of a dependency is
+        malformed, or a task file in the queue is missing.
+    """
+    tasks = list_queue(data)
+    outside, missing = _outside_dependencies(data, tasks)
+    return tasks, outside, missing
+
+
 def _done_dependencies(data: Path, tasks: list[Task]) -> set[int]:
     """Return the IDs of the ``done`` tasks that ``tasks`` depend on.
 
     ``tasks`` hold no ``done`` task, so their own files are not read again. A
     dependency without a file is not known to be ``done``.
     """
-    others = {i for task in tasks for i in task.depends_on} - {task.id for task in tasks}
-    return {i for i in sorted(others) if task_path(data, i).is_file() and read_task(data, i).status == "done"}
+    found, _ = _outside_dependencies(data, tasks)
+    return {task.id for task in found if task.status == "done"}
+
+
+def _outside_dependencies(data: Path, tasks: list[Task]) -> tuple[list[Task], list[int]]:
+    """Read the dependencies of ``tasks`` that are not among them, the smallest ID first.
+
+    Returns the tasks of those with a file and the IDs of those without one. The
+    dependencies of those dependencies are not followed.
+    """
+    others = sorted({i for task in tasks for i in task.depends_on} - {task.id for task in tasks})
+    missing = [i for i in others if not task_path(data, i).is_file()]
+    return [read_task(data, i) for i in others if i not in missing], missing
 
 
 def log_task(

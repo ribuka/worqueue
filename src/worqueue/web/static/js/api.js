@@ -40,6 +40,10 @@ export function getDone(filter) {
   return request("GET", query === "" ? "/api/done" : `/api/done?${query}`);
 }
 
+// Returns {tasks, missing}: the tasks of the dependency graph (the queue in queue order, then the direct dependencies
+// out of it by ID, with a null position) and the IDs of the dependencies without a file.
+export const getGraph = () => request("GET", "/api/graph");
+
 // Returns {labels: [{name, count}]}: every label of the tasks (done ones too), in the order of the names.
 export const getLabels = () => request("GET", "/api/labels");
 
