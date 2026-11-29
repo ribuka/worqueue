@@ -11,7 +11,7 @@ from urllib.parse import unquote
 import pytest
 from playwright.sync_api import Locator, Page, Position, Route, expect
 
-from worqueue.store.ops import NewTask, add_task, done_task
+from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.queue import read_queue
 
 pytestmark = pytest.mark.e2e
@@ -232,15 +232,20 @@ def test_a_card_dropped_on_the_upper_half_of_a_card_shown_goes_before_it(page: P
 def test_the_board_filters_its_columns_and_reads_the_done_tasks_filtered(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """The board shows only matching cards, done ones read filtered (20 and the rest counted), or one status's column."""
+    """The board shows only matching cards, done ones read filtered (20 and the rest counted), or one status's column.
+
+    A canceled task that matches stays out of the done column.
+    """
     make(data, now, "合う todo", labels=("バグ",))
     make(data, now, "合わない todo")
     make(data, now, "合う doing", status="doing", labels=("バグ",))
     for number in range(22):
         make(data, now, f"完了 {number}", labels=("バグ",))
     make(data, now, "合わない完了")
+    make(data, now, "中止", labels=("バグ",))
     for task_id in range(4, 27):
-        done_task(data, task_id, None, now)
+        close_task(data, task_id, "done", None, now)
+    close_task(data, 27, "canceled", None, now)
 
     open_page(page, f"{server}#kanban?label=バグ")
     expect_cards(page, "todo", [1])
@@ -264,10 +269,10 @@ def test_a_read_for_an_earlier_filter_answered_late_is_not_drawn(
     make(data, now, "A のタスク", labels=("A",))
     make(data, now, "B のタスク", labels=("B",))
     for task_id in (1, 2):
-        done_task(data, task_id, None, now)
+        close_task(data, task_id, "done", None, now)
     open_page(page, f"{server}#kanban")
     held: list[Route] = []
-    page.route(re.compile(r"/api/done\?label=A$"), lambda route: held.append(route))
+    page.route(re.compile(r"/api/closed\?label=A&status=done&page=1$"), lambda route: held.append(route))
 
     page.evaluate("location.hash = '#kanban?label=A'")
     for _ in range(100):
@@ -277,7 +282,7 @@ def test_a_read_for_an_earlier_filter_answered_late_is_not_drawn(
     assert held, "the read for label A was not held"
     page.evaluate("location.hash = '#kanban?label=B'")
     expect_cards(page, "done", [2])
-    with page.expect_response(re.compile(r"/api/done\?label=A$")):
+    with page.expect_response(re.compile(r"/api/closed\?label=A&status=done&page=1$")):
         held[0].continue_()
     page.wait_for_timeout(300)  # lets the page handle the late answer
 

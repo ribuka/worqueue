@@ -19,10 +19,10 @@ from worqueue.store.ops import (
     MoveTarget,
     add_task,
     checked_filter,
-    done_task,
+    close_task,
     edit_task,
     graph_tasks,
-    list_done,
+    list_closed,
     list_labels,
     list_queue,
     log_task,
@@ -31,15 +31,21 @@ from worqueue.store.ops import (
     suggest_queue,
 )
 from worqueue.store.queue import QUEUE_FILE, read_queue
-from worqueue.store.task import body_of, history_of, task_ids, task_path
+from worqueue.store.task import (
+    CLOSED_STATUSES,
+    body_of,
+    history_of,
+    task_ids,
+    task_path,
+)
 from worqueue.store.versions import MISSING_VERSION, FileVersion, file_version
-from worqueue.web.bodies import DoneBody, EditBody, LogBody, MoveBody, NewTaskBody
+from worqueue.web.bodies import CloseBody, EditBody, LogBody, MoveBody, NewTaskBody
 from worqueue.web.guard import RequestGuard
 from worqueue.web.markdown import render_markdown
 
 STATIC = Path(__file__).parent / "static"
-# How many matching done tasks ``GET /api/done`` returns, the largest ID first.
-DONE_SHOWN = 20
+# How many matching closed tasks one page of ``GET /api/closed`` holds, the largest ID first.
+CLOSED_PER_PAGE = 100
 
 
 def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
@@ -75,7 +81,7 @@ def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
 
 
 def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
-    """Add the routes that read: the queue, the suggestions, the done tasks, the graph, the labels, and one task."""
+    """Add the routes that read: the queue, the suggestions, the closed tasks, the graph, the labels, and one task."""
     # Versions are read before the content: a change in between makes them stale, never newer.
 
     @app.get("/api/queue")
@@ -99,20 +105,32 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
             ]
         }
 
-    @app.get("/api/done")
-    def done(
+    @app.get("/api/closed")
+    def closed(
         label: Annotated[list[str] | None, Query()] = None,
         assignee: str | None = None,
         kind: str | None = None,
         q: str | None = None,
+        status: str | None = None,
+        page: int = 1,
     ) -> dict:
+        if status is not None and status not in CLOSED_STATUSES:
+            raise WorqueueError(f"状態は {', '.join(CLOSED_STATUSES)} のどれかにしてください: {status}")
+        if page < 1:
+            raise WorqueueError(f"ページは 1 以上にしてください: {page}")
+        # ``counts`` leaves out the status, so that each status shows how many it would hold.
         condition = checked_filter(labels=tuple(label or ()), assignee=assignee, kind=kind, search=q)
         versions = _task_versions(data, task_ids(data))
-        tasks = [task for task in list_done(data) if condition.matches(task)]
-        shown = tasks[:DONE_SHOWN]
+        matching = [task for task in list_closed(data) if condition.matches(task)]
+        tasks = [task for task in matching if status in (None, task.status)]
+        start = (page - 1) * CLOSED_PER_PAGE
+        shown = tasks[start : start + CLOSED_PER_PAGE]
         return {
             "tasks": [task.summary(None) for task in shown],
             "total": len(tasks),
+            "counts": {s: sum(task.status == s for task in matching) for s in CLOSED_STATUSES},
+            "page": page,
+            "per_page": CLOSED_PER_PAGE,
             "task_versions": {str(task.id): versions.get(task.id, MISSING_VERSION) for task in shown},
         }
 
@@ -143,7 +161,7 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
 
 
 def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
-    """Add the routes that write: add, edit, log, done, and move."""
+    """Add the routes that write: add, edit, log, close, and move."""
 
     def task_file(task_id: int, version: str) -> tuple[FileVersion, ...]:
         return (FileVersion(task_path(data, task_id), version),)
@@ -164,10 +182,11 @@ def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> 
         logged, position = log_task(data, task_id, body.content, now(), expected=task_file(task_id, body.version))
         return {"task": logged.summary(position)}
 
-    @app.post("/api/tasks/{task_id}/done")
-    def done(task_id: int, body: DoneBody) -> dict:
-        finished = done_task(data, task_id, body.reason, now(), expected=task_file(task_id, body.version))
-        return {"task": finished.summary(None)}
+    @app.post("/api/tasks/{task_id}/close")
+    def close(task_id: int, body: CloseBody) -> dict:
+        expected = task_file(task_id, body.version)
+        closed = close_task(data, task_id, body.status, body.reason, now(), expected=expected)
+        return {"task": closed.summary(None)}
 
     @app.post("/api/tasks/{task_id}/move")
     def move(task_id: int, body: MoveBody) -> dict:

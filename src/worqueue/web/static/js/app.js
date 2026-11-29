@@ -1,7 +1,7 @@
 // Wires the page together: switches between the views and the filter in the URL's hash, loads them, and runs
 // each write with its error shown and the page refreshed.
 
-import { doneTask, editTask, getDone, getGraph, getLabels, getQueue, getSuggest, moveTask } from "./api.js";
+import { closeTask, editTask, getClosed, getGraph, getLabels, getQueue, getSuggest, moveTask } from "./api.js";
 import { setUpAddForm } from "./addform.js";
 import { createBoard } from "./board.js";
 import { createDetail } from "./detail.js";
@@ -12,6 +12,8 @@ import { ratioText, renderQueue } from "./queue.js";
 import { reasonsById } from "./suggest.js";
 
 const errorBar = document.getElementById("error");
+// How many of the done tasks that match the filter the board shows, the largest ID first.
+const BOARD_DONE_SHOWN = 20;
 let view = "list";
 let filter = NO_FILTER;
 let labels = [];
@@ -126,7 +128,7 @@ async function loadView() {
   const onGraph = view === "graph";
   const [queueRead, doneRead, suggestRead, graphRead] = await Promise.all([
     getQueue(),
-    onBoard ? getDone(filter) : null,
+    onBoard ? getClosed({ ...filter, status: "done" }, 1) : null,
     readSuggestions(),
     onGraph ? getGraph() : null,
   ]);
@@ -137,7 +139,11 @@ async function loadView() {
   drawQueue();
   if (onGraph) graph.render(graphRead);
   if (!onBoard) return;
-  done = { tasks: doneRead.tasks, total: doneRead.total, taskVersions: doneRead.task_versions };
+  done = {
+    tasks: doneRead.tasks.slice(0, BOARD_DONE_SHOWN),
+    total: doneRead.total,
+    taskVersions: doneRead.task_versions,
+  };
   drawBoard();
 }
 
@@ -169,7 +175,7 @@ function openDetail(id) {
 function writeDrop(id, action, drawn) {
   if (action.kind === "move") return run(() => moveTask(id, drawn.queueVersion, action.before));
   const version = drawn.taskVersions[id] ?? "none";
-  if (action.kind === "done") return run(() => doneTask(id, version, ""));
+  if (action.kind === "done") return run(() => closeTask(id, version, "done", ""));
   return run(() => editTask(id, { version, status: action.status }));
 }
 

@@ -105,7 +105,7 @@ def test_show_json_prints_the_task_with_its_markdown(wq: Callable, tasks: None, 
 
 def test_show_has_no_position_for_a_done_task(wq: Callable, tasks: None) -> None:
     """``wq show`` has no position for a ``done`` task."""
-    wq("done", "1")
+    wq("close", "1")
 
     human = wq("show", "1")
     as_json = wq("show", "1", "--json")

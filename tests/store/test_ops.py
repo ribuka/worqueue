@@ -16,10 +16,11 @@ from worqueue.store.ops import (
     NewTask,
     TaskEdit,
     add_task,
-    done_task,
+    checked_filter,
+    close_task,
     edit_task,
     graph_tasks,
-    list_done,
+    list_closed,
     list_queue,
     log_task,
     move_task,
@@ -146,6 +147,7 @@ def test_add_task_rejects_a_missing_dependency_without_writing(data: Path, now: 
         ({"assignee": ""}, "担当が空です"),
         ({"kind": "other"}, "種別"),
         ({"status": "done"}, "状態"),
+        ({"status": "canceled"}, "状態"),
     ],
 )
 def test_add_task_rejects_bad_fields_without_writing(
@@ -257,39 +259,79 @@ def test_list_queue_reports_a_queued_task_without_a_file(data: Path, now: dateti
         list_queue(data)
 
 
-def mark_done_by_hand(data: Path, task_id: int) -> None:
-    """Set a task's status to ``done`` in its file, leaving it in ``queue.md``."""
-    write_task(data, replace(read_task(data, task_id), status="done"))
+def mark_done_by_hand(data: Path, task_id: int, status: str = "done") -> None:
+    """Set a task's status to a closed one in its file, leaving it in ``queue.md``."""
+    write_task(data, replace(read_task(data, task_id), status=status))
 
 
-def test_list_done_reads_without_creating_data(data: Path) -> None:
-    """``list_done`` reads without creating data."""
-    assert list_done(data) == []
+def test_list_queue_leaves_out_closed_tasks_left_in_queue_md(data: Path, now: datetime) -> None:
+    """``list_queue`` leaves out ``done`` and ``canceled`` tasks left in ``queue.md``."""
+    for _ in range(3):
+        add(data, now)
+    mark_done_by_hand(data, 1)
+    mark_done_by_hand(data, 3, "canceled")
+
+    assert [task.id for task in list_queue(data)] == [2]
+    assert read_queue(data) == [1, 2, 3]
+
+
+def test_list_closed_reads_without_creating_data(data: Path) -> None:
+    """``list_closed`` reads without creating data."""
+    assert list_closed(data) == []
     assert not data.exists()
 
 
-def test_list_done_returns_the_done_tasks_the_largest_id_first(data: Path, now: datetime) -> None:
-    """``list_done`` returns done tasks in or out of the queue, the largest ID first, and no others."""
-    for title in ["一", "二", "三", "四", "五"]:
+def test_list_closed_returns_the_closed_tasks_the_largest_id_first(data: Path, now: datetime) -> None:
+    """``list_closed`` returns done and canceled tasks in or out of the queue, the largest ID first, and no others."""
+    for title in ["一", "二", "三", "四", "五", "六"]:
         add(data, now, title)
-    done_task(data, 1, None, now)
-    done_task(data, 4, None, now)
+    close_task(data, 1, "done", None, now)
+    close_task(data, 4, "canceled", None, now)
     mark_done_by_hand(data, 2)
-    write_queue(data, [2, 3])  # 5 is left out of the queue without being done
+    mark_done_by_hand(data, 6, "canceled")
+    write_queue(data, [2, 3, 6])  # 5 is left out of the queue without being closed
 
-    assert [task.id for task in list_done(data)] == [4, 2, 1]
-    assert read_queue(data) == [2, 3]
+    assert [(task.id, task.status) for task in list_closed(data)] == [
+        (6, "canceled"),
+        (4, "canceled"),
+        (2, "done"),
+        (1, "done"),
+    ]
+    assert read_queue(data) == [2, 3, 6]
+
+
+def test_close_task_rejects_a_status_that_is_not_closed_without_writing(data: Path, now: datetime, git: Git) -> None:
+    """``close_task`` takes only ``done`` and ``canceled``, with a ``WorqueueError`` (the API sends the value)."""
+    add(data, now)
+
+    with pytest.raises(WorqueueError, match="閉じる状態は done, canceled のどれかにしてください: todo"):
+        close_task(data, 1, "todo", None, now)
+
+    assert read_task(data, 1).status == "todo"
+    assert commit_count(git, data) == 1
+
+
+@pytest.mark.parametrize("status", ["todo", "doing", "waiting", "done", "canceled"])
+def test_checked_filter_takes_every_status(status: str) -> None:
+    """``checked_filter`` takes the closed statuses too."""
+    assert checked_filter(status=status).status == status
+
+
+def test_checked_filter_rejects_an_unknown_status() -> None:
+    """``checked_filter`` names the five statuses for one that is none of them."""
+    with pytest.raises(WorqueueError, match="状態は todo, doing, waiting, done, canceled のどれかにしてください: x"):
+        checked_filter(status="x")
 
 
 @pytest.mark.parametrize(
     "operation",
     [
         lambda data, now: move_task(data, 1, MoveTarget("bottom"), "理由", now, lock_timeout=0.1),
-        lambda data, now: done_task(data, 1, "理由", now, lock_timeout=0.1),
+        lambda data, now: close_task(data, 1, "done", "理由", now, lock_timeout=0.1),
         lambda data, now: log_task(data, 1, "内容", now, lock_timeout=0.1),
         lambda data, now: edit_task(data, 1, TaskEdit(status="doing"), "理由", now, lock_timeout=0.1),
     ],
-    ids=["move", "done", "log", "edit"],
+    ids=["move", "close", "log", "edit"],
 )
 def test_writing_operations_write_nothing_without_the_lock(
     data: Path, now: datetime, git: Git, operation: Callable[[Path, datetime], object]
@@ -310,7 +352,7 @@ def test_writing_operations_write_nothing_without_the_lock(
 
 def test_writing_operations_default_to_the_ten_second_lock() -> None:
     """Writing operations default to the ten-second lock."""
-    for operation in (move_task, done_task, log_task, edit_task):
+    for operation in (move_task, close_task, log_task, edit_task):
         assert inspect.signature(operation).parameters["lock_timeout"].default == 10
 
 
@@ -456,21 +498,24 @@ def test_edit_task_checks_only_the_new_ids_of_a_whole_dependency_list(data: Path
         edit_task(data, 3, TaskEdit(depends_on=(1, 2, 9)), None, now)
 
 
-def test_edit_task_keeps_a_done_task_out_of_the_queue_unless_reopened(data: Path, now: datetime, git: Git) -> None:
-    """Editing a done task's other fields leaves the queue; changing its status appends it."""
+@pytest.mark.parametrize("closed", ["done", "canceled"])
+def test_edit_task_keeps_a_closed_task_out_of_the_queue_unless_reopened(
+    data: Path, now: datetime, git: Git, closed: str
+) -> None:
+    """Editing a closed task's other fields leaves the queue; changing its status appends it."""
     add(data, now)
     add(data, now)
-    done_task(data, 1, None, now)
+    close_task(data, 1, closed, None, now)
 
     result = edit_task(data, 1, TaskEdit(title="新しいタイトル"), None, now)
 
-    assert (result.task.status, result.position, result.changed) == ("done", None, ("title",))
+    assert (result.task.status, result.position, result.changed) == (closed, None, ("title",))
     assert read_queue(data) == [2]
 
     result = edit_task(data, 1, TaskEdit(status="waiting"), None, now)
 
     assert (result.task.status, result.position, result.changed) == ("waiting", 2, ("status",))
-    assert result.description == "状態 done → waiting"
+    assert result.description == f"状態 {closed} → waiting"
     assert read_queue(data) == [2, 1]
     assert sorted(git(data, "show", "--name-only", "--format=", "HEAD").split()) == ["queue.md", "tasks/1.md"]
 
@@ -517,12 +562,13 @@ def test_edit_task_rejects_contradicting_options(data: Path, now: datetime, edit
         edit_task(data, 1, edit, None, now)
 
 
-def test_edit_task_rejects_done_as_a_status(data: Path, now: datetime) -> None:
-    """``edit_task`` leaves making a task done to ``done_task``."""
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_edit_task_rejects_a_closed_status(data: Path, now: datetime, status: str) -> None:
+    """``edit_task`` leaves closing a task to ``close_task``."""
     add(data, now)
 
-    with pytest.raises(WorqueueError, match="状態は todo, doing, waiting のどれかにしてください: done"):
-        edit_task(data, 1, TaskEdit(status="done"), None, now)
+    with pytest.raises(WorqueueError, match=f"状態は todo, doing, waiting のどれかにしてください: {status}"):
+        edit_task(data, 1, TaskEdit(status=status), None, now)
 
 
 
@@ -561,10 +607,10 @@ VERSIONED_OPERATIONS = [
         id="log",
     ),
     pytest.param(
-        lambda data, now, expected: done_task(data, 1, None, now, expected=expected),
+        lambda data, now, expected: close_task(data, 1, "done", None, now, expected=expected),
         lambda data: task_version(data, 1),
         change_task,
-        id="done",
+        id="close",
     ),
     pytest.param(
         lambda data, now, expected: move_task(data, 1, MoveTarget("bottom"), None, now, expected=expected),

@@ -65,7 +65,7 @@ def test_log_json_prints_the_task_with_its_position(wq: Callable) -> None:
 def test_log_writes_to_a_done_task(wq: Callable, data: Path) -> None:
     """``wq log`` writes to a ``done`` task, whose position is null."""
     wq("add", "仕様を書く", "--kind", "implement")
-    wq("done", "1")
+    wq("close", "1")
 
     result = wq("log", "1", "あとで見直した", "--json")
 

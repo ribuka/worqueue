@@ -26,7 +26,7 @@ def queue(wq: Callable, monkeypatch: pytest.MonkeyPatch, now: datetime) -> None:
     wq("add", "API の設計をレビューする", "--kind", "manage", "--assignee", "佐藤", "--due", "2026-12-05",
        "--depends-on", "1")  # fmt: skip
     wq("edit", "2", "--add-depends-on", "3")
-    wq("done", "1")
+    wq("close", "1")
     monkeypatch.setattr(clock, "now", lambda: now + LATER)
 
 
@@ -59,7 +59,7 @@ def test_suggest_prints_one_row_per_reason(wq: Callable, data: Path, queue: None
         "#  ID  ASSIGNEE  REASON                              TITLE\n"
         "2  3   me        上の 2 が待っている                 仕様を書く\n"
         "3  4   佐藤      期限まで 2 日（2026-12-05）         API の設計をレビューする\n"
-        "3  4   佐藤      着手できる（依存先がすべて done）   API の設計をレビューする\n"
+        "3  4   佐藤      着手できる（依存先がすべて閉じた）  API の設計をレビューする\n"
         "3  4   佐藤      追記が 9 日ない（2026-11-24 から）  API の設計をレビューする\n"
     )
 
@@ -166,14 +166,27 @@ def test_suggest_reports_a_bad_config(wq: Callable, data: Path, queue: None) -> 
 def test_suggest_reads_a_dependency_out_of_the_queue(
     wq: Callable, data: Path, queue: None, status: str
 ) -> None:
-    """A dependency that is not ``done`` keeps a task blocked even when it is out of the queue."""
+    """A dependency that is not closed keeps a task blocked even when it is out of the queue."""
     wq("edit", "1", "--status", status)
     take_out_of_queue(data, 1)
 
     assert kinds(wq) == {3: ["blocking"], 4: ["stale"]}
 
 
-def test_suggest_treats_a_dependency_without_a_file_as_not_done(wq: Callable, data: Path, queue: None) -> None:
+@pytest.mark.parametrize(("close", "unblocked"), [(True, True), (False, False)], ids=["canceled", "todo"])
+def test_suggest_unblocks_a_task_whose_dependencies_are_done_and_canceled(
+    wq: Callable, queue: None, close: bool, unblocked: bool
+) -> None:
+    """A task waiting for a ``done`` and a ``canceled`` task is unblocked; one still ``todo`` keeps it blocked."""
+    wq("add", "旧 API の調査", "--kind", "implement")
+    wq("edit", "4", "--add-depends-on", "5")
+    if close:
+        wq("close", "5", "--as", "canceled")
+
+    assert ("unblocked" in kinds(wq).get(4, [])) is unblocked
+
+
+def test_suggest_treats_a_dependency_without_a_file_as_not_closed(wq: Callable, data: Path, queue: None) -> None:
     """A deleted dependency does not unblock a task and is not an error."""
     (data / "tasks" / "1.md").unlink()
 
@@ -190,15 +203,15 @@ def test_suggest_reports_a_broken_dependency_file(wq: Callable, data: Path, queu
     assert "tasks/1.md" in result.err
 
 
-@pytest.mark.parametrize("leave", ["done", "out-of-queue"])
+@pytest.mark.parametrize("leave", ["done", "canceled", "out-of-queue"])
 def test_suggest_ignores_a_waiting_task_without_a_position(
     wq: Callable, data: Path, queue: None, leave: str
 ) -> None:
-    """A ``done`` task, or one out of the queue, does not make its dependency blocking."""
-    if leave == "done":
-        wq("done", "2")
-    else:
+    """A closed task, or one out of the queue, does not make its dependency blocking."""
+    if leave == "out-of-queue":
         take_out_of_queue(data, 2)
+    else:
+        wq("close", "2", "--as", leave)
 
     assert kinds(wq) == {4: ["unblocked", "stale"]}
 

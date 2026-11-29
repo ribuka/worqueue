@@ -144,14 +144,15 @@ def test_edit_adds_removes_and_replaces_labels(
         ["--remove-depends-on", "1", "--clear-depends-on"],
         ["--remove-label", "バグ", "--clear-labels"],
         ["--status", "done"],
+        ["--status", "canceled"],
         ["--due", "2026-12-32"],
     ],
-    ids=["due-and-no-due", "remove-and-clear", "remove-and-clear-labels", "done", "bad-date"],
+    ids=["due-and-no-due", "remove-and-clear", "remove-and-clear-labels", "done", "canceled", "bad-date"],
 )
 def test_edit_rejects_bad_arguments_with_usage_error(
     wq: Callable, tasks: None, data: Path, git: Git, args: list[str]
 ) -> None:
-    """Contradicting options, ``done``, and a malformed date are argument errors."""
+    """Contradicting options, a closed status, and a malformed date are argument errors."""
     result = wq("edit", "2", *args)
 
     assert result.code == 2
@@ -251,11 +252,12 @@ def test_edit_removes_a_dependency_whose_file_was_deleted(wq: Callable, tasks: N
     assert "\ndepends_on: [3]\n" in front_matter(data, 2)
 
 
-def test_edit_reopens_a_done_task_at_the_end_of_the_queue(
-    wq: Callable, tasks: None, data: Path, now: datetime, git: Git
+@pytest.mark.parametrize("closed", ["done", "canceled"])
+def test_edit_reopens_a_closed_task_at_the_end_of_the_queue(
+    wq: Callable, tasks: None, data: Path, now: datetime, git: Git, closed: str
 ) -> None:
-    """Changing a done task's status puts it back at the end of the queue."""
-    wq("done", "1")
+    """Changing a closed (``done`` or ``canceled``) task's status puts it back at the end of the queue."""
+    wq("close", "1", "--as", closed)
 
     result = wq("edit", "1", "--status", "todo", "--json")
 
@@ -266,13 +268,13 @@ def test_edit_reopens_a_done_task_at_the_end_of_the_queue(
     assert (shown["status"], shown["position"]) == ("todo", 3)
     assert (data / "queue.md").read_bytes() == b"# Queue\n\n- 2\n- 3\n- 1\n"
     assert [t["id"] for t in json.loads(wq("list", "--json").out)["tasks"]] == [2, 3, 1]
-    assert (data / "tasks" / "1.md").read_text(encoding="utf-8").endswith(f"- {stamp(now)} 状態 done → todo\n")
+    assert (data / "tasks" / "1.md").read_text(encoding="utf-8").endswith(f"- {stamp(now)} 状態 {closed} → todo\n")
     assert changed_files(git, data) == ["queue.md", "tasks/1.md"]
 
 
 def test_edit_reopens_a_done_task_left_in_the_queue_at_its_line(wq: Callable, tasks: None, data: Path, git: Git) -> None:
     """A done task left in ``queue.md`` by hand comes back where its line is."""
-    wq("done", "2")
+    wq("close", "2")
     write_queue(data, [1, 2, 3])
     git(data, "commit", "-qam", "手で戻す")
 

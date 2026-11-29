@@ -15,6 +15,14 @@ def test_wq_without_a_command_prints_help_with_exit_code_2(wq: Callable) -> None
     assert "list" in result.err
 
 
+def test_wq_done_is_not_a_command(wq: Callable) -> None:
+    """``wq done`` is gone (``wq close`` replaces it): an argument error with exit code 2."""
+    result = wq("done", "1")
+
+    assert result.code == 2
+    assert "invalid choice: 'done'" in result.err
+
+
 def test_display_width_counts_wide_characters_as_two() -> None:
     """``display_width`` counts wide characters as two."""
     assert display_width("ab") == 2

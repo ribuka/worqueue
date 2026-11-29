@@ -9,9 +9,8 @@ import { kindLabel } from "./queue.js";
 const HASH_VIEWS = { kanban: "board", graph: "graph" };
 const KINDS = ["manage", "implement"];
 const STATUSES = ["todo", "doing", "waiting"];
-// The keys of the hash's query other than `label`, in their order; the done tasks are read without `status`.
+// The keys of the hash's query other than `label`, in their order.
 const HASH_KEYS = ["assignee", "kind", "status", "q"];
-const DONE_KEYS = ["assignee", "kind", "q"];
 
 // The filter: labels a task must all have, and the assignee, kind, status, and title text (null for any).
 export const NO_FILTER = Object.freeze({ labels: [], assignee: null, kind: null, status: null, q: null });
@@ -59,9 +58,10 @@ export function hashOf(view, filter) {
   return `#${name}${query === "" ? "" : `?${query}`}`;
 }
 
-// Returns the query of GET /api/done for a filter (without the status: those tasks are all done).
-export function doneQuery(filter) {
-  return queryOf(filter, DONE_KEYS);
+// Returns the query of GET /api/closed for a filter (its status one of the closed ones, or null) and a page.
+export function closedQuery(filter, page) {
+  const query = queryOf(filter, HASH_KEYS);
+  return `${query === "" ? "" : `${query}&`}page=${page}`;
 }
 
 // Returns whether the filter has any condition.

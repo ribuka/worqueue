@@ -163,7 +163,7 @@ def test_move_rejects_an_impossible_move_without_writing(
     wq: Callable, four_tasks: None, data: Path, git: Git, args: list[str], message: str
 ) -> None:
     """``wq move`` stops with exit code 1 and writes nothing when it cannot move."""
-    wq("done", "4")
+    wq("close", "4")
     queue = (data / "queue.md").read_bytes()
 
     result = wq("move", *args)

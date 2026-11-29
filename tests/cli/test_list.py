@@ -130,7 +130,7 @@ def labeled_tasks(wq: Callable) -> None:
     wq("add", "API の設計", "--kind", "manage", "--assignee", "佐藤", "--status", "waiting", "--label", "バグ")
     wq("add", "Api のテスト", "--kind", "implement", "--label", "急ぎ")
     wq("add", "終わったバグ", "--kind", "manage", "--label", "バグ")
-    wq("done", "4")
+    wq("close", "4")
     wq("add", "ログを読む", "--kind", "implement", "--assignee", "佐藤")
 
 
@@ -151,7 +151,7 @@ def labeled_tasks(wq: Callable) -> None:
 def test_list_narrows_the_queue_and_keeps_the_positions(
     wq: Callable, labeled_tasks: None, args: list[str], expected: list[tuple[int, int]]
 ) -> None:
-    """The conditions all apply, ``done`` tasks stay out, and positions are those of the whole queue."""
+    """The conditions all apply, closed tasks stay out, and positions are those of the whole queue."""
     result = wq("list", *args, "--json")
 
     assert result.code == 0
@@ -197,7 +197,101 @@ def test_list_rejects_an_empty_condition(wq: Callable, labeled_tasks: None, args
     assert (result.code, result.out, result.err) == (1, "", f"{message}\n")
 
 
-@pytest.mark.parametrize("args", [["--kind", "other"], ["--status", "done"]], ids=["kind", "status"])
-def test_list_rejects_a_kind_or_status_out_of_its_values(wq: Callable, args: list[str]) -> None:
-    """A kind or status that is not one of the values (``done`` included) is an argument error."""
+@pytest.mark.parametrize(
+    "args", [["--kind", "other"], ["--status", "closed"], ["--state", "done"]], ids=["kind", "status", "state"]
+)
+def test_list_rejects_a_kind_status_or_state_out_of_its_values(wq: Callable, args: list[str]) -> None:
+    """A kind, status, or state that is not one of the values is an argument error."""
     assert wq("list", *args).code == 2
+
+
+@pytest.fixture
+def closed_tasks(wq: Callable) -> None:
+    """Create four tasks: 1 and 3 done, 2 canceled (labeled ``x``), and 4 left in the queue."""
+    wq("add", "仕様を書く", "--kind", "implement", "--label", "x")
+    wq("add", "旧 API の調査", "--kind", "manage", "--assignee", "佐藤", "--label", "x")
+    wq("add", "見積もる", "--kind", "implement")
+    wq("add", "まだの仕事", "--kind", "implement", "--label", "x")
+    wq("close", "1")
+    wq("close", "2", "--as", "canceled", "--reason", "不要")
+    wq("close", "3")
+
+
+def test_list_closed_prints_the_closed_tasks_the_largest_id_first(wq: Callable, closed_tasks: None) -> None:
+    """``wq list --state closed`` prints every closed task, the largest ID first, without a position."""
+    result = wq("list", "--state", "closed")
+
+    assert result.code == 0
+    assert result.out == (
+        "#  ID  STATUS    KIND       ASSIGNEE  DUE  LABELS  TITLE\n"
+        "-  3   done      implement  me        -    -       見積もる\n"
+        "-  2   canceled  manage     佐藤      -    x       旧 API の調査\n"
+        "-  1   done      implement  me        -    x       仕様を書く\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["--state", "closed"], [3, 2, 1]),
+        (["--status", "canceled"], [2]),
+        (["--status", "done"], [3, 1]),
+        (["--state", "closed", "--status", "done"], [3, 1]),
+        (["--state", "closed", "--label", "x"], [2, 1]),
+        (["--state", "closed", "--kind", "implement", "--label", "x"], [1]),
+        (["--state", "closed", "--assignee", "佐藤"], [2]),
+        (["--state", "closed", "--search", "api"], [2]),
+        (["--label", "x"], [4]),
+        (["--state", "open", "--status", "todo"], [4]),
+    ],
+    ids=[
+        "closed",
+        "status-canceled",
+        "status-done",
+        "closed-and-done",
+        "closed-label",
+        "closed-and",
+        "closed-assignee",
+        "closed-search",
+        "open-by-default",
+        "open-todo",
+    ],
+)
+def test_list_narrows_by_state_and_the_conditions(
+    wq: Callable, closed_tasks: None, args: list[str], expected: list[int]
+) -> None:
+    """``--state`` (or a closed ``--status``) picks the closed tasks, narrowed by every other condition."""
+    result = wq("list", *args, "--json")
+
+    assert result.code == 0
+    tasks = json.loads(result.out)["tasks"]
+    assert [task["id"] for task in tasks] == expected
+    if expected != [4]:
+        assert all(task["position"] is None for task in tasks)
+
+
+@pytest.mark.parametrize(
+    ("state", "status"),
+    [("open", "done"), ("open", "canceled"), ("closed", "todo"), ("closed", "doing"), ("closed", "waiting")],
+)
+def test_list_rejects_a_state_that_does_not_fit_the_status(wq: Callable, state: str, status: str) -> None:
+    """``--state`` and a ``--status`` of the other state is an argument error (exit code 2)."""
+    result = wq("list", "--state", state, "--status", status)
+
+    assert result.code == 2
+    assert f"--state {state} と --status {status} は一緒に使えません" in result.err
+
+
+def test_list_closed_says_when_there_is_no_closed_task(wq: Callable) -> None:
+    """Without any closed task, ``--state closed`` says so whatever the condition."""
+    wq("add", "まだの仕事", "--kind", "implement")
+
+    assert wq("list", "--state", "closed").out == "閉じたタスクはありません\n"
+    assert wq("list", "--status", "canceled", "--label", "x").out == "閉じたタスクはありません\n"
+    assert json.loads(wq("list", "--state", "closed", "--json").out) == {"tasks": []}
+
+
+def test_list_closed_says_when_no_closed_task_matches(wq: Callable, closed_tasks: None) -> None:
+    """Closed tasks with none matching have the message of no match."""
+    assert wq("list", "--state", "closed", "--label", "無い").out == "条件に合うタスクはありません\n"
+    assert wq("list", "--status", "canceled", "--kind", "implement").out == "条件に合うタスクはありません\n"

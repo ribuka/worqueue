@@ -76,6 +76,7 @@ def test_add_json_prints_the_task(wq: Callable, now: datetime) -> None:
         ["--kind", "other"],
         [],
         ["--kind", "manage", "--status", "done"],
+        ["--kind", "manage", "--status", "canceled"],
         ["--kind", "manage", "--due", "2026-11-31"],
         ["--kind", "manage", "--due", "2026-1-5"],
         ["--kind", "manage", "--depends-on", "x"],

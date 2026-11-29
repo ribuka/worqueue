@@ -35,7 +35,7 @@ class DueSoon:
 
 @dataclass(frozen=True)
 class Unblocked:
-    """Every task this task waited for is ``done``."""
+    """Every task this task waited for is closed (``done`` or ``canceled``)."""
 
     kind: ClassVar[str] = "unblocked"
 
@@ -124,16 +124,16 @@ class Suggestion:
 
 
 def judge_queue(
-    queue: list[Task], done_ids: Collection[int], config: SuggestConfig, today: date
+    queue: list[Task], closed_ids: Collection[int], config: SuggestConfig, today: date
 ) -> list[Suggestion]:
     """Return the suggestions for the tasks of the queue.
 
     Parameters
     ----------
     queue : list of Task
-        The tasks of the queue from the top, without ``done`` ones.
-    done_ids : collection of int
-        IDs of the ``done`` tasks among the dependencies of ``queue``.
+        The tasks of the queue from the top, without closed ones.
+    closed_ids : collection of int
+        IDs of the closed tasks among the dependencies of ``queue``.
     config : SuggestConfig
         The thresholds.
     today : date
@@ -148,7 +148,7 @@ def judge_queue(
     for position, task in enumerate(queue, start=1):
         candidates = (
             _due_soon(task, position, config, today),
-            _unblocked(task, done_ids),
+            _unblocked(task, closed_ids),
             _stale(task, config, today),
             _blocking(task, queue[: position - 1]),
         )
@@ -166,11 +166,11 @@ def _due_soon(task: Task, position: int, config: SuggestConfig, today: date) -> 
     return DueSoon(days_left) if days_left <= config.due_within_days else None
 
 
-def _unblocked(task: Task, done_ids: Collection[int]) -> Unblocked | None:
-    """Judge a task whose dependencies are all ``done`` and that I am not already doing."""
+def _unblocked(task: Task, closed_ids: Collection[int]) -> Unblocked | None:
+    """Judge a task whose dependencies are all closed and that I am not already doing."""
     if not task.depends_on or (task.assignee == MY_ASSIGNEE and task.status == "doing"):
         return None
-    return Unblocked() if all(i in done_ids for i in task.depends_on) else None
+    return Unblocked() if all(i in closed_ids for i in task.depends_on) else None
 
 
 def _stale(task: Task, config: SuggestConfig, today: date) -> Stale | None:

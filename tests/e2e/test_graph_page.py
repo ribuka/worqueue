@@ -8,7 +8,7 @@ from urllib.parse import unquote
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from worqueue.store.ops import NewTask, add_task, done_task
+from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.queue import write_queue
 from worqueue.store.task import read_task, write_task
 
@@ -96,7 +96,7 @@ def test_the_nodes_show_what_waits_and_the_dependencies_out_of_the_queue(
 ) -> None:
     """A node shows how many tasks it waits for and how many wait for it; done and missing dependencies differ."""
     make(data, now, "待たれる", "一つ目", "二つ目", "終わった", "待つ")
-    done_task(data, 4, None, now)
+    close_task(data, 4, "done", None, now)
     set_dependencies(data, {2: (1,), 3: (1,), 5: (4, 9)})
     open_graph(page, f"{server}#graph")
 
@@ -164,6 +164,27 @@ def test_clicking_a_node_opens_its_task(page: Page, server: str, data: Path, now
 
     node(page, 1).click()
     expect(page.locator("#detail-title")).to_have_text("1 キューの外")
+
+
+def test_a_canceled_dependency_is_drawn_and_clicked_as_a_done_one(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """A canceled dependency is faint out of the queue, not counted in what waits, and its click opens nothing."""
+    make(data, now, "やめた", "終わった", "待つ")
+    close_task(data, 1, "canceled", None, now)
+    close_task(data, 2, "done", None, now)
+    set_dependencies(data, {3: (1, 2)})
+    open_graph(page, f"{server}#graph")
+
+    expect(node(page, 1)).to_have_class("graph-node graph-outside status-canceled")
+    expect(node(page, 1)).to_contain_text("ID 1 · canceled")
+    expect(node(page, 3)).to_contain_text("ID 3 · todo")
+    expect(node(page, 3)).not_to_contain_text("待ち")
+    expect(edge(page, 1, 3)).to_have_count(1)
+
+    node(page, 1).click()
+    page.wait_for_timeout(300)  # lets a click that would open the detail read the task
+    expect(page.locator("#detail")).to_be_hidden()
 
 
 def test_a_dependency_saved_in_the_detail_is_drawn(page: Page, server: str, data: Path, now: datetime) -> None:
