@@ -284,7 +284,7 @@ def task_ids(data: Path) -> list[int]:
     return [int(p.stem) for p in tasks_dir.glob("*.md") if p.stem.isdigit()]
 
 
-def initial_markdown(body: str, created_at: datetime) -> str:
+def initial_markdown(body: str, created_at: datetime, creation: str = "作成") -> str:
     """Return the Markdown of a new task: the body and a history with one entry.
 
     Parameters
@@ -293,6 +293,8 @@ def initial_markdown(body: str, created_at: datetime) -> str:
         Description. Empty for none.
     created_at : datetime
         Creation time, written in local time.
+    creation : str
+        Content of the history entry.
 
     Returns
     -------
@@ -300,7 +302,7 @@ def initial_markdown(body: str, created_at: datetime) -> str:
         Markdown to put after the front matter.
     """
     body_part = f"{body}\n\n" if body else ""
-    return f"\n{body_part}{HISTORY_HEADING}\n\n{history_line(created_at, '作成')}\n"
+    return f"\n{body_part}{HISTORY_HEADING}\n\n{history_line(created_at, creation)}\n"
 
 
 def history_line(at: datetime, content: str) -> str:

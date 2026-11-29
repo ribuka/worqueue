@@ -688,3 +688,21 @@ def test_writing_operations_write_with_the_current_version(
     operation(data, now, (version_of(data),))
 
     assert commit_count(git, data) == 3
+
+
+def test_add_task_based_on_a_closed_task_names_it_in_the_history(data: Path, now: datetime) -> None:
+    """A task made from another (closed or not) writes ``作成（<ID> をもとに）`` as its only history entry."""
+    source = add(data, now, body="手順")
+    close_task(data, source, "done", None, now)
+
+    task, _ = add_task(data, NewTask(title="次", kind="implement", based_on=source), now)
+
+    assert task.markdown.endswith(f"## 履歴\n\n- {now.strftime('%Y-%m-%d %H:%M')} 作成（{source} をもとに）\n")
+
+
+def test_add_task_rejects_a_missing_task_to_base_on_without_writing(data: Path, now: datetime) -> None:
+    """``add_task`` rejects ``based_on`` naming no task, and writes nothing."""
+    with pytest.raises(WorqueueError, match="タスク 99 がありません"):
+        add(data, now, based_on=99)
+
+    assert not (data / "tasks").exists()

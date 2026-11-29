@@ -67,6 +67,9 @@ class NewTask:
         Initial status, one of ``OPEN_STATUSES`` (a closed one would not be in the queue).
     body : str
         Description. Empty for none.
+    based_on : int or None
+        ID of an existing task (open or closed) this task is made from, for the
+        history entry ``作成（<ID> をもとに）``. None for a task made from scratch.
     """
 
     title: str
@@ -78,6 +81,7 @@ class NewTask:
     links: tuple[Link, ...] = ()
     status: str = "todo"
     body: str = ""
+    based_on: int | None = None
 
 
 def add_task(
@@ -104,8 +108,9 @@ def add_task(
     Raises
     ------
     WorqueueError
-        If the title, a label, or a link is invalid, a dependency does not exist, data/ is malformed,
-        git is unusable, the lock is not acquired, or the commit fails.
+        If the title, a label, or a link is invalid, a dependency or the task it is based on
+        does not exist, data/ is malformed, git is unusable, the lock is not acquired, or the
+        commit fails.
     """
     title = _one_line("タイトル", new.title)
     assignee = _one_line("担当", new.assignee)
@@ -120,6 +125,8 @@ def add_task(
         for dependency in depends_on:
             if not task_path(data, dependency).is_file():
                 raise WorqueueError(f"タスク {dependency} がありません")
+        if new.based_on is not None and not task_path(data, new.based_on).is_file():
+            raise WorqueueError(f"タスク {new.based_on} がありません")
         queue = read_queue(data)
         position = len(_shown_tasks(data, queue)) + 1
         task = Task(
@@ -133,7 +140,7 @@ def add_task(
             labels=labels,
             links=links,
             created=now.astimezone().replace(microsecond=0).isoformat(),
-            markdown=initial_markdown(new.body.strip(), now),
+            markdown=initial_markdown(new.body.strip(), now, _creation(new.based_on)),
         )
 
         def write() -> list[Path]:
@@ -1189,6 +1196,11 @@ def _write_locked[T](
             written.extend(change.write())
             commit(data, written, change.message)
     return result
+
+
+def _creation(based_on: int | None) -> str:
+    """Return the history entry of a new task, naming the task it is made from if any."""
+    return "作成" if based_on is None else f"作成（{based_on} をもとに）"
 
 
 def _one_line(label: str, value: str) -> str:

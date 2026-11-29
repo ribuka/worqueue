@@ -173,3 +173,77 @@ def test_add_rejects_an_invalid_label_without_writing(wq: Callable, data: Path, 
 
     assert (result.code, result.out, result.err) == (1, "", f"{message}\n")
     assert not data.exists()
+
+
+@pytest.fixture
+def source(wq: Callable) -> int:
+    """Return task 1: doing, with a due date, a dependency (2), labels, a link, and a body."""
+    wq(
+        "add", "月次の報告", "--kind", "manage", "--assignee", "佐藤", "--due", "2026-11-30", "--label", "定型",
+        "--label", "報告", "--link", "https://example.com/a", "手順", "--body", "1. 集計する\n2. 送る",
+    )  # fmt: skip
+    wq("add", "集計の仕組み", "--kind", "implement")
+    wq("edit", "1", "--add-depends-on", "2", "--status", "doing")
+    return 1
+
+
+def test_add_from_takes_over_every_field_but_the_status(wq: Callable, data: Path, now: datetime, source: int) -> None:
+    """``wq add --from`` copies the fields and body, starts as todo, and leaves the source as it was."""
+    before = (data / "tasks" / "1.md").read_bytes()
+
+    result = wq("add", "--from", str(source), "--json")
+
+    assert result.code == 0
+    task = json.loads(result.out)["task"]
+    assert {key: task[key] for key in ("id", "title", "status", "kind", "assignee", "due", "depends_on", "labels")} == {
+        "id": 3,
+        "title": "月次の報告",
+        "status": "todo",
+        "kind": "manage",
+        "assignee": "佐藤",
+        "due": "2026-11-30",
+        "depends_on": [2],
+        "labels": ["定型", "報告"],
+    }
+    assert task["links"] == [{"url": "https://example.com/a", "title": "手順"}]
+    text = (data / "tasks" / "3.md").read_text(encoding="utf-8")
+    assert text.endswith(
+        f"---\n\n1. 集計する\n2. 送る\n\n## 履歴\n\n- {now.strftime('%Y-%m-%d %H:%M')} 作成（1 をもとに）\n"
+    )
+    assert (data / "tasks" / "1.md").read_bytes() == before
+
+
+def test_add_from_replaces_the_fields_given(wq: Callable, source: int) -> None:
+    """A title or option given replaces the source's value; a repeated option replaces the whole list."""
+    result = wq("add", "新しい", "--from", str(source), "--label", "x", "--no-due", "--assignee", "me", "--json")
+
+    assert result.code == 0
+    task = json.loads(result.out)["task"]
+    assert (task["title"], task["labels"], task["due"], task["assignee"]) == ("新しい", ["x"], None, "me")
+    assert (task["depends_on"], task["kind"]) == ([2], "manage")
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--kind", "implement"], "タイトルを指定してください"),
+        (["t"], "--kind を指定してください"),
+        (["t", "--no-due", "--kind", "implement"], "--no-due は --from と一緒に使ってください"),
+        (["--from", "1", "--due", "2026-12-01", "--no-due"], "not allowed with argument"),
+    ],
+    ids=["no-title", "no-kind", "no-due-without-from", "due-and-no-due"],
+)
+def test_add_from_misuse_is_a_usage_error(wq: Callable, data: Path, args: list[str], message: str) -> None:
+    """Without ``--from`` the title and kind are required and ``--no-due`` is refused; ``--due`` excludes ``--no-due``."""
+    result = wq("add", *args)
+
+    assert result.code == 2
+    assert message in result.err
+    assert not data.exists()
+
+
+def test_add_from_a_missing_task_is_exit_code_1(wq: Callable, data: Path) -> None:
+    """``--from`` naming no task is exit code 1."""
+    result = wq("add", "--from", "99")
+
+    assert (result.code, result.out, result.err) == (1, "", "タスク 99 がありません\n")
