@@ -1,9 +1,11 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
-// a form; sends its edits (its dependencies and labels picked in popups), history entries, and completion.
+// a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
+// completion, and asks the server to open its local links.
 
-import { closeTask, editTask, getLabels, getQueue, getTask, logTask } from "./api.js";
+import { closeTask, editTask, getLabels, getQueue, getTask, logTask, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { createLabelPicker, labelChips } from "./labels.js";
+import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
 
 // The panel does not open a closed task: it is out of the queue.
@@ -28,6 +30,7 @@ export function createDetail(run, showError) {
   let generation = 0;
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError);
   const dependencies = createDependencyField(field("edit-depends-menu"), field("edit-depends-chips"), showError);
+  const links = createLinkRows(field("edit-links"), field("add-link"));
 
   // Shows the task in the panel to read, keeping nothing typed before; does nothing if another task was opened,
   // or the panel closed, while it was being read.
@@ -48,6 +51,7 @@ export function createDetail(run, showError) {
       due: task.due,
       depends_on: task.depends_on,
       labels: task.labels,
+      links: task.links,
       body,
     };
     current = { id, version, initial, dependsOn };
@@ -80,6 +84,9 @@ export function createDetail(run, showError) {
     field("detail-depends-on").textContent =
       dependsOn.length === 0 ? "なし" : dependsOn.map(dependencyText).join(", ");
     field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelChips(values.labels));
+    showLinks(field("detail-links"), values.links, (index, action) =>
+      run(() => openLink(current.id, current.version, index, action)),
+    );
   }
 
   // Puts the task as opened in the edit form, with no reason.
@@ -92,6 +99,7 @@ export function createDetail(run, showError) {
     field("edit-due").value = values.due ?? "";
     dependencies.reset(current.dependsOn, current.id);
     labels.reset(values.labels);
+    links.reset(values.links);
     field("edit-body").value = values.body;
     field("edit-reason").value = "";
   }
@@ -120,6 +128,7 @@ export function createDetail(run, showError) {
       due: field("edit-due").value || null,
       depends_on: dependencies.selected().map((dependency) => dependency.id),
       labels: labels.selected(),
+      links: links.values(),
       body: field("edit-body").value,
     };
     const changed = changedFields(current.initial, values);

@@ -3,7 +3,7 @@
 import argparse
 
 from worqueue.cli import clock
-from worqueue.cli.args import parse_date
+from worqueue.cli.args import add_link_option, parse_date, parse_links
 from worqueue.cli.output import add_json_option, print_json
 from worqueue.store.ops import TaskEdit, edit_task
 from worqueue.store.paths import data_dir
@@ -23,6 +23,9 @@ _EDIT_OPTIONS = (
     "add_label",
     "remove_label",
     "clear_labels",
+    "add_link",
+    "remove_link",
+    "clear_links",
     "body",
 )
 
@@ -58,6 +61,14 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "--remove-label", action="append", default=[], metavar="<名前>", help="ラベルを外す（繰り返し可）"
     )
     label_removal.add_argument("--clear-labels", action="store_true", help="ラベルを空にする（--add-label と一緒なら置き換え）")
+    add_link_option(
+        parser, "--add-link", "リンクを足す。もうある場所なら、その表示名を置き換える（省けば表示名なし。繰り返し可）"
+    )
+    link_removal = parser.add_mutually_exclusive_group()
+    link_removal.add_argument(
+        "--remove-link", action="append", default=[], metavar="<場所>", help="リンクを外す（繰り返し可）"
+    )
+    link_removal.add_argument("--clear-links", action="store_true", help="リンクを空にする（--add-link と一緒なら置き換え）")
     parser.add_argument("--body", metavar="<本文>", help="本文を置き換える（履歴は残す）")
     parser.add_argument("--reason", metavar="<理由>", help="変えたときに履歴に書く理由")
     add_json_option(parser)
@@ -70,7 +81,8 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     Parameters
     ----------
     parser : argparse.ArgumentParser
-        The parser of ``wq edit``, to report a call that changes nothing.
+        The parser of ``wq edit``, to report a call that changes nothing or an
+        ``--add-link`` with too many values.
     args : argparse.Namespace
         Parsed arguments.
     """
@@ -89,6 +101,9 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         add_labels=tuple(args.add_label),
         remove_labels=tuple(args.remove_label),
         clear_labels=args.clear_labels,
+        add_links=parse_links(parser, "--add-link", args.add_link),
+        remove_links=tuple(args.remove_link),
+        clear_links=args.clear_links,
         body=args.body,
     )
     result = edit_task(data_dir(), args.id, edit, args.reason, now=clock.now())

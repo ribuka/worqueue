@@ -5,7 +5,7 @@ import argparse
 from worqueue.cli.output import add_json_option, print_json
 from worqueue.store.ops import show_task
 from worqueue.store.paths import data_dir
-from worqueue.store.task import Task
+from worqueue.store.task import Link, Task
 
 LABEL_WIDTH = len("DEPENDS_ON: ")
 
@@ -58,7 +58,8 @@ def render_fields(task: Task, position: int | None) -> str:
     Returns
     -------
     str
-        The lines, without a trailing newline.
+        The lines, without a trailing newline. ``LINKS:`` has one link a line, the
+        lines after its first indented to the values.
     """
     fields = [
         ("ID", str(task.id)),
@@ -69,7 +70,13 @@ def render_fields(task: Task, position: int | None) -> str:
         ("DUE", task.due.isoformat() if task.due else "-"),
         ("DEPENDS_ON", ", ".join(map(str, task.depends_on)) or "-"),
         ("LABELS", ", ".join(task.labels) or "-"),
+        ("LINKS", ("\n" + " " * LABEL_WIDTH).join(map(_link_text, task.links)) or "-"),
         ("CREATED", task.created),
         ("POSITION", "-" if position is None else str(position)),
     ]
     return "\n".join(f"{name + ':':<{LABEL_WIDTH}}{value}" for name, value in fields)
+
+
+def _link_text(link: Link) -> str:
+    """Return a link as ``wq show`` writes it: ``<表示名> <場所>``, or the location alone without a name."""
+    return link.url if link.title is None else f"{link.title} {link.url}"

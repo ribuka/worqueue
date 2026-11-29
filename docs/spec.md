@@ -60,6 +60,7 @@
 | 期限 | 締め切りの日付（任意） |
 | 依存関係 | 終わるのを待っている他のタスク（任意、複数可） |
 | ラベル | 自由な文字列の名前（任意、複数可）。絞り込みに使う（下の「ラベル」。2026-11-29 決定。Issue #20） |
+| リンク | 関わる資料の場所（ウェブの URL か、手元のファイル・フォルダの絶対パス）と任意の表示名（任意、複数可）。Web UI から開ける（下の「リンク」。2026-11-29 決定。Issue #30） |
 
 - 理由：プレイングマネージャーの判断に要る「管理と実装のどちらに偏っているか」「誰の手にあるか」「いつまでか」「何に詰まっているか」を、それぞれ 1 項目で表せるようにするため。
 - 重要度や緊急度の項目は持たない。順位は手で並べた順で表す（下の「優先順位」）。
@@ -76,6 +77,22 @@
   - `wq edit --remove-label` と、API の `PATCH` の `labels` の名前も、足す名前と同じく確かめる（決まりに合わない名前はどのタスクにも付いていないので、黙って何もしないより打ち間違いを知らせる）。
 - 1 つのタスクの中の並びは付けた順。同じ名前は最初の 1 つを残す。
 - 複数のラベルで絞り込むと、すべてを持つタスク（AND）。理由：GitHub の `label:a label:b` と同じ。
+
+### リンク（2026-11-29 決定。Issue #30）
+
+- タスクは表示名付きのリンクを持つ。1 つのリンクは場所（`url`）と任意の表示名（`title`）。CLI と Web UI で付け外しでき、詳細パネルの閲覧モードで、ウェブのリンクは新しいタブで、ローカルのリンクは `開く`・`フォルダを開く` のボタンで開ける（下の「Web UI の詳細パネル」の「リンク」）。
+  - 理由：タスクに関わる資料（ウェブのページ、手元の Excel や設計書のフォルダ）を本文に手で書き、コピーしてブラウザやエクスプローラーに貼っていた。タスクごとにリンクの欄を持ち、そのまま開きたくなった。
+- ファイルそのものは Worqueue に置かない（場所だけを持つ。添付はしない。ユーザーの判断）。
+- 表示名は任意（ユーザーの判断。長いパスや URL を短く出す）。
+- 決まり（書くとき・読むとき。`store/task.py` の `check_link` が確かめ、`Link`（`url`・`title: str | None` の frozen dataclass）を返す）：
+  - `url`：前後の空白を除いて、空でない・改行を含まない文字列。`http://` か `https://` で始まれば（大文字・小文字を区別しない）ウェブのリンク（`Link.is_web`）。それ以外は Windows の絶対パス（`PureWindowsPath(url).is_absolute()`：`C:\...`・`C:/...`・`\\server\share\...`）でなければならない。
+    - 理由：相対パスは `wq` を実行した場所で意味が変わる。相対パス・`~`・`file://` の URL・環境変数を含むパスは扱わない（Issue #30 のスコープ外）。
+  - `title`：あれば、前後の空白を除いて、空でない・改行を含まない文字列。
+  - ほかのキーは持たない。1 つのタスクの中の並びは付けた順。同じ `url` は最初の 1 つを残す（書くとき。`checked_links`）。
+  - エラー（終了コード 1、API は 400）：`リンクの場所が空です`・`リンクの場所に改行は入れられません`・`リンクは http(s):// の URL か絶対パスにしてください: <値>`・`リンクの表示名が空です`・`リンクの表示名に改行は入れられません`。
+  - `wq edit --remove-link` の場所も、足す場所と同じく確かめる（ラベルの `--remove-label` と同じ理由）。
+- ローカルのリンクを開くのはサーバー（`wq serve`）。理由：ブラウザのページからは `file://` のローカルファイルを開けない。実行ファイルは開かない（ユーザーの判断。下の「Web UI の API」の開く API）。
+- CLI でリンクを開くコマンドは持たない（エージェントは場所を読んで自分で開ける）。一覧・かんばんの行やカードにはリンクを出さない。Windows 以外での開く処理は扱わない（今のユーザーと CI は Windows だけ）。
 
 ## 優先順位（2026-11-22 ユーザー判断）
 
@@ -202,9 +219,16 @@ data/
 
 ### タスクのファイルの書き方（2026-11-23 ユーザー判断）
 
-- 項目の名前は英語：`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`created`（`store/task.py` の `FIELD_NAMES`）。
+- 項目の名前は英語：`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`created`（`store/task.py` の `FIELD_NAMES`）。
 - `kind` は `manage`（管理）か `implement`（実装）。`assignee` は自分なら `me`、メンバーならその名前。`due` は日付（`YYYY-MM-DD`）、`labels` はラベルの名前のリスト（例：`labels: [バグ, 調査]`）、`created` はタイムゾーン付きの日時。
-  - `labels` を `depends_on` の次、`created` の前に置く理由：項目を先に、作った日時を最後に保つ（2026-11-29 決定。Issue #20）。
+  - `labels` を `depends_on` の次、`created` の前に置く理由：項目を先に、作った日時を最後に保つ（2026-11-29 決定。Issue #20）。`links` も同じ理由で `labels` の次、`created` の前（2026-11-29 決定。Issue #30）。
+- `links` はリンクのリスト。1 つのリンクは `url`（必須）と `title`（表示名があるときだけ）のマッピング（2026-11-29 決定。Issue #30）。`write_task` の `default_flow_style=None` では、リンク 1 つが 1 行の `{...}` になる：
+
+  ```yaml
+  links:
+  - {url: 'https://example.com/spec', title: 設計書}
+  - {url: 'C:\work\見積.xlsx'}
+  ```
 - 本文のあとに `## 履歴` の見出しを置き、`- <日時> <内容>` の箇条書きで追記する。
 
 例：
@@ -218,6 +242,7 @@ assignee: 佐藤       # me（自分）かメンバーの名前
 due: 2026-11-27
 depends_on: [38]
 labels: [設計]
+links: []
 created: 2026-11-23T09:10:00+09:00
 ---
 
@@ -231,15 +256,16 @@ API のエンドポイントの命名と、エラーの形をそろえる。
 
 Worqueue が書くときの細部（2026-11-24 ユーザー判断）：
 
-- front matter は `yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, default_flow_style=None)` で書く（上の例のコメントは説明のためで、Worqueue は書かない）。8 つのキーを上の順で、いつもすべて書く。値がないとき、`due` は `null`、`depends_on` と `labels` は `[]`。
+- front matter は `yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, default_flow_style=None)` で書く（上の例のコメントは説明のためで、Worqueue は書かない）。9 つのキーを上の順で、いつもすべて書く。値がないとき、`due` は `null`、`depends_on`・`labels`・`links` は `[]`。
   - 理由：エディタで直すときに、すべての項目が見える。
 - `created` は `datetime.now().astimezone().replace(microsecond=0).isoformat()` の文字列（引用符の有無は PyYAML に任せる。今は `'...'` で囲まれる）。読むときは、YAML が日時に変えても文字列でも受け付け、ISO 8601 の文字列に直す。
 - 本文が空のときは、front matter の閉じの `---` の次に空行を 1 つ置き、すぐ `## 履歴` を書く。
 - 履歴の 1 行は `- <YYYY-MM-DD HH:MM（ローカル時刻）> <内容>`。`wq add` は `作成` の 1 行を書く。
-- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`labels` が下の決まりに合わない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
-  - 「キーが足りない」の例外：`labels` のキーだけは無くてもよく、無ければ `[]` とする。他の 7 つのキーは必須。Worqueue が書き直すと `labels: []` が入る（2026-11-29 決定。Issue #20）。
-    - 理由：ラベルより前に作った既存のファイルを直さずに済む。「キーはすべて必須」に例外が 1 つできるが受け入れる。
+- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`labels`・`links` が下の決まりに合わない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
+  - 「キーが足りない」の例外：`labels` と `links` のキーだけは無くてもよく、無ければ `[]` とする。他の 7 つのキーは必須。Worqueue が書き直すと `labels: []`・`links: []` が入る（`labels` は 2026-11-29 決定。Issue #20。`links` は 2026-11-29 決定。Issue #30）。
+    - 理由：ラベルやリンクより前に作った既存のファイルを直さずに済む。「キーはすべて必須」に例外ができるが受け入れる。
   - `labels` は、文字列のリストで、どの要素も上の「ラベル」の名前の決まりに合い（前後に空白があるものは合わない）、同じ名前が 2 回ないこと。合わなければ `labels は「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください: <値>`。
+  - `links` は、マッピングのリストで、どの要素も `url`（文字列）と任意の `title`（文字列。`null` は表示名なしとして受け付ける）だけを持ち、上の「リンク」の決まりに合い（前後に空白があるものは合わない）、同じ `url` が 2 回ないこと。合わなければ `links は url と任意の title を持つマッピングのリスト（url の重複なし）にしてください: <値>`（2026-11-29 決定。Issue #30）。
   - 未知のキーをエラーにする理由：あとで Worqueue がファイルを書き直すとき、黙って消してしまわないため。
 - Worqueue がタスクのファイルを書き直すとき（`wq move --reason`・`wq close`・`wq log`・`wq edit`）は、front matter を上と同じ `write_task` で書き直す。手で書いた front matter のコメントや書き方（引用符など）は残らない。Markdown（本文と履歴）はそのまま残し、末尾に履歴の行を足すだけ（2026-11-25 決定）。ただし `wq edit --body` だけは、本文（最初の `## 履歴` の行より前）を置き換える（下の「`wq edit <ID>`」）。
   - 理由：項目を書くところを 1 か所にする。コメントを残すには YAML を往復で保つライブラリが要り、依存が増える。手のコメントが消えることは受け入れる。
@@ -332,7 +358,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - 開いたとき（`open(id)`）はいつも閲覧モード。開いた後の書き込みの成功（`reload()`）でも閲覧モードに戻る。
 - 見出しの行：`#detail-title`（`<ID> <タイトル>`）と `閉じる`、その右に `編集`（`#detail-edit`。編集モードでは隠す）。
 - 閲覧モード（`#detail-view`）：
-  - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。無ければ `なし`）。
+  - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）。
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。
 - 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先とラベルはポップアップで選ぶ。下の「詳細パネルの依存先」と「Web UI の絞り込みとラベル」の「詳細パネルのラベル」）。
   - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
@@ -341,6 +367,16 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - 履歴（`<div id="history" class="markdown">`）：`GET /api/tasks/{id}` の `history_html`。その下に履歴の追記と完了（理由は任意）のフォーム。履歴・追記・完了は閲覧モードでも編集モードでも出す（読みながら追記・完了できるように）。
 - `.markdown` の見た目（`app.css`）：見出しは詳細パネルの見出しより小さく、`code`・`pre` は背景色と等幅、`blockquote` は左の線、`table` は枠線。色は `light-dark()` で明るい配色と暗い配色の両方。
 - 表示したまま編集するエディタ、編集中の Markdown のプレビューは持たない。
+
+詳細パネルのリンク（2026-11-29 決定。Issue #30。`js/links.js`）：
+
+- 閲覧モード：項目の `ラベル` の次に `リンク`。`<ul id="detail-links" class="links">` の 1 行 1 リンク（付けた順）。リンクが無ければ `なし` の 1 行。
+  - ウェブのリンク（`http://`・`https://` で始まる。大文字・小文字を区別しない。サーバーの `Link.is_web` と同じ）：`<a href="<場所>" target="_blank" rel="noopener noreferrer">`、文字は表示名か、無ければ場所。
+  - ローカルのリンク：文字（`.link-name`）は表示名か場所で、`title` 属性に場所の全体。その右に `開く`（`.link-open`）と `フォルダを開く`（`.link-folder`）のボタン。押すと開く API（下の「Web UI の API」）に、開いたときのタスクのファイルの版とリンクの添字を送る。今の書き込みと同じ `run` の流れ：エラーはエラーの帯に出し、409 なら読み直す。成功しても読み直す。
+- 編集モード：`ラベル` の次に `リンク` の欄（`.wide`）。今のリンクを 1 行ずつ（`<ul id="edit-links">` の `.link-row`）、場所の入力（`.link-url`）・表示名の入力（`.link-title`、placeholder `表示名（任意）`）・`削除`（`.link-remove`、`type="button"`）。下に `リンクを追加`（`#add-link`、`type="button"`）で空の行を足す。
+  - `保存` のとき、場所と表示名の前後の空白を除き、場所が空の行は捨てる（表示名だけの行も捨てる）。表示名の空は「表示名なし」（`null`）。開いたときの並び（場所と表示名と順）と比べて変わっていれば `PATCH` に `links`（全体）を入れる（「変わった項目だけを送る」の `changedFields` の 1 つ）。
+  - 決まりに合わない場所・表示名は、サーバーの 400 をエラーの帯に出す（画面では確かめない）。
+  - `キャンセル` でリンクの行も開いたときに戻る。
 
 ### Web UI のかんばん（2026-11-25 決定。Issue #15）
 
@@ -483,8 +519,9 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `GET /api/graph` | — | `{"tasks": [<タスクの JSON>, ...], "missing": [<ID>, ...]}` |
 | `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>}, ...]}` |
 | `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...]}` |
-| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`status`・`body` | 201 `{"task": ...}` |
-| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
+| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`links`・`status`・`body` | 201 `{"task": ...}` |
+| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
+| `POST /api/tasks/{id}/links/{index}/open` | `version`（タスクのファイルの版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `POST /api/tasks/{id}/log` | `version`・`content` | `{"task": ...}` |
 | `POST /api/tasks/{id}/close` | `version`、`status`（`done` か `canceled`。既定 `done`）、`reason` | `{"task": ...}`（`position` は `null`） |
 | `POST /api/tasks/{id}/move` | `version`（`queue.md` の版）・`before`（ID か `null`＝末尾。必須） | `{"task": ..., "from": <from>}` |
@@ -515,9 +552,19 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - リンクの URL は markdown-it-py の既定の `validateLink` に任せる（`javascript:`・`vbscript:`・`file:`・`data:`（画像以外）はリンクにならない）。
   - リンク（`<a>`）にはすべて `target="_blank" rel="noopener noreferrer"` を付ける（`link_open` の描画の規則）。理由：詳細パネルのページを離れないため。
   - `linkify`（URL だけの文字の自動リンク）はしない。理由：`linkify-it-py` の依存がもう 1 つ要る。`<https://...>` と `[文字](URL)` はリンクになる。GFM のタスクリストと脚注も持たない。
-- 本体は pydantic（`web/bodies.py`）。未知のキーは 422。`PATCH` で省いた項目は変えない。`due: null` は期限を消す。それ以外の項目の `null` は 422。`labels` は文字列のリスト（`POST` の既定は `[]`）。
+- 本体は pydantic（`web/bodies.py`）。未知のキーは 422。`PATCH` で省いた項目は変えない。`due: null` は期限を消す。それ以外の項目の `null` は 422（`links` も。2026-11-29 決定。Issue #30）。`labels` は文字列のリスト（`POST` の既定は `[]`）。`links` は `{"url": <場所>, "title": <表示名>}`（`title` は省くか `null` で表示名なし。ほかのキーは 422）のリスト（`POST` の既定は `[]`。`web/bodies.py` の `LinkBody`）。
 - `PATCH` の `depends_on` は依存先の全体。`TaskEdit.depends_on` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルの依存先との差を、外す ID と足す ID にする（残る ID は今の順のまま、足す ID は指定の順で後ろに続く）。確かめるのは足す ID だけ。今からある依存先を確かめ直さないという `wq edit` の決まりを保つため。サーバーが照合の前にファイルを読まないので、画面を開いた後にファイルが消えたり壊れたりしても 409 になる。
 - `PATCH` の `labels` もラベルの全体。`depends_on` と同じく `TaskEdit.labels` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルのラベルとの差を、外す名前と足す名前にする（残る名前は今の順のまま、足す名前は指定の順で後ろに続く）。名前は `wq edit` と同じく確かめ、合わなければ 400（2026-11-29 決定。Issue #20）。
+- `PATCH` の `links` もリンクの全体。`TaskEdit.links` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルのリンクとの差にする：残る場所は今の順のまま表示名は送ったもの、足す場所は送った順で後ろに続き、送らなかった場所は外す。場所は前後の空白を除いてから比べる。リンクは `wq edit` と同じく確かめ、合わなければ 400（2026-11-29 決定。Issue #30）。
+- `POST /api/tasks/{id}/links/{index}/open`（2026-11-29 決定。Issue #30）：タスクのファイルの `index` 番目（0 から）のリンクを、サーバーの PC で開く。開けるのはタスクのファイルに書かれたローカルのリンクだけ（任意の場所を受け取らない）。
+  - 読むだけ：ロックを取らない。タスクを読んだ後に、`version` を今のタスクのファイルの版と照合し、違えば 409（`StaleError`。`<相対パス> は画面を読み込んだ後に変わりました。読み込み直してください`）。理由：画面を読んだ後にファイルが変わると、添字が別のリンクを指すため。
+  - `index` のリンクが無ければ 400：`リンク <index> がありません`。ウェブのリンクなら 400：`ウェブのリンクはブラウザで開いてください`。場所が無ければ 400：`ファイルがありません: <場所>`。
+  - `action: "open"`：場所がフォルダなら、そのフォルダをエクスプローラーで開く。ファイルなら、拡張子（小文字にして）が実行ファイルの一覧にあれば 400：`実行ファイルは開けません: <場所>`、無ければ既定のアプリで開く（`os.startfile`）。
+  - `action: "folder"`：ファイルでもフォルダでも、それを選んだ状態で親のフォルダをエクスプローラーで開く（`explorer /select,<場所>`）。実行ファイルでも開ける（開くのはフォルダなので）。
+  - 場所は開く前に `Path.resolve(strict=True)` で実際のファイルに直し、拡張子はその名前で確かめ、開くのもその場所。理由：Windows は名前の末尾の `.` を捨てる（`setup.exe.` は `setup.exe` を開く）うえ、シンボリックリンクは別のファイルを指せるので、書かれた場所の拡張子だけでは実行ファイルを見落とす。
+  - 実行ファイルの一覧（`web/opener.py` の `BLOCKED_SUFFIXES`）：`.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .msc .scr .hta .cpl .lnk .url .reg .pif .jar .application .appref-ms`（ユーザーの判断で、決まった拡張子の一覧で決める）。`.lnk`・`.url` は実行ファイルを指せるので断る（フォルダへのショートカットも開けなくなるが受け入れる）。
+  - 開く処理は `web/opener.py`：開く前の確かめは `open_link(link, action, opener)`、開くのは `Opener`（`open(path)`・`reveal(path)` を持つ Protocol）。本物は `SystemOpener`（`os.startfile`・`subprocess.Popen(["explorer", f"/select,{path}"])`）。`create_app(data, now, opener=None)` の `None` は `SystemOpener()`。テストは呼ばれた場所を記録する偽物を渡す（`tests/conftest.py` の `opener`・`opened`。本物のエクスプローラーを開かない）。
+  - 守りは下の `web/guard.py`（`Host` と `Content-Type: application/json`）のまま。他のサイトのページからは呼べない。
 - エラーは `{"error": "<メッセージ>"}`。`StaleError` は 409、その他の `WorqueueError`（タスクが無いときも）は 400。本体の型の誤りは FastAPI の既定の 422。
 - 守り（`web/guard.py`）：`Host` の名前が `127.0.0.1` か `localhost` でなければ 403（DNS rebinding を防ぐ）。GET・HEAD 以外で `Content-Type` が `application/json` でなければ 415（他のサイトのページからの書き込みはプリフライトが要るようになり、CORS を許さないので通らない）。トークンでの認証は持たない（自分専用の PC で使うため。ddviz のトークンは共有の RDP サーバーのため）。
 
@@ -571,6 +618,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `--due <YYYY-MM-DD>` | 任意。`YYYY-MM-DD` の形で、`date.fromisoformat` で読めること |
 | `--depends-on <ID>` | 任意、繰り返し可。整数。存在しない ID はエラー（`タスク 99 がありません`、終了コード 1）。重複は最初の 1 つを残す |
 | `--label <名前>` | 任意、繰り返し可。上の「ラベル」の名前の決まり（前後の空白を除いてから確かめる）。重複は最初の 1 つを残す（2026-11-29 決定。Issue #20） |
+| `--link <場所> [<表示名>]` | 任意、繰り返し可。値は 1 つか 2 つ（argparse の `nargs="+"` で受け、3 つ以上なら `--link は <場所> [<表示名>] にしてください`、終了コード 2）。上の「リンク」の決まり（前後の空白を除いてから確かめる）。同じ場所は最初の 1 つを残す（2026-11-29 決定。Issue #30） |
 | `--status {todo,doing,waiting}` | 既定は `todo`。`done`・`canceled` は選べない（閉じたタスクはキューに載らないため） |
 | `--body <本文>` | 任意。既定は空。前後の空白を除く |
 | `--json` | 作ったタスクを JSON で出す |
@@ -646,6 +694,8 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   DUE:        2026-11-27
   DEPENDS_ON: 38, 40
   LABELS:     バグ, 調査
+  LINKS:      設計書 https://example.com/spec
+              C:\work\見積.xlsx
   CREATED:    2026-11-24T09:10:00+09:00
   POSITION:   2
 
@@ -658,6 +708,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 
   - 項目の行は `<名前>:` を 12 文字（`DEPENDS_ON: ` の長さ）に空白で埋め、値を続ける。名前は `wq list` の列名と同じ。
   - `DUE` が無ければ `-`、`DEPENDS_ON` が空なら `-`、複数なら `, ` でつなぐ。`LABELS`（`DEPENDS_ON` の次。2026-11-29 決定。Issue #20）も、無ければ `-`、複数なら `, ` でつなぐ。`POSITION` は位置、無ければ `-`。
+  - `LINKS`（`LABELS` の次。2026-11-29 決定。Issue #30）：1 つ目のリンクを同じ行に、2 つ目からは 12 文字の空白で字下げした次の行に出す。1 つは、表示名があれば `<表示名> <場所>`、無ければ `<場所>`。無ければ `-`。
   - 項目の行の後に、空行 1 つと、Markdown の先頭と末尾の改行を除いたものを出す。それが空なら空行も出さない。
   - 理由：本文と履歴は書いたとおりに読める。
 - JSON：`{"task": <タスクの JSON に "markdown" を足したもの>}`。`"markdown"` は front matter の後の Markdown から先頭と末尾の改行を除いた文字列（本文と履歴を分けずにそのまま）。
@@ -745,6 +796,9 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `--add-label <名前>` | ラベルを足す。繰り返し可（2026-11-29 決定。Issue #20。以下の 2 つも） |
 | `--remove-label <名前>` | ラベルを外す。繰り返し可 |
 | `--clear-labels` | ラベルを空にする。`--remove-label` とは排他（終了コード 2）。`--add-label` と一緒なら置き換え |
+| `--add-link <場所> [<表示名>]` | リンクを足す。繰り返し可。値の数は `wq add` の `--link` と同じ（3 つ以上は `--add-link は <場所> [<表示名>] にしてください`、終了コード 2）。もうある場所なら、その位置のまま表示名をこの値（省けば表示名なし）に置き換える（2026-11-29 決定。Issue #30。以下の 2 つも） |
+| `--remove-link <場所>` | リンクを外す。繰り返し可 |
+| `--clear-links` | リンクを空にする。`--remove-link` とは排他（終了コード 2）。`--add-link` と一緒なら置き換え |
 | `--body <本文>` | 本文を置き換える。改行（CRLF・CR）を LF にそろえてから、前後の空白を除く。`--body ""` で空にする。複数行でもよい |
 | `--reason <理由>` | 任意。変えたときだけ履歴の行の末尾に書く。上の「共通」の理由の規則 |
 | `--json` | タスクと変えた項目を JSON で出す |
@@ -755,22 +809,23 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - 新しい値：指定しなかった項目は今のまま。`depends_on` は、`--clear-depends-on` なら空、そうでなければ今の並びから始め、`--remove-depends-on` の ID を除き、`--add-depends-on` の ID を指定した順に、まだ無いものだけ末尾に足す。無い ID を外しても、もうある ID を足しても、エラーにしない。
   - 理由：エージェントがよくする「1 つ足す」に、今の並びを読まずに済む。まるごと置き換えだと、今の並びを読み落としたときに黙って依存を消してしまう。
   - `labels` も同じ決まり：`--clear-labels` なら空から、そうでなければ今の並びから始め、`--remove-label` の名前を除き、`--add-label` の名前を指定した順に、まだ無いものだけ末尾に足す。無い名前を外しても、もうある名前を足しても、エラーにしない。名前は前後の空白を除いてから比べる。理由：既存のオプションと形をそろえる。
+  - `links` も同じ決まり（`--clear-links` なら空から、そうでなければ今の並びから始め、`--remove-link` の場所を除き、`--add-link` を末尾に足す。場所は前後の空白を除いてから比べる）。違うのは 1 つだけ：もうある場所を `--add-link` すると、その位置のまま表示名をその値（省けば表示名なし）に置き換える。同じ `--add-link` を 2 回なら最初の 1 つ。理由：表示名を CLI で直せるように（足しつつ外すはエラーなので、ほかに直す道が無い。2026-11-29 決定。Issue #30）。
 - 確かめること（どれも終了コード 1、何も書かない）。この順に確かめる：
-  1. ロックの前に：タイトル・担当・理由の規則。本文に `## 履歴` だけの行があれば `本文に「## 履歴」の行は入れられません`（本文と履歴の境目が分からなくなるため）。同じ ID を足しつつ外せば `タスク <ID> を依存先に足しつつ外すことはできません`。`--add-label`・`--remove-label` の名前が上の「ラベル」の決まりに合わなければそのエラー。同じ名前を足しつつ外せば `ラベル <名前> を足しつつ外すことはできません`。
+  1. ロックの前に：タイトル・担当・理由の規則。本文に `## 履歴` だけの行があれば `本文に「## 履歴」の行は入れられません`（本文と履歴の境目が分からなくなるため）。同じ ID を足しつつ外せば `タスク <ID> を依存先に足しつつ外すことはできません`。`--add-label`・`--remove-label` の名前が上の「ラベル」の決まりに合わなければそのエラー。同じ名前を足しつつ外せば `ラベル <名前> を足しつつ外すことはできません`。`--add-link`・`--remove-link` が上の「リンク」の決まりに合わなければそのエラー。同じ場所を足しつつ外せば `リンク <場所> を足しつつ外すことはできません`（2026-11-29 決定。Issue #30）。
   2. ロックの後に：`<ID>` のファイルが無ければ `タスク <ID> がありません`。`--add-depends-on` の ID を順に、自分自身なら `タスク <ID> は自分自身に依存できません`、ファイルが無ければ `タスク <依存先> がありません`（閉じたタスクは足せる）、循環するなら `依存が循環します: <ID> → <依存先> → … → <ID>`。
   - 循環：足す ID から、各タスクのファイルの `depends_on` を並びの順に深さ優先でたどり、`<ID>` に着けば循環とする。閉じたタスクもたどる。ファイルが無い ID は行き止まり。理由：循環すると `wq suggest` の「着手できるようになった」がいつまでも出ない。最悪はすべてのタスクのファイルを読むが、手で管理する数では問題にならない。
   - もとからある依存先は確かめない。手で消したタスクを `--remove-depends-on` で外せるようにするため。
-- 変わったかどうか：項目ごとに今の値と比べる（`depends_on` と `labels` は順も含める）。どれも同じなら、何も書かず、コミットもしない（終了コード 0）。`--reason` があっても履歴に書かない。`wq move` の同じ位置への移動と同じ扱い。
+- 変わったかどうか：項目ごとに今の値と比べる（`depends_on`・`labels`・`links` は順も含める。`links` は場所と表示名を比べる）。どれも同じなら、何も書かず、コミットもしない（終了コード 0）。`--reason` があっても履歴に書かない。`wq move` の同じ位置への移動と同じ扱い。
   - 人向けの出力：`変えませんでした: <ID> <タイトル>（どの項目も今と同じ）`
 - 変えたとき：タスクのファイルに、新しい値と履歴の行を書く。次に、状態が閉じた（`done` か `canceled`）から開いているものになり（2026-11-29 決定。Issue #28 で `canceled` にも広げた）、`queue.md` に `<ID>` が無ければ、`queue.md` の末尾に足して書く（`wq add` と同じく末尾。前にいた位置は覚えていない）。`queue.md` に手で残した行があればその位置に戻る。それ以外では `queue.md` を書かない（キューに無い開いているタスクも、キューには足さない）。
 - 本文：front matter の後の Markdown のうち、最初の `## 履歴` だけの行より前（`store/task.py` の `body_of`）。`--body` は、`## 履歴` の行があれば `\n` + （空でなければ `<本文>\n\n`）+ 見出しの行から末尾まで（そのまま）に、無ければ `\n<本文>\n`（空なら `\n`）に置き換える（`replace_body`）。見出しより前に手で書いたものは、本文として置き換わる。
-- 変更の文：変えた項目を次の順と書き方で `、` でつなぐ。`タイトル <前> → <後>`・`状態 <前> → <後>`・`種別 <前> → <後>`・`担当 <前> → <後>`・`期限 <前> → <後>`（無ければ `なし`）・`依存先 <前> → <後>`（ID を `, ` でつなぐ。空なら `なし`）・`ラベル <前> → <後>`（名前を `, ` でつなぐ。空なら `なし`。例：`ラベル なし → バグ, 調査`）・`本文を変更`（本文は長くなるうえ、差分は `data/` の git に残るので、前後の値を書かない）。
+- 変更の文：変えた項目を次の順と書き方で `、` でつなぐ。`タイトル <前> → <後>`・`状態 <前> → <後>`・`種別 <前> → <後>`・`担当 <前> → <後>`・`期限 <前> → <後>`（無ければ `なし`）・`依存先 <前> → <後>`（ID を `, ` でつなぐ。空なら `なし`）・`ラベル <前> → <後>`（名前を `, ` でつなぐ。空なら `なし`。例：`ラベル なし → バグ, 調査`）・`リンクを変更`（2026-11-29 決定。Issue #30）・`本文を変更`（リンクと本文は長くなるうえ、差分は `data/` の git に残るので、前後の値を書かない）。
   - 例：`状態 todo → doing、担当 me → 佐藤、依存先 なし → 38, 40`
 - 履歴の行：`<変更の文>`、`--reason` があれば `<変更の文>: <理由>`。
 - コミットのメッセージ：`edit <ID>: <変更の文>`（理由は入れない。`wq move` と同じ）。タイトルを変えると長くなるが、受け入れる。
 - 人向けの出力：`変えました: <ID> <タイトル>（<変更の文>）`（`<タイトル>` は変えた後）
-- JSON（どちらのときも）：`{"task": <タスクの JSON>, "changed": [<変えた項目の名前>, ...]}`。名前は上の順の `title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`body`（`store/ops.py` の `EDIT_FIELDS`）。変えなかったときは `[]`。前の値は履歴とコミットに残るので入れない。
-- `store/ops.py` の `edit_task(data, task_id, edit: TaskEdit, reason, now, lock_timeout)` は `EditResult`（`task`・`position`・`changed`・`description`（変更の文））を返す。`TaskEdit` は変える値（`due` と `clear_due`、`remove_depends_on` と `clear_depends_on` の両方は `ValueError`）。ラベルは `add_labels`・`remove_labels`・`clear_labels`・`labels`（全体。API の `PATCH` が使う）で、`remove_labels` と `clear_labels` の両方、`labels` と他の 3 つの一緒の指定は `ValueError`（依存先の `depends_on` と同じ）。依存先とラベルの付け外し・全体の差の処理は、項目に依らない共通の処理（`_ListEdit` と `_edited_list`・`_difference`・`_check_list_options`）を使う。
+- JSON（どちらのときも）：`{"task": <タスクの JSON>, "changed": [<変えた項目の名前>, ...]}`。名前は上の順の `title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`（`store/ops.py` の `EDIT_FIELDS`）。変えなかったときは `[]`。前の値は履歴とコミットに残るので入れない。
+- `store/ops.py` の `edit_task(data, task_id, edit: TaskEdit, reason, now, lock_timeout)` は `EditResult`（`task`・`position`・`changed`・`description`（変更の文））を返す。`TaskEdit` は変える値（`due` と `clear_due`、`remove_depends_on` と `clear_depends_on` の両方は `ValueError`）。ラベルは `add_labels`・`remove_labels`・`clear_labels`・`labels`（全体。API の `PATCH` が使う）で、`remove_labels` と `clear_labels` の両方、`labels` と他の 3 つの一緒の指定は `ValueError`（依存先の `depends_on` と同じ）。リンクも同じ形の `add_links`（`Link` のタプル）・`remove_links`（場所のタプル）・`clear_links`・`links`（全体）。依存先・ラベル・リンクの付け外し・全体の差の処理は、項目に依らない共通の処理（`_ListEdit` と `_edited_list`・`_difference`・`_check_list_options`）を使う。`_ListEdit` は項目を `key`（依存先とラベルはその値、リンクは場所）で見分け、足すものと同じ `key` のものが今あれば、その位置のまま置き換える（依存先とラベルでは同じ値なので変わらない。2026-11-29 決定。Issue #30）。
 
 ### `wq suggest`（2026-11-26 決定。Issue #18）
 
@@ -854,6 +909,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   "due": "2026-11-27",
   "depends_on": [38],
   "labels": ["バグ", "調査"],
+  "links": [{"url": "https://example.com/spec", "title": "設計書"}, {"url": "C:\\work\\見積.xlsx", "title": null}],
   "created": "2026-11-24T09:10:00+09:00"
 }
 ```
@@ -862,6 +918,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - `position` は整数か `null`（2026-11-25 決定）。`wq list` で出すタスクでない（閉じたもの、または `queue.md` に無い）ときは `null`。`wq list --state open`・`wq add` ではいつも整数、`wq list --state closed` ではいつも `null`。`wq move` では動かした後の位置、`wq close` ではいつも `null`、`wq edit` では変えた後の位置か `null`。
   - 理由：`wq list` の位置と同じ意味のまま、閉じたタスクも同じ JSON の形で出せる。
 - `labels` はラベルの名前のリスト（付けた順）、無ければ `[]`（2026-11-29 決定。Issue #20）。`wq list`・`wq show`・`wq add`・`wq move`・`wq close`・`wq log`・`wq edit` の `--json`、`wq suggest --json` の各指摘の `task`、同じ形の Web UI の API の応答のすべてに出る。
+- `links` はリンクのリスト（付けた順）。1 つは `{"url": <場所>, "title": <表示名か null>}`。無ければ `[]`。`labels` と同じく、`--json` と API の応答のすべてに出る（2026-11-29 決定。Issue #30）。`wq list` の人向けの表には出さない（長くなるため）。
 - `due` はなければ `null`。本文と履歴は含めない。`wq show` だけは、最後に `"markdown"`（本文と履歴）を足す（上の「`wq show <ID>`」）。
 
 ## CI（2026-11-25 決定）
@@ -902,7 +959,7 @@ src/worqueue/
     close.py       wq close
     log.py         wq log
     edit.py        wq edit
-    args.py        コマンドの間で共有する引数の型（日付）
+    args.py        コマンドの間で共有する引数の型とオプション（日付、リンクの <場所> [<表示名>]）
     table.py       人向けの表（東アジアの文字幅）
     serve.py       wq serve
     suggest.py     wq suggest
@@ -910,7 +967,7 @@ src/worqueue/
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError
     paths.py       data/ の場所（WORQUEUE_DATA）
     atomic.py      一時ファイル + os.replace での書き込み
-    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルの名前の確かめ（check_label）
+    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルの名前の確かめ（check_label）、リンクの型と確かめ（Link、check_link）
     queue.py       queue.md の読み書き
     ids.py         next_id
     config.py      config.toml
@@ -924,18 +981,20 @@ src/worqueue/
     bodies.py      API のリクエストの本体（pydantic）
     guard.py       Host と Content-Type を確かめるミドルウェア
     markdown.py    本文と履歴の Markdown を HTML にする（render_markdown）
+    opener.py      タスクのローカルのリンクをこの PC で開く（open_link の確かめ、Opener と本物の SystemOpener）
     static/        index.html、app.css、js/（素の ES モジュール。ビルド工程・npm・CDN なし）
       js/app.js    画面の組み立て、見方と絞り込みの切り替え、書き込みのエラーと読み直し
       js/api.js    fetch の呼び出しとエラー
       js/filter.js 絞り込みの条件（hash の読み書き、タスクが合うか、GET /api/closed のクエリ）と絞り込みの帯
       js/labels.js ラベルのチップと色、ラベルの選択の一覧（帯と詳細パネルで共有）
       js/dependencies.js 詳細パネルの依存先のチップと候補の一覧（入力の比べ方、閉じたタスクの検索）
+      js/links.js  詳細パネルのリンク（閲覧モードのリンクと開くボタン、編集モードの行）
       js/menu.js   選択の一覧（details.menu）を外のクリックと Esc で閉じる
       js/queue.js  キューの一覧、比率、ドラッグでの並べ替え（見えている並びでの行き先。かんばんと共有）
       js/suggest.js 指摘の文言（wq suggest と同じ）、ID での引き当て、行とカードの指摘の行
       js/board.js  かんばん、カードのドラッグ（並べ替え・状態の変更・完了）
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
-      js/detail.js 詳細パネル（閲覧モードと編集モード、依存先とラベルの付け外し・追記・完了）
+      js/detail.js 詳細パネル（閲覧モードと編集モード、依存先・ラベル・リンクの付け外し・追記・完了）
       js/addform.js 追加のフォーム
 ```
 

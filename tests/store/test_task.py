@@ -8,10 +8,13 @@ import pytest
 
 from worqueue.store.errors import WorqueueError
 from worqueue.store.task import (
+    Link,
     Task,
     append_history,
     body_of,
     check_label,
+    check_link,
+    checked_links,
     history_of,
     initial_markdown,
     read_task,
@@ -33,6 +36,7 @@ def make_task(now: datetime, **changes: object) -> Task:
         due=date(2026, 11, 27),
         depends_on=(38,),
         labels=(),
+        links=(),
         created="2026-11-24T09:10:00+09:00",
         markdown=initial_markdown("API のエンドポイントの命名をそろえる。", now),
     )
@@ -53,6 +57,7 @@ def test_write_task_writes_the_documented_form(data: Path, now: datetime) -> Non
         "due: 2026-11-27\n"
         "depends_on: [38]\n"
         "labels: []\n"
+        "links: []\n"
         "created: '2026-11-24T09:10:00+09:00'\n"
         "---\n"
         "\n"
@@ -133,6 +138,98 @@ def test_check_label_rejects_an_invalid_name(name: str, message: str) -> None:
 def test_check_label_strips_the_name_and_keeps_case_and_inner_spaces() -> None:
     """``check_label`` removes surrounding whitespace only."""
     assert check_label("  Bug 調査 ") == "Bug 調査"
+
+
+def test_write_task_writes_links_in_flow_style_and_reads_them_back(data: Path, now: datetime) -> None:
+    """Links are written one mapping a line, ``title`` only when there is one, and read back the same."""
+    links = (Link("https://example.com/spec", "設計書"), Link("C:\\work\\見積.xlsx"), Link("\\\\srv\\share\\x", "共有"))
+    task = make_task(now, links=links)
+    write_task(data, task)
+
+    assert (
+        "\nlabels: []\nlinks:\n- {url: 'https://example.com/spec', title: 設計書}\n- {url: 'C:\\work\\見積.xlsx'}\n"
+        "- {url: \\\\srv\\share\\x, title: 共有}\ncreated: "
+    ) in task_path(data, 42).read_text(encoding="utf-8")
+    assert read_task(data, 42) == task
+    assert task.summary(None)["links"] == [
+        {"url": "https://example.com/spec", "title": "設計書"},
+        {"url": "C:\\work\\見積.xlsx", "title": None},
+        {"url": "\\\\srv\\share\\x", "title": "共有"},
+    ]
+
+
+def test_read_task_takes_a_file_without_links_as_none(data: Path, now: datetime) -> None:
+    """A file written before links existed is read with no links."""
+    write_task(data, make_task(now))
+    path = task_path(data, 42)
+    path.write_text(path.read_text(encoding="utf-8").replace("links: []\n", ""), encoding="utf-8")
+
+    assert read_task(data, 42).links == ()
+
+
+def test_read_task_takes_a_null_title_as_none(data: Path, now: datetime) -> None:
+    """A link written by hand with ``title: null`` has no name."""
+    write_task(data, make_task(now))
+    path = task_path(data, 42)
+    path.write_text(path.read_text(encoding="utf-8").replace("links: []", "links: [{url: 'C:/x', title: null}]"), encoding="utf-8")
+
+    assert read_task(data, 42).links == (Link("C:/x"),)
+
+
+@pytest.mark.parametrize(
+    "links",
+    ["https://a", "null", "[https://a]", "[{title: a}]", "[{url: 1}]", "[{url: 'https://a', title: 1}]",
+     "[{url: 'https://a', name: a}]", "[{url: 'relative\\x'}]", "[{url: 'file:///C:/x'}]", "[{url: ' https://a'}]",
+     "[{url: 'https://a', title: ''}]", "[{url: 'https://a'}, {url: 'https://a', title: b}]"],
+    ids=["not-a-list", "null", "not-a-mapping", "no-url", "url-not-a-string", "title-not-a-string", "unknown-key",
+         "relative", "file-url", "leading-space", "empty-title", "duplicate"],
+)  # fmt: skip
+def test_read_task_rejects_invalid_links(data: Path, now: datetime, links: str) -> None:
+    """Links that are not distinct links as ``check_link`` returns them are an error naming the file."""
+    write_task(data, make_task(now))
+    path = task_path(data, 42)
+    path.write_text(path.read_text(encoding="utf-8").replace("links: []", f"links: {links}"), encoding="utf-8")
+
+    with pytest.raises(WorqueueError, match=r"^tasks/42\.md: links は url と任意の title を持つマッピングのリスト"):
+        read_task(data, 42)
+
+
+@pytest.mark.parametrize(
+    ("url", "title", "message"),
+    [("", None, "リンクの場所が空です"), (" \t", None, "リンクの場所が空です"),
+     ("C:\\a\nb", None, "リンクの場所に改行は入れられません"), ("C:\\a\rb", None, "リンクの場所に改行は入れられません"),
+     ("relative\\path", None, "リンクは http(s):// の URL か絶対パスにしてください: relative\\path"),
+     ("file:///C:/x", None, "リンクは http(s):// の URL か絶対パスにしてください: file:///C:/x"),
+     ("C:x", None, "リンクは http(s):// の URL か絶対パスにしてください: C:x"),
+     ("\\x", None, "リンクは http(s):// の URL か絶対パスにしてください: \\x"),
+     ("https://a", " ", "リンクの表示名が空です"), ("https://a", "a\nb", "リンクの表示名に改行は入れられません")],
+    ids=["empty", "blank", "newline", "carriage-return", "relative", "file-url", "drive-relative", "rooted",
+         "blank-title", "title-newline"],
+)  # fmt: skip
+def test_check_link_rejects_an_invalid_link(url: str, title: str | None, message: str) -> None:
+    """``check_link`` refuses an empty location, a line break, a location that is neither, and an empty name."""
+    with pytest.raises(WorqueueError) as excinfo:
+        check_link(url, title)
+    assert str(excinfo.value) == message
+
+
+@pytest.mark.parametrize(
+    ("url", "web"),
+    [("https://example.com", True), ("HTTP://example.com", True), ("C:\\x", False), ("C:/x", False),
+     ("\\\\srv\\share\\x", False), ("//srv/share/x", False)],
+)  # fmt: skip
+def test_check_link_takes_a_web_url_and_a_windows_absolute_path(url: str, web: bool) -> None:
+    """``http(s)://`` in any case is a web link; drive and UNC paths are local ones."""
+    link = check_link(f" {url} ", " 名前 ")
+
+    assert (link, link.is_web) == (Link(url, "名前"), web)
+
+
+def test_checked_links_keeps_the_first_of_a_repeated_location() -> None:
+    """A location given twice keeps its first link, compared stripped."""
+    links = (Link("https://a", "1"), Link("C:\\x"), Link(" https://a ", "2"))
+
+    assert checked_links(links) == (Link("https://a", "1"), Link("C:\\x"))
 
 
 def test_read_task_accepts_unquoted_created(data: Path, now: datetime) -> None:

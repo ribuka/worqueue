@@ -151,6 +151,7 @@ def test_adding_a_task_commits_it_and_shows_it_in_the_queue(client: TestClient, 
         "due": "2026-11-27",
         "depends_on": [1],
         "labels": [],
+        "links": [],
         "created": task["created"],
     }
     queue = client.get("/api/queue").json()
@@ -546,6 +547,7 @@ def write_done(data: Path, now: datetime, task_id: int, title: str, labels: tupl
         due=None,
         depends_on=(),
         labels=labels,
+        links=(),
         created=now.isoformat(),
         markdown=initial_markdown("", now),
     )

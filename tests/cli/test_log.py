@@ -31,6 +31,7 @@ def test_log_appends_lines_to_the_history_in_one_commit_each(
         "due: null\n"
         "depends_on: []\n"
         "labels: []\n"
+        "links: []\n"
         f"created: '{now.isoformat()}'\n"
         "---\n"
         "\n"
@@ -113,4 +114,4 @@ def test_a_file_without_labels_is_read_and_written_back_with_none(
 
     assert (shown.code, json.loads(shown.out)["task"]["labels"]) == (0, [])
     assert logged.code == 0
-    assert f"depends_on: []\nlabels: []\ncreated: '{now.isoformat()}'\n---\n" in path.read_text(encoding="utf-8")
+    assert f"depends_on: []\nlabels: []\nlinks: []\ncreated: '{now.isoformat()}'\n---\n" in path.read_text(encoding="utf-8")
