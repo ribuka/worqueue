@@ -913,50 +913,61 @@ def _check_edit_options(edit: TaskEdit) -> None:
 
 
 @dataclass(frozen=True)
-class _ListEdit[T]:
+class _ListEdit[T, K]:
     """How ``TaskEdit`` changes one list field (``depends_on`` or ``labels``).
+
+    Items are told apart by ``key``: the item itself.
 
     Attributes
     ----------
     add : tuple
-        Items to add to the end, in order, unless already there.
+        Items to add to the end, in order. One whose key is already there replaces
+        that item where it is.
     remove : tuple
-        Items to take out.
+        Keys of the items to take out.
     clear : bool
         Start from an empty list.
     whole : tuple or None
         The whole new list, resolved against the file read under the lock.
+    key : Callable
+        Returns an item's key.
     """
 
     add: tuple[T, ...]
-    remove: tuple[T, ...]
+    remove: tuple[K, ...]
     clear: bool
     whole: tuple[T, ...] | None
+    key: Callable[[T], K]
 
 
-def _dependency_change(edit: TaskEdit) -> _ListEdit[int]:
+def _itself[T](item: T) -> T:
+    """Return ``item``: the key of an item told apart by its value."""
+    return item
+
+
+def _dependency_change(edit: TaskEdit) -> _ListEdit[int, int]:
     """Return how ``edit`` changes ``depends_on``."""
-    return _ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on)
+    return _ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on, _itself)
 
 
-def _label_change(edit: TaskEdit) -> _ListEdit[str]:
+def _label_change(edit: TaskEdit) -> _ListEdit[str, str]:
     """Return how ``edit`` changes ``labels``."""
-    return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels)
+    return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels, _itself)
 
 
-def _check_list_options[T](field: str, change: _ListEdit[T], conflict: Callable[[T], str]) -> None:
+def _check_list_options[T, K](field: str, change: _ListEdit[T, K], conflict: Callable[[K], str]) -> None:
     """Raise if ``change`` has contradicting options for ``field``.
 
     ``ValueError`` for options a caller must not combine; ``WorqueueError`` with
-    ``conflict(item)`` for an item both added and removed.
+    ``conflict(key)`` for an item both added and removed.
     """
     if change.remove and change.clear:
         raise ValueError(f"TaskEdit cannot set both remove_{field} and clear_{field}")
     if change.whole is not None and (change.add or change.remove or change.clear):
         raise ValueError(f"TaskEdit cannot set {field} with another {field} option")
     for item in change.add:
-        if item in change.remove:
-            raise WorqueueError(conflict(item))
+        if change.key(item) in change.remove:
+            raise WorqueueError(conflict(change.key(item)))
 
 
 def _check_new_dependencies(data: Path, task_id: int, dependencies: tuple[int, ...]) -> None:
@@ -1007,27 +1018,41 @@ def _edited(task: Task, edit: TaskEdit) -> Task:
 
 
 def _resolved(edit: TaskEdit, task: Task) -> TaskEdit:
-    """Return ``edit`` with the whole ``depends_on`` and ``labels`` turned into the items to remove and add."""
+    """Return ``edit`` with the whole ``depends_on`` and ``labels`` turned into what to remove and add."""
     if edit.depends_on is not None:
-        add, remove = _difference(edit.depends_on, task.depends_on)
+        add, remove = _difference(task.depends_on, _dependency_change(edit))
         edit = replace(edit, depends_on=None, add_depends_on=add, remove_depends_on=remove)
     if edit.labels is not None:
-        add, remove = _difference(edit.labels, task.labels)
+        add, remove = _difference(task.labels, _label_change(edit))
         edit = replace(edit, labels=None, add_labels=add, remove_labels=remove)
     return edit
 
 
-def _difference[T](whole: tuple[T, ...], current: tuple[T, ...]) -> tuple[tuple[T, ...], tuple[T, ...]]:
-    """Return the items of ``whole`` not in ``current`` (to add) and of ``current`` not in ``whole`` (to remove)."""
-    return tuple(i for i in whole if i not in current), tuple(i for i in current if i not in whole)
+def _difference[T, K](current: tuple[T, ...], change: _ListEdit[T, K]) -> tuple[tuple[T, ...], tuple[K, ...]]:
+    """Return what turns ``current`` into ``change.whole``: the items to add, and the keys to remove.
+
+    The items of the whole list not in ``current`` are added (one whose key is
+    already there replaces that item), and the keys of ``current`` not in the whole
+    list are removed.
+    """
+    whole = change.whole or ()
+    keys = {change.key(i) for i in whole}
+    return tuple(i for i in whole if i not in current), tuple(change.key(i) for i in current if change.key(i) not in keys)
 
 
-def _edited_list[T](current: tuple[T, ...], change: _ListEdit[T]) -> tuple[T, ...]:
-    """Return a list field after ``change``: clear, remove, then add the missing items in order."""
+def _edited_list[T, K](current: tuple[T, ...], change: _ListEdit[T, K]) -> tuple[T, ...]:
+    """Return a list field after ``change``: clear, remove, replace the items whose key is added, then add the rest.
+
+    Of the items added with the same key, the first counts.
+    """
     if not (change.clear or change.remove or change.add):
         return current
-    kept = () if change.clear else tuple(i for i in current if i not in change.remove)
-    return kept + tuple(dict.fromkeys(i for i in change.add if i not in kept))
+    added: dict[K, T] = {}
+    for item in change.add:
+        added.setdefault(change.key(item), item)
+    kept = () if change.clear else tuple(added.get(change.key(i), i) for i in current if change.key(i) not in change.remove)
+    kept_keys = {change.key(i) for i in kept}
+    return kept + tuple(item for key, item in added.items() if key not in kept_keys)
 
 
 def _field_value(task: Task, name: str) -> object:
