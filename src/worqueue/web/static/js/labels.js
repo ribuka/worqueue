@@ -1,0 +1,144 @@
+// Draws label chips, colored from their names, and the checklist that picks labels (the filter bar's and the
+// detail panel's).
+
+const COLORS = 8;
+
+// Returns the index (0 to 7) of a label's color: the 32-bit FNV-1a of the name over its UTF-16 code units, modulo 8.
+export function labelColor(name) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < name.length; i++) {
+    hash = Math.imul(hash ^ name.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return hash % COLORS;
+}
+
+// Returns one chip. With `onClick`, it is a button that runs `onClick(name)` and keeps the click from reaching
+// the row or card around it.
+export function labelChip(name, onClick = null) {
+  const chip = document.createElement(onClick === null ? "span" : "button");
+  chip.className = `label label-${labelColor(name)}`;
+  chip.textContent = name;
+  if (onClick !== null) {
+    chip.type = "button";
+    chip.addEventListener("click", (event) => {
+      event.stopPropagation();
+      onClick(name);
+    });
+  }
+  return chip;
+}
+
+// Returns the chips of `names` in their order, in one container.
+export function labelChips(names, onClick = null) {
+  const span = document.createElement("span");
+  span.className = "labels";
+  span.append(...names.map((name) => labelChip(name, onClick)));
+  return span;
+}
+
+// Keeps a drag of `element` (a draggable row or card) from starting on one of its chips, so that a chip only
+// clicks. Call it before adding the element's own dragstart listener.
+export function keepDragsOffChips(element) {
+  let onChip = false;
+  element.addEventListener("pointerdown", (event) => {
+    onChip = event.target instanceof Element && event.target.closest(".label") !== null;
+  });
+  element.addEventListener("dragstart", (event) => {
+    if (!onChip) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  });
+}
+
+// Returns whether `typed` (already trimmed) can be made a new label: not empty, without "," or a line break,
+// and not one of `names`.
+export function canCreate(typed, names) {
+  return typed !== "" && !/[,\r\n]/.test(typed) && !names.includes(typed);
+}
+
+// Wires a checklist of labels inside `root` (an input that narrows it, a `.picker-list`, and for creating, a
+// `.picker-message`) and returns {render(labels, selected)}. `labels` is [{name, count}] from GET /api/labels;
+// the names in `selected` are checked, and listed even when not in `labels`. `onToggle(name, checked)` runs when
+// a box changes; `onCreate(name)`, if given, runs for a new name typed (its row or Enter).
+export function createLabelPicker(root, { onToggle, onCreate = null }) {
+  const input = root.querySelector("input");
+  const list = root.querySelector(".picker-list");
+  const message = root.querySelector(".picker-message");
+  let labels = [];
+  let selected = [];
+
+  const names = () => [...new Set([...labels.map((l) => l.name), ...selected])].sort();
+
+  function create() {
+    const typed = input.value.trim();
+    if (!canCreate(typed, names())) return;
+    input.value = "";
+    onCreate(typed);
+  }
+
+  function draw() {
+    const typed = input.value.trim();
+    const counts = new Map(labels.map((l) => [l.name, l.count]));
+    const all = names();
+    const lower = typed.toLowerCase();
+    const items = all
+      .filter((name) => name.toLowerCase().includes(lower))
+      .map((name) => checkItem(name, counts.get(name), selected.includes(name), onToggle));
+    if (onCreate !== null && canCreate(typed, all)) items.unshift(createItem(typed, create));
+    list.replaceChildren(...items);
+    if (message !== null) message.hidden = !typed.includes(",");
+  }
+
+  input.addEventListener("input", draw);
+  // Enter in the picker never submits a form around it; in the input it creates the name typed.
+  root.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (event.target === input && onCreate !== null) create();
+  });
+
+  return {
+    render(nextLabels, nextSelected) {
+      labels = nextLabels;
+      selected = nextSelected;
+      draw();
+    },
+    // Empties the input.
+    clear() {
+      input.value = "";
+      draw();
+    },
+  };
+}
+
+// Returns the row of one label: its box, its chip, and how many tasks have it (if known).
+function checkItem(name, count, checked, onToggle) {
+  const label = document.createElement("label");
+  label.className = "picker-item";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = checked;
+  box.addEventListener("change", () => onToggle(name, box.checked));
+  label.append(box, labelChip(name));
+  if (count !== undefined) {
+    const number = document.createElement("span");
+    number.className = "picker-count muted";
+    number.textContent = String(count);
+    label.append(number);
+  }
+  const li = document.createElement("li");
+  li.append(label);
+  return li;
+}
+
+// Returns the row that creates the label `name`.
+function createItem(name, create) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "picker-create";
+  button.textContent = `「${name}」を作る`;
+  button.addEventListener("click", create);
+  const li = document.createElement("li");
+  li.append(button);
+  return li;
+}

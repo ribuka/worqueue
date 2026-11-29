@@ -162,7 +162,7 @@ def test_a_drop_on_a_board_being_read_again_uses_the_versions_of_the_cards_shown
     edit_task(data, 1, TaskEdit(status="waiting"), None, now)
     after = (data / "tasks" / "1.md").read_bytes()
     page.click("#view-list")  # reads the queue again, with the new version of task 1
-    expect(page.locator("#queue tr").first).to_contain_text("waiting")
+    expect(page.locator("#queue li").first).to_contain_text("waiting")
     held: list[Route] = []
     page.route("**/api/queue", lambda route: held.append(route))
 
