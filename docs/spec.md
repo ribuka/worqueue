@@ -1313,6 +1313,7 @@ src/worqueue/
     static/        index.html、app.css、js/（素の ES モジュール。ビルド工程・npm・CDN なし）
       js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、書き込みのエラーと読み直し
       js/api.js    fetch の呼び出しとエラー
+      js/status.js タスクの状態（開いている状態 todo・doing・waiting と閉じた状態 done・canceled）と、その出し方（印と見出し）
       js/filter.js 絞り込みの条件（hash の読み書き。設定の画面の hash も。タスクが合うか、GET /api/closed のクエリ）と絞り込みの帯、帯の下のラベルのリンク
       js/labels.js ラベルのチップと色（色の表）、ラベルの選択の一覧（帯と詳細パネルで共有）
       js/dependencies.js 詳細パネルの依存先のチップと候補の一覧（入力の比べ方、閉じたタスクの検索）
@@ -1325,6 +1326,7 @@ src/worqueue/
       js/taskmenu.js タスクの ⋯ のメニュー（このタスクをもとに作る）
       js/drag.js   行とカードのドラッグを、中の操作（チップ・⋯）から始めない
       js/queue.js  キューの一覧、比率、ドラッグでの並べ替え（見えている並びでの行き先。かんばんと共有）
+      js/closed.js 閉じたタスクの一覧の 1 ページ分の行（ID の大きい順。ドラッグと指摘なし）と、その下のページ送り
       js/suggest.js 指摘の文言（wq suggest と同じ）、ID での引き当て、行とカードの指摘の行
       js/board.js  かんばん、カードのドラッグ（並べ替え・状態の変更・完了）
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
@@ -1335,6 +1337,7 @@ src/worqueue/
 - `store` と `web` は `cli` を import しない。`tests/test_layers.py` が、ソースの import 文（`ast`）でこの向きを確かめる。
 - 理由：Web UI のサーバーも `store` だけを使えば、CLI と同じ読み書きの処理を共有できる（上の「技術スタック」）。
 - 新しいコマンドは `cli/` に 1 コマンド 1 モジュールで足し、データの読み書きは、タスクの操作は `store/ops.py`、ラベルの操作は `store/label_ops.py` にする。
+- `src/worqueue/` の下に `.py`・`.js` を足す・消す・動かすときは、同じ PR でこの一覧を直す。`tests/test_package_list.py` が一覧と実際のファイルを比べる（サブパッケージの `__init__.py` は docstring だけの決まりなので挙げず、比べない。`index.html`・`app.css` は `static/` の行の説明に書くだけで、比べない）。
 
 ## 未決事項
 
