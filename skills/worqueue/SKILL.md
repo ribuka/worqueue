@@ -79,7 +79,7 @@ A task in JSON:
 | Intent | Command |
 | --- | --- |
 | Add a task (goes to the end of the queue) | `wq add <title> --kind {manage,implement} [--assignee <name>] [--due YYYY-MM-DD] [--depends-on <ID>]... [--label <name>]... [--link <place> [<title>]]... [--status {todo,doing,waiting}] [--body <text>]` |
-| Add a task based on another one | `wq add [<title>] --from <ID> [...]` (copies every field; a repeatable option replaces that field) |
+| Add a task based on another one | `wq add [<title>] --from <ID> [...]` (copies the title, kind, assignee, due date, dependencies, labels, links, and body; a repeatable option replaces that field. The status is `--status`, default `todo`, not the source's; the ID, `created`, and the history are new) |
 | Change fields | `wq edit <ID> [--title] [--status {todo,doing,waiting}] [--kind] [--assignee] [--due \| --no-due] [--add-label/--remove-label/--clear-labels] [--add-depends-on/--remove-depends-on/--clear-depends-on] [--add-link/--remove-link/--clear-links] [--body] [--reason <why>]` |
 | Reorder | `wq move <ID> (--to <N> \| --top \| --bottom \| --before <ID2> \| --after <ID2>) [--reason <why>]` |
 | Write progress or a decision to the history | `wq log <ID> <one line>` |
