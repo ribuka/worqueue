@@ -31,6 +31,7 @@ from worqueue.store.task import (
     STATUSES,
     Link,
     Task,
+    all_tasks,
     append_history,
     body_of,
     check_label,
@@ -41,7 +42,6 @@ from worqueue.store.task import (
     initial_markdown,
     read_task,
     replace_body,
-    task_ids,
     task_path,
     write_task,
 )
@@ -204,7 +204,7 @@ def list_closed(data: Path) -> list[Task]:
     WorqueueError
         If a task file (of any status) is malformed.
     """
-    return [task for task in _all_tasks(data) if task.status in CLOSED_STATUSES]
+    return [task for task in all_tasks(data) if task.status in CLOSED_STATUSES]
 
 
 @dataclass(frozen=True)
@@ -266,7 +266,7 @@ def list_labels(data: Path) -> list[Label]:
     WorqueueError
         If a task file or ``labels.yml`` is malformed.
     """
-    counts = Counter(label for task in _all_tasks(data) for label in task.labels)
+    counts = Counter(label for task in all_tasks(data) for label in task.labels)
     labels = read_labels(data)
     return [_label(name, counts[name], labels) for name in sorted(counts.keys() | labels.keys())]
 
@@ -296,7 +296,7 @@ def show_label(data: Path, name: str) -> Label:
         If the name is invalid, or a task file or ``labels.yml`` is malformed.
     """
     name = check_label(name)
-    return _label(name, _count(name, _all_tasks(data)), read_labels(data))
+    return _label(name, _count(name, all_tasks(data)), read_labels(data))
 
 
 def _count(name: str, tasks: list[Task]) -> int:
@@ -308,11 +308,6 @@ def _label(name: str, count: int, labels: dict[str, LabelSettings]) -> Label:
     """Return the label ``name`` that ``count`` tasks have, with its links and color of ``labels.yml`` as read."""
     settings = labels.get(name, LabelSettings())
     return Label(name, count, settings.links, settings.color)
-
-
-def _all_tasks(data: Path) -> list[Task]:
-    """Read every task file in ``tasks/``, the largest ID first."""
-    return [read_task(data, task_id) for task_id in sorted(task_ids(data), reverse=True)]
 
 
 @dataclass(frozen=True)
@@ -1382,7 +1377,7 @@ def rename_label(
         return [], False
 
     def prepare() -> tuple[tuple[list[int], bool], _Change | None]:
-        tasks = _all_tasks(data)
+        tasks = all_tasks(data)
         labels = read_labels(data)
         _check_label_exists(old, tasks, labels)
         exists = new in labels or any(new in task.labels for task in tasks)
@@ -1436,7 +1431,7 @@ def delete_label(
     name = check_label(name)
 
     def prepare() -> tuple[list[int], _Change | None]:
-        tasks = _all_tasks(data)
+        tasks = all_tasks(data)
         labels = read_labels(data)
         _check_label_exists(name, tasks, labels)
         changed = [
@@ -1474,7 +1469,7 @@ def existing_label(data: Path, name: str) -> Label:
         task file or ``labels.yml`` is malformed.
     """
     name = check_label(name)
-    tasks = _all_tasks(data)
+    tasks = all_tasks(data)
     labels = read_labels(data)
     _check_label_exists(name, tasks, labels)
     return _label(name, _count(name, tasks), labels)
