@@ -1,9 +1,10 @@
 // The settings view: the table of every label (its chip, how many tasks have it, and how many links) and the editor
-// of one label's links, open as the hash's `edit` names it, which writes each change to labels.yml at once.
+// of one label, open as the hash's `edit` names it: its name, its color, its links, and 削除, each written at once.
 
-import { editLabelLinks, getLabels, openLabelLink } from "./api.js";
+import { deleteLabel, editLabel, getLabels, openLabelLink, renameLabel } from "./api.js";
+import { confirmAction } from "./confirm.js";
 import { settingsHash } from "./filter.js";
-import { labelChip } from "./labels.js";
+import { labelChip, rememberLabelColors } from "./labels.js";
 import { showLinks } from "./links.js";
 
 // Wires the settings inside `root` and returns {show(edit), reload()}: show reads GET /api/labels and draws the
@@ -25,16 +26,22 @@ export function createSettings(root, { run, showError }) {
     const answer = await getLabels();
     if (mine !== reads) return;
     ({ labels, version } = answer);
+    rememberLabelColors(labels);
     draw();
   }
 
   function draw() {
     empty.hidden = labels.length > 0;
+    const label = labels.find((l) => l.name === editing);
     rows.replaceChildren(
-      ...labels.flatMap((label) =>
-        label.name === editing ? [labelRow(label, true), editorRow(label)] : [labelRow(label, false)],
-      ),
+      ...labels.flatMap((l) => (l === label ? [labelRow(l, true), editorRow(l)] : [labelRow(l, false)])),
     );
+    // The color input of a label without a color starts at that of its chip, known once the chip is on the page.
+    const editor = rows.querySelector(".label-editor-row");
+    if (editor !== null && label.color === null) {
+      const chip = editor.previousElementSibling.querySelector(".label");
+      editor.querySelector(".label-color").value = hexOf(getComputedStyle(chip).backgroundColor);
+    }
   }
 
   // Returns the row of a label: its chip, its count, its number of links, and 編集 (閉じる when its editor is open),
@@ -42,40 +49,111 @@ export function createSettings(root, { run, showError }) {
   function labelRow(label, open) {
     const row = document.createElement("tr");
     row.dataset.name = label.name;
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "label-edit";
-    toggle.textContent = open ? "閉じる" : "編集";
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.addEventListener("click", () => {
+    const toggle = button("label-edit", open ? "閉じる" : "編集", () => {
       location.hash = settingsHash(open ? null : label.name);
     });
+    toggle.setAttribute("aria-expanded", String(open));
     row.append(cell(labelChip(label.name)), cell(`${label.count} 件`), cell(`リンク ${label.links.length}`), cell(toggle));
     return row;
   }
 
-  // Returns the row of the editor of a label's links: each to open and 外す, and the fields that add one.
+  // Returns the row of the editor of a label: its name, its color, its links, and 削除.
   function editorRow(label) {
     const editor = document.createElement("div");
     editor.className = "label-editor";
-    const heading = document.createElement("h3");
-    heading.textContent = "リンク";
-    const list = document.createElement("ul");
-    list.className = "links";
-    const save = (links) => run(() => editLabelLinks(label.name, version, links));
-    showLinks(
-      list,
-      label.links,
-      (index, action) => openLink(label.name, index, action),
-      (index) => save(label.links.filter((_, i) => i !== index)),
+    editor.append(
+      heading("名前"),
+      nameFields(label),
+      heading("色"),
+      colorFields(label),
+      heading("リンク"),
+      ...linkFields(label),
+      button("label-delete danger", "削除", () => remove(label)),
     );
-    editor.append(heading, list, addFields((link) => save(withLink(label.links, link))));
     const row = document.createElement("tr");
     row.className = "label-editor-row";
     const td = cell(editor);
     td.colSpan = 4;
     row.append(td);
     return row;
+  }
+
+  // Returns the fields of a label's name: its input and 名前を変える, which can be pressed while the name typed
+  // (stripped) is not empty and not the current one.
+  function nameFields(label) {
+    const name = input("label-name", "名前");
+    name.value = label.name;
+    const rename = button("label-rename", "名前を変える", () => renameTo(label, name.value.trim()));
+    const update = () => {
+      const typed = name.value.trim();
+      rename.disabled = typed === "" || typed === label.name;
+    };
+    name.addEventListener("input", update);
+    update();
+    return fields("label-name-field", name, rename);
+  }
+
+  // Renames a label to `typed`: at once for a new name, after asking for a name that is already a label (merging the
+  // two). On success, the hash opens the editor of the new name.
+  async function renameTo(label, typed) {
+    const merge = labels.some((l) => l.name === typed);
+    if (merge) {
+      const agreed = await confirmAction({
+        title: `「${typed}」はもうあります`,
+        message: `「${label.name}」を付けた ${label.count} 件のタスクを「${typed}」にまとめ、リンクも合わせます`,
+        back: "やめる",
+        proceed: "まとめる",
+      });
+      if (!agreed) return;
+    }
+    await run(async () => {
+      await renameLabel(label.name, version, typed, merge);
+      location.hash = settingsHash(typed);
+    });
+  }
+
+  // Returns the fields of a label's color: the color input (written once chosen, on change) and 自動に戻す, which takes
+  // the color out (it can be pressed only while the label has one).
+  function colorFields(label) {
+    const color = input("label-color", "色");
+    color.type = "color";
+    if (label.color !== null) color.value = label.color;
+    color.addEventListener("change", () => run(() => editLabel(label.name, version, { color: color.value })));
+    const auto = button("label-color-auto", "自動に戻す", () => run(() => editLabel(label.name, version, { color: null })));
+    auto.disabled = label.color === null;
+    return fields("label-color-field", color, auto);
+  }
+
+  // Returns the list of a label's links, each to open and 外す, and the fields that add one.
+  function linkFields(label) {
+    const list = document.createElement("ul");
+    list.className = "links";
+    const save = (links) => run(() => editLabel(label.name, version, { links }));
+    showLinks(
+      list,
+      label.links,
+      (index, action) => openLink(label.name, index, action),
+      (index) => save(label.links.filter((_, i) => i !== index)),
+    );
+    return [list, addFields((link) => save(withLink(label.links, link)))];
+  }
+
+  // Deletes a label after asking, naming how many tasks have it. On success, the hash closes the editor.
+  async function remove(label) {
+    const agreed = await confirmAction({
+      title: `ラベル「${label.name}」を削除します`,
+      message:
+        label.count === 0
+          ? `ラベル「${label.name}」のリンクと色を消します`
+          : `ラベル「${label.name}」を ${label.count} 件のタスクから外し、リンクと色も消します`,
+      back: "やめる",
+      proceed: "削除する",
+    });
+    if (!agreed) return;
+    await run(async () => {
+      await deleteLabel(label.name, version);
+      location.hash = settingsHash(null);
+    });
   }
 
   // Opens a label's local link; nothing is written, so the page is not read again.
@@ -100,23 +178,47 @@ function withLink(links, link) {
 // Returns the fields that add a link: its location, its name, and 追加 (or Enter in either field), which calls
 // `onAdd({url, title})` with the values stripped (an empty name as null; the server checks the location).
 function addFields(onAdd) {
-  const fields = document.createElement("div");
-  fields.className = "label-link-add";
   const url = input("label-link-url", "場所（URL か絶対パス）");
   const title = input("label-link-title", "表示名（任意）");
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "label-link-submit";
-  add.textContent = "追加";
   const submit = () => onAdd({ url: url.value.trim(), title: title.value.trim() || null });
-  add.addEventListener("click", submit);
+  const add = button("label-link-submit", "追加", submit);
   for (const field of [url, title]) {
     field.addEventListener("keydown", (event) => {
       if (event.key === "Enter") submit();
     });
   }
-  fields.append(url, title, add);
-  return fields;
+  return fields("label-link-add", url, title, add);
+}
+
+// Returns "#rrggbb" for a computed color "rgb(r, g, b)".
+function hexOf(rgb) {
+  const [r, g, b] = rgb.match(/\d+/g).map(Number);
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+// Returns a div of `className` holding `children` in a row.
+function fields(className, ...children) {
+  const div = document.createElement("div");
+  div.className = className;
+  div.append(...children);
+  return div;
+}
+
+// Returns a heading of the editor.
+function heading(text) {
+  const h3 = document.createElement("h3");
+  h3.textContent = text;
+  return h3;
+}
+
+// Returns a button (type="button") of `className` with `text` that runs `onClick`.
+function button(className, text, onClick) {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.className = className;
+  element.textContent = text;
+  element.addEventListener("click", onClick);
+  return element;
 }
 
 // Returns a text input of `className` with `placeholder` (also its accessible name).

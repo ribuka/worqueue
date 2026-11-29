@@ -7,7 +7,7 @@
 import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { createLabelPanel } from "./labelpanel.js";
-import { createLabelPicker, labelChips } from "./labels.js";
+import { createLabelPicker, labelChips, rememberLabelColors } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
 import { closedName, isClosed, statusText } from "./status.js";
@@ -361,6 +361,7 @@ function createLabelField(menu, chips, showError, onPick) {
     if (!menu.open) return;
     getLabels()
       .then((response) => {
+        rememberLabelColors(response.labels);
         known = response.labels;
         picker.render(known, picked);
       })

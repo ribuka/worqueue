@@ -1,5 +1,6 @@
-"""E2E tests of the settings view: opening it from the top bar, the table of the labels, and the editor of their links."""
+"""E2E tests of the settings view (the labels and the editor of a name, color, and links) and the chips' colors."""
 
+import re
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
@@ -9,7 +10,7 @@ from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.labels import read_labels
 from worqueue.store.ops import LabelEdit, NewTask, add_task, edit_label
-from worqueue.store.task import Link
+from worqueue.store.task import Link, read_task
 
 pytestmark = pytest.mark.e2e
 
@@ -33,12 +34,12 @@ def label_row(page: Page, name: str) -> Locator:
 
 
 def editor(page: Page) -> Locator:
-    """Return the open editor of a label's links."""
+    """Return the open editor of a label."""
     return page.locator("#label-table .label-editor")
 
 
 def write_and_wait(page: Page, button: Locator) -> None:
-    """Press a button that changes a label's links and wait until the settings read the labels again."""
+    """Press a button that changes a label (PATCH) and wait until the settings read the labels again."""
     with page.expect_response(lambda r: r.request.method == "PATCH"):
         button.click()
     page.wait_for_load_state("networkidle")
@@ -165,3 +166,145 @@ def test_adding_an_invalid_link_shows_the_error_and_keeps_what_was_typed(
     expect(page.locator("#error")).to_have_text("リンクは http(s):// の URL か絶対パスにしてください: relative")
     expect(editor(page).locator(".label-link-url")).to_have_value("relative")
     assert "バグ" not in read_labels(data)
+
+
+# A dark color, whose chips read in white, and a light one, whose chips read in black.
+DARK, DARK_RGB = "#b60205", "rgb(182, 2, 5)"
+LIGHT, LIGHT_RGB = "#f9f9a0", "rgb(249, 249, 160)"
+WHITE, BLACK = "rgb(255, 255, 255)", "rgb(0, 0, 0)"
+
+
+@pytest.fixture
+def colored(data: Path, now: datetime) -> None:
+    """Make a task with the labels バグ (dark), 薄い (light), and 調査 (no color)."""
+    add_task(data, NewTask(title="a", kind="implement", labels=("バグ", "薄い", "調査")), now)
+    edit_label(data, "バグ", LabelEdit(color=DARK))
+    edit_label(data, "薄い", LabelEdit(color=LIGHT))
+
+
+def expect_colors(chip: Locator, background: str, text: str) -> None:
+    """Expect a chip's background and text colors."""
+    expect(chip).to_have_css("background-color", background)
+    expect(chip).to_have_css("color", text)
+
+
+@pytest.mark.usefixtures("colored")
+def test_a_chip_of_a_label_with_a_color_has_it_everywhere(page: Page, server: str) -> None:
+    """A label's color is its chips' background, read in black or white, on the list, the detail panel, and the board.
+
+    A label without a color keeps its class ``label-<n>``.
+    """
+    page.goto(server)
+    row = page.locator('#queue li[data-id="1"]')
+    expect_colors(row.locator(".label", has_text="バグ"), DARK_RGB, WHITE)
+    expect_colors(row.locator(".label", has_text="薄い"), LIGHT_RGB, BLACK)
+    expect(row.locator(".label", has_text="調査")).to_have_class(re.compile(r"\blabel-[0-7]\b"))
+    expect(row.locator(".label", has_text="バグ")).not_to_have_class(re.compile(r"\blabel-[0-7]\b"))
+
+    row.locator(".issue-title").click()
+    expect_colors(page.locator("#detail-labels summary", has_text="バグ"), DARK_RGB, WHITE)
+    expect_colors(page.locator("#detail-labels summary", has_text="薄い"), LIGHT_RGB, BLACK)
+
+    page.click("#view-board")
+    card = page.locator('#board .card[data-id="1"]')
+    expect_colors(card.locator(".label", has_text="バグ"), DARK_RGB, WHITE)
+    expect_colors(card.locator(".label", has_text="薄い"), LIGHT_RGB, BLACK)
+
+
+def confirm_dialog(page: Page) -> Locator:
+    """Return the confirmation dialog."""
+    return page.locator("#confirm-dialog")
+
+
+def test_renaming_to_a_new_name_writes_at_once_and_opens_its_editor(page: Page, server: str, data: Path, now: datetime) -> None:
+    """名前を変える with a name that is not a label renames without asking; the hash opens the new name's editor."""
+    add_task(data, NewTask(title="a", kind="implement", labels=("Bug",)), now)
+    page.goto(f"{server}#settings?edit=Bug")
+    rename = editor(page).get_by_role("button", name="名前を変える")
+    expect(rename).to_be_disabled()
+
+    editor(page).locator(".label-name").fill(" バグ ")
+    expect(rename).to_be_enabled()
+    rename.click()
+
+    expect(label_row(page, "バグ")).to_be_visible()
+    expect(editor(page).locator(".label-name")).to_have_value("バグ")
+    assert hash_of(page) == "#settings?edit=バグ"
+    expect(confirm_dialog(page)).to_be_hidden()
+    assert read_task(data, 1).labels == ("バグ",)
+
+
+def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: str, data: Path, now: datetime) -> None:
+    """A name that is a label asks first: やめる writes nothing, まとめる (red with white text) merges the two."""
+    add_task(data, NewTask(title="a", kind="implement", labels=("bug",)), now)
+    add_task(data, NewTask(title="b", kind="implement", labels=("バグ",)), now)
+    edit_label(data, "bug", LabelEdit(add_links=(Link("https://a"),)))
+    page.goto(f"{server}#settings?edit=bug")
+    editor(page).locator(".label-name").fill("バグ")
+
+    editor(page).get_by_role("button", name="名前を変える").click()
+
+    expect(confirm_dialog(page).locator("#confirm-title")).to_have_text("「バグ」はもうあります")
+    expect(confirm_dialog(page).locator("#confirm-message")).to_have_text("「bug」を付けた 1 件のタスクを「バグ」にまとめ、リンクも合わせます")
+    expect(page.locator("#confirm-back")).to_have_text("やめる")
+    expect(page.locator("#confirm-back")).to_be_focused()
+    page.click("#confirm-back")
+    expect(confirm_dialog(page)).to_be_hidden()
+    assert read_task(data, 1).labels == ("bug",)
+
+    editor(page).get_by_role("button", name="名前を変える").click()
+    merge = page.locator("#confirm-proceed")
+    expect(merge).to_have_text("まとめる")
+    expect_colors(merge, "rgb(207, 34, 46)", WHITE)
+    merge.click()
+
+    expect(label_row(page, "bug")).to_have_count(0)
+    expect(label_row(page, "バグ").locator("td").nth(1)).to_have_text("2 件")
+    assert hash_of(page) == "#settings?edit=バグ"
+    assert read_task(data, 1).labels == ("バグ",)
+    assert read_labels(data)["バグ"].links == (Link("https://a"),)
+
+
+@pytest.mark.usefixtures("labels")
+def test_choosing_a_color_paints_the_chip_and_auto_takes_it_out(page: Page, server: str, data: Path) -> None:
+    """A color chosen is written and paints the chip; 自動に戻す (only while there is a color) goes back to the class."""
+    page.goto(f"{server}#settings?edit=バグ")
+    auto = editor(page).get_by_role("button", name="自動に戻す")
+    expect(auto).to_be_disabled()
+    background = label_row(page, "バグ").locator(".label").evaluate("(e) => getComputedStyle(e).backgroundColor")
+    red, green, blue = (int(c) for c in re.findall(r"\d+", background))
+    expect(editor(page).locator(".label-color")).to_have_value(f"#{red:02x}{green:02x}{blue:02x}")
+
+    with page.expect_response(lambda r: r.request.method == "PATCH"):
+        editor(page).locator(".label-color").fill("#B60205")
+    page.wait_for_load_state("networkidle")
+
+    expect_colors(label_row(page, "バグ").locator(".label"), DARK_RGB, WHITE)
+    expect(auto).to_be_enabled()
+    assert read_labels(data)["バグ"].color == DARK
+
+    write_and_wait(page, editor(page).get_by_role("button", name="自動に戻す"))
+
+    expect(label_row(page, "バグ").locator(".label")).to_have_class(re.compile(r"\blabel-[0-7]\b"))
+    assert "バグ" not in read_labels(data)
+
+
+@pytest.mark.usefixtures("labels")
+def test_deleting_asks_with_the_count_and_closes_the_editor(page: Page, server: str, data: Path) -> None:
+    """削除 asks naming how many tasks have the label; 削除する takes it off them and the hash closes the editor."""
+    page.goto(f"{server}#settings?edit=バグ")
+    expect(editor(page).get_by_role("button", name="削除")).to_have_class(re.compile(r"\bdanger\b"))
+
+    editor(page).get_by_role("button", name="削除").click()
+
+    expect(page.locator("#confirm-message")).to_have_text("ラベル「バグ」を 2 件のタスクから外し、リンクと色も消します")
+    expect(page.locator("#confirm-proceed")).to_have_text("削除する")
+    page.click("#confirm-proceed")
+
+    expect(label_row(page, "バグ")).to_have_count(0)
+    assert hash_of(page) == "#settings"
+    assert [read_task(data, task_id).labels for task_id in (1, 2)] == [("調査",), ()]
+
+    page.goto(f"{server}#settings?edit=設計")
+    editor(page).get_by_role("button", name="削除").click()
+    expect(page.locator("#confirm-message")).to_have_text("ラベル「設計」のリンクと色を消します")

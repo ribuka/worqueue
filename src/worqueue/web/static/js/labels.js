@@ -1,7 +1,9 @@
-// Draws label chips, colored from their names, and the checklist that picks labels (the filter bar's and the
-// detail panel's).
+// Draws label chips, colored as labels.yml says or else from their names, and the checklist that picks labels (the
+// filter bar's and the detail panel's).
 
 const COLORS = 8;
+// The color of each label that has one in labels.yml (#rrggbb), from the latest GET /api/labels read.
+let colors = new Map();
 
 // Returns the index (0 to 7) of a label's color: the 32-bit FNV-1a of the name over its UTF-16 code units, modulo 8.
 export function labelColor(name) {
@@ -12,11 +14,40 @@ export function labelColor(name) {
   return hash % COLORS;
 }
 
+// Returns the text color of a chip on the background `color` (#rrggbb): black or white, whichever has the larger
+// contrast ratio with it (WCAG 2's relative luminance).
+export function chipTextColor(color) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(color.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? "#000000" : "#ffffff";
+}
+
+// Keeps the colors of `labels` ([{name, color}] from GET /api/labels) for the chips drawn from now on, and paints
+// again the chips already on the page: those drawn before the labels were read.
+export function rememberLabelColors(labels) {
+  colors = new Map(labels.filter((label) => label.color !== null).map((label) => [label.name, label.color]));
+  for (const chip of document.querySelectorAll("[data-chip]")) paintChip(chip, chip.dataset.chip);
+}
+
+// Makes `element` the chip of the label `name`: with the label's color of labels.yml as its background and the text
+// color that reads on it, or else the class label-<n> of the color from its name.
+export function paintChip(element, name) {
+  const color = colors.get(name);
+  element.dataset.chip = name;
+  element.classList.add("label");
+  for (let i = 0; i < COLORS; i++) element.classList.toggle(`label-${i}`, color === undefined && i === labelColor(name));
+  element.style.backgroundColor = color ?? "";
+  element.style.color = color === undefined ? "" : chipTextColor(color);
+}
+
 // Returns one chip. With `onClick`, it is a button that runs `onClick(name)` and keeps the click from reaching
 // the row or card around it.
 export function labelChip(name, onClick = null) {
   const chip = document.createElement(onClick === null ? "span" : "button");
-  chip.className = `label label-${labelColor(name)}`;
+  paintChip(chip, name);
   chip.textContent = name;
   if (onClick !== null) {
     chip.type = "button";

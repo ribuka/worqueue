@@ -29,6 +29,7 @@ import {
   withLabel,
 } from "./filter.js";
 import { createGraph } from "./graph.js";
+import { rememberLabelColors } from "./labels.js";
 import { closeMenusOutside } from "./menu.js";
 import { ratioText, renderQueue } from "./queue.js";
 import { createSettings } from "./settings.js";
@@ -52,6 +53,8 @@ let closed = { tasks: [], total: 0, counts: { done: 0, canceled: 0 }, page: 1, p
 let reasons = null;
 // Counts the reads of the view: only the latest one is drawn (see loadView).
 let viewReads = 0;
+// Counts the reads of the labels: only the latest one is kept (see loadLabels).
+let labelReads = 0;
 
 // Shows a message in the error bar, or hides the bar for null.
 function showError(message) {
@@ -184,9 +187,15 @@ function drawBoard() {
   });
 }
 
-// Reads the labels again, for the filter bar and the links of its label.
+// Reads the labels again, for the filter bar, the links of its label, and the colors of the chips (those drawn before
+// the labels were read, such as by a read of the view answered first, are painted again). Only the latest read is
+// kept.
 async function loadLabels() {
-  ({ labels, version: labelsVersion } = await getLabels());
+  const mine = ++labelReads;
+  const answer = await getLabels();
+  if (mine !== labelReads) return;
+  ({ labels, version: labelsVersion } = answer);
+  rememberLabelColors(labels);
   drawFilters();
 }
 
