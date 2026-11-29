@@ -589,3 +589,50 @@ def test_a_bad_config_is_400_for_the_suggestions_but_not_for_the_queue(client: T
     assert suggest.status_code == 400
     assert "config.toml" in suggest.json()["error"]
     assert client.get("/api/queue").status_code == 200
+
+
+def set_dependencies(data: Path, depends: dict[int, tuple[int, ...]]) -> None:
+    """Set the dependencies of tasks in their files, as a hand edit does (without checking them)."""
+    for task_id, depends_on in depends.items():
+        write_task(data, replace(read_task(data, task_id), depends_on=depends_on))
+
+
+def test_the_graph_of_a_new_data_is_empty(client: TestClient, data: Path) -> None:
+    """Without data/, the graph has no tasks, and nothing is created."""
+    response = client.get("/api/graph")
+
+    assert response.status_code == 200
+    assert response.json() == {"tasks": [], "missing": []}
+    assert not data.exists()
+
+
+def test_the_graph_has_the_queue_then_its_direct_dependencies_out_of_it(client: TestClient, data: Path) -> None:
+    """``GET /api/graph`` answers the queue, then each direct dependency out of it once, and the missing IDs."""
+    for title in ["一", "二", "三", "四", "五", "六"]:
+        add(client, title)
+    client.post("/api/tasks/1/done", json={"version": version_of(client, 1)})
+    # 6 and 4 share the dependencies 1 (done) and 3 (todo, out of queue.md); 3 depends on 5 (out of queue.md).
+    set_dependencies(data, {6: (3, 1, 9), 4: (3, 1), 3: (5,)})
+    write_queue(data, [6, 4, 2])
+    expected = [
+        *(read_task(data, i).summary(position) for position, i in enumerate([6, 4, 2], start=1)),
+        *(read_task(data, i).summary(None) for i in [1, 3]),
+    ]
+
+    response = client.get("/api/graph")
+
+    assert response.status_code == 200
+    assert response.json() == {"tasks": expected, "missing": [9]}
+
+
+def test_the_graph_with_a_broken_dependency_file_is_400(client: TestClient, data: Path) -> None:
+    """A dependency's file that cannot be read makes the graph 400 with the file's name."""
+    add(client, "a")
+    add(client, "b", depends_on=[1])
+    write_queue(data, [2])
+    (data / "tasks" / "1.md").write_text("broken", encoding="utf-8")
+
+    response = client.get("/api/graph")
+
+    assert response.status_code == 400
+    assert "tasks/1.md" in response.json()["error"]

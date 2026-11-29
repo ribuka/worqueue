@@ -1,4 +1,4 @@
-"""Operations on data/ (add, list, list_done, list_labels, show, suggest, log, done, move, edit).
+"""Operations on data/ (add, list, list_done, list_labels, show, suggest, graph, log, done, move, edit).
 
 Writing ones lock, read, write, and commit as one step. ``TaskFilter`` is the
 condition that ``wq list`` and the done tasks of the Web UI narrow tasks by.
@@ -372,6 +372,36 @@ def suggest_queue(data: Path, now: datetime) -> list[Suggestion]:
     config = load_config(data).suggest
     tasks = list_queue(data)
     return judge_queue(tasks, _done_dependencies(data, tasks), config, now.astimezone().date())
+
+
+def graph_tasks(data: Path) -> tuple[list[Task], list[Task], list[int]]:
+    """Return the tasks of the dependency graph: the queue and its direct dependencies.
+
+    Reads only: takes no lock and creates nothing.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory. It may not exist.
+
+    Returns
+    -------
+    tuple of (list of Task, list of Task, list of int)
+        The tasks ``list_queue`` returns (in queue order); the dependencies of those
+        tasks that are not among them (``done`` ones, or ones not in ``queue.md``),
+        the smallest ID first, each once; and the IDs of the dependencies without a
+        file, the smallest first, each once. The dependencies of those dependencies
+        are not followed.
+
+    Raises
+    ------
+    WorqueueError
+        If ``queue.md``, a task file in the queue, or the file of a dependency is
+        malformed, or a task file in the queue is missing.
+    """
+    tasks = list_queue(data)
+    outside, missing = _outside_dependencies(data, tasks)
+    return tasks, outside, missing
 
 
 def _done_dependencies(data: Path, tasks: list[Task]) -> set[int]:

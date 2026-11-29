@@ -21,6 +21,7 @@ from worqueue.store.ops import (
     checked_filter,
     done_task,
     edit_task,
+    graph_tasks,
     list_done,
     list_labels,
     list_queue,
@@ -73,7 +74,7 @@ def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
 
 
 def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
-    """Add the routes that read: the queue, the suggestions, the done tasks, the labels, and one task."""
+    """Add the routes that read: the queue, the suggestions, the done tasks, the graph, the labels, and one task."""
     # Versions are read before the content: a change in between makes them stale, never newer.
 
     @app.get("/api/queue")
@@ -112,6 +113,14 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
             "tasks": [task.summary(None) for task in shown],
             "total": len(tasks),
             "task_versions": {str(task.id): versions.get(task.id, MISSING_VERSION) for task in shown},
+        }
+
+    @app.get("/api/graph")
+    def graph() -> dict:
+        queue, outside, missing = graph_tasks(data)
+        return {
+            "tasks": [task.summary(i) for i, task in enumerate(queue, start=1)] + [task.summary(None) for task in outside],
+            "missing": missing,
         }
 
     @app.get("/api/labels")

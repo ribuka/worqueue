@@ -1,10 +1,12 @@
 // Keeps the filter of the list and the board: reads and writes it with the view in the URL's hash
-// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar.
+// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar. The graph keeps the filter in its
+// hash without narrowing by it.
 
 import { createLabelPicker } from "./labels.js";
 import { kindLabel } from "./queue.js";
 
-const BOARD_VIEW = "kanban";
+// The view of each name in the hash other than the list's (the list for any other name).
+const HASH_VIEWS = { kanban: "board", graph: "graph" };
 const KINDS = ["manage", "implement"];
 const STATUSES = ["todo", "doing", "waiting"];
 // The keys of the hash's query other than `label`, in their order; the done tasks are read without `status`.
@@ -20,16 +22,17 @@ function filled(value) {
   return text === "" ? null : text;
 }
 
-// Returns {view, filter} from a hash: "board" for `#kanban`, "list" otherwise. Unknown keys, a kind or status
-// not among its values, and blank values are ignored.
+// Returns {view, filter} from a hash: "board" for `#kanban`, "graph" for `#graph`, "list" otherwise. Unknown keys,
+// a kind or status not among its values, and blank values are ignored.
 export function parseHash(hash) {
   const text = hash.startsWith("#") ? hash.slice(1) : hash;
   const at = text.indexOf("?");
   const params = new URLSearchParams(at < 0 ? "" : text.slice(at + 1));
+  const name = at < 0 ? text : text.slice(0, at);
   const kind = params.get("kind");
   const status = params.get("status");
   return {
-    view: (at < 0 ? text : text.slice(0, at)) === BOARD_VIEW ? "board" : "list",
+    view: Object.hasOwn(HASH_VIEWS, name) ? HASH_VIEWS[name] : "list",
     filter: {
       labels: [...new Set(params.getAll("label").map(filled).filter((label) => label !== null))],
       assignee: filled(params.get("assignee")),
@@ -48,10 +51,12 @@ function queryOf(filter, keys) {
   return params.toString();
 }
 
-// Returns the hash of a view ("list" or "board") and a filter, e.g. "#kanban?label=バグ" (percent-encoded).
+// Returns the hash of a view ("list", "board", or "graph") and a filter, e.g. "#kanban?label=バグ"
+// (percent-encoded).
 export function hashOf(view, filter) {
   const query = queryOf(filter, HASH_KEYS);
-  return `#${view === "board" ? BOARD_VIEW : ""}${query === "" ? "" : `?${query}`}`;
+  const name = Object.keys(HASH_VIEWS).find((key) => HASH_VIEWS[key] === view) ?? "";
+  return `#${name}${query === "" ? "" : `?${query}`}`;
 }
 
 // Returns the query of GET /api/done for a filter (without the status: those tasks are all done).

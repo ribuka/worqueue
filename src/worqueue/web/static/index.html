@@ -18,6 +18,7 @@
   <nav class="views" aria-label="見方">
     <button id="view-list" type="button" aria-pressed="true">一覧</button>
     <button id="view-board" type="button" aria-pressed="false">かんばん</button>
+    <button id="view-graph" type="button" aria-pressed="false">図</button>
   </nav>
   <div id="filters" class="filters">
     <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
@@ -66,6 +67,12 @@
       <div class="column" data-status="doing"><h2>doing <span class="column-count"></span></h2><div class="cards"></div></div>
       <div class="column" data-status="waiting"><h2>waiting <span class="column-count"></span></h2><div class="cards"></div></div>
       <div class="column" data-status="done"><h2>done <span class="column-count"></span></h2><div class="cards"></div><p class="more muted" hidden></p></div>
+    </section>
+
+    <section id="graph" class="graph" hidden>
+      <div class="graph-cycles"></div>
+      <div class="graph-scroll"></div>
+      <p class="graph-empty muted" hidden>キューは空です</p>
     </section>
 
     <aside id="detail" class="detail" hidden>

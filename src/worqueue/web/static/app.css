@@ -5,6 +5,8 @@
   --accent: #2f6fde;
   /* Reorder suggestions: a text color that asks for attention, apart from the label chips and the statuses. */
   --suggest: light-dark(#b42318, #ff8a80);
+  /* The back edges of a cycle in the dependency graph. */
+  --cycle: light-dark(#cf222e, #ff7b72);
   /* Label chips: a background per color (light and dark schemes), all read with --label-text. */
   --label-text: light-dark(#1f2328, #f0f6fc);
   --label-0: light-dark(#cfe5ff, #1d3f73);
@@ -463,4 +465,76 @@ details.menu > summary::after {
 
 .card .labels {
   margin: 2px 0;
+}
+
+.graph {
+  flex: 1;
+  min-width: 0;
+}
+
+.graph-cycle {
+  margin: 0 0 4px;
+  color: var(--cycle);
+}
+
+/* The graph grows to the right with the chains of dependencies: it scrolls sideways. */
+.graph-scroll {
+  overflow-x: auto;
+}
+
+.graph-svg {
+  display: block;
+}
+
+.graph-node rect {
+  fill: Canvas;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.graph-node.graph-outside,
+.graph-node.graph-missing {
+  opacity: 0.6;
+}
+
+.graph-node.graph-outside rect,
+.graph-node.graph-missing rect {
+  stroke-dasharray: 5 3;
+}
+
+.graph-node.graph-open {
+  cursor: pointer;
+}
+
+.graph-node.graph-open:hover rect {
+  fill: color-mix(in srgb, var(--accent) 8%, Canvas);
+}
+
+.graph-title {
+  fill: CanvasText;
+  font-size: 14px;
+}
+
+.graph-meta {
+  fill: color-mix(in srgb, CanvasText 60%, transparent);
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.graph-edge {
+  stroke: color-mix(in srgb, CanvasText 55%, transparent);
+  stroke-width: 1.5;
+}
+
+.graph-edge.graph-back {
+  stroke: var(--cycle);
+  stroke-dasharray: 6 4;
+}
+
+#graph-arrow path {
+  fill: color-mix(in srgb, CanvasText 55%, transparent);
+}
+
+#graph-arrow-back path {
+  fill: var(--cycle);
 }

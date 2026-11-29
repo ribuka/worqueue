@@ -18,6 +18,7 @@ from worqueue.store.ops import (
     add_task,
     done_task,
     edit_task,
+    graph_tasks,
     list_done,
     list_queue,
     log_task,
@@ -321,6 +322,29 @@ def test_show_task_has_no_position_for_a_done_task_or_one_out_of_the_queue(data:
     write_queue(data, [1, 2])
 
     assert [show_task(data, task_id)[1] for task_id in (1, 2, 3)] == [None, 1, None]
+
+
+def test_graph_tasks_reads_without_creating_data(data: Path) -> None:
+    """``graph_tasks`` reads without creating data."""
+    assert graph_tasks(data) == ([], [], [])
+    assert not data.exists()
+
+
+def test_graph_tasks_adds_the_direct_dependencies_out_of_the_queue_once(data: Path, now: datetime) -> None:
+    """The dependencies out of the queue come once, the smallest ID first, without their own dependencies."""
+    for _ in range(6):
+        add(data, now)
+    depends = {6: (3, 1, 9), 4: (3, 1), 3: (5,)}
+    for task_id, depends_on in depends.items():
+        write_task(data, replace(read_task(data, task_id), depends_on=depends_on))
+    mark_done_by_hand(data, 1)
+    write_queue(data, [6, 1, 4, 2])  # 3 and 5 are out of queue.md; 9 has no file
+
+    queue, outside, missing = graph_tasks(data)
+
+    assert [task.id for task in queue] == [6, 4, 2]
+    assert [task.id for task in outside] == [1, 3]
+    assert missing == [9]
 
 
 @pytest.mark.parametrize(
