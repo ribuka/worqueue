@@ -1,5 +1,7 @@
-"""Operations on data/: add, list(_closed, _labels), show, dependency_tasks, suggest, graph, log, close, move, edit.
+"""Operations on data/: tasks (add, list, show, log, close, move, edit, ...) and labels (list, show, edit links).
 
+The task ones are add, list(_closed), show, dependency_tasks, suggest, graph, log,
+close, move, and edit; the label ones list_labels, show_label, and edit_label_links.
 Writing ones lock, read, write, and commit as one step. ``TaskFilter`` is the
 condition that ``wq list`` and the closed tasks of the Web UI narrow tasks by.
 """
@@ -14,6 +16,7 @@ from typing import Literal
 from worqueue.store.config import load_config
 from worqueue.store.errors import WorqueueError
 from worqueue.store.ids import next_id, write_next_id
+from worqueue.store.labels import read_label_links, write_label_links
 from worqueue.store.lock import LOCK_TIMEOUT_SECONDS, write_lock
 from worqueue.store.queue import read_queue, write_queue
 from worqueue.store.repo import check_git, commit, ensure_repo
@@ -29,6 +32,7 @@ from worqueue.store.task import (
     Task,
     append_history,
     body_of,
+    check_label,
     check_link,
     checked_labels,
     checked_links,
@@ -202,8 +206,37 @@ def list_closed(data: Path) -> list[Task]:
     return [task for task in _all_tasks(data) if task.status in CLOSED_STATUSES]
 
 
-def list_labels(data: Path) -> list[tuple[str, int]]:
-    """Return the labels of all the tasks and how many tasks have each.
+@dataclass(frozen=True)
+class Label:
+    """A label: how many tasks have it, and its links.
+
+    Attributes
+    ----------
+    name : str
+        The name.
+    count : int
+        The number of tasks in ``tasks/`` (closed ones too) with it.
+    links : tuple of Link
+        Its links in ``labels.yml``, in their order.
+    """
+
+    name: str
+    count: int
+    links: tuple[Link, ...]
+
+    def summary(self) -> dict[str, object]:
+        """Return the label's JSON object.
+
+        Returns
+        -------
+        dict
+            ``{"name", "count", "links"}``, each link as ``Link.summary`` returns it.
+        """
+        return {"name": self.name, "count": self.count, "links": [link.summary() for link in self.links]}
+
+
+def list_labels(data: Path) -> list[Label]:
+    """Return the labels of all the tasks and of ``labels.yml``, with how many tasks have each and their links.
 
     Reads only: takes no lock and creates nothing.
 
@@ -214,17 +247,46 @@ def list_labels(data: Path) -> list[tuple[str, int]]:
 
     Returns
     -------
-    list of (str, int)
-        Each label of a task in ``tasks/`` (closed ones too) and the number of
-        tasks with it, in the order of the names.
+    list of Label
+        Each label of a task in ``tasks/`` (closed ones too) or with links in
+        ``labels.yml`` (a count of 0 when no task has it), in the order of the names.
 
     Raises
     ------
     WorqueueError
-        If a task file is malformed.
+        If a task file or ``labels.yml`` is malformed.
     """
     counts = Counter(label for task in _all_tasks(data) for label in task.labels)
-    return sorted(counts.items())
+    links = read_label_links(data)
+    return [Label(name, counts[name], links.get(name, ())) for name in sorted(counts.keys() | links.keys())]
+
+
+def show_label(data: Path, name: str) -> Label:
+    """Return one label, with how many tasks have it and its links.
+
+    Reads only: takes no lock and creates nothing.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory. It may not exist.
+    name : str
+        The label's name, checked as ``check_label`` does. A name that no task has
+        and ``labels.yml`` does not hold is a label with a count of 0 and no links.
+
+    Returns
+    -------
+    Label
+        The label.
+
+    Raises
+    ------
+    WorqueueError
+        If the name is invalid, or a task file or ``labels.yml`` is malformed.
+    """
+    name = check_label(name)
+    count = sum(name in task.labels for task in _all_tasks(data))
+    return Label(name, count, read_label_links(data).get(name, ()))
 
 
 def _all_tasks(data: Path) -> list[Task]:
@@ -938,14 +1000,14 @@ def _checked_body(body: str | None) -> str | None:
 def _check_edit_options(edit: TaskEdit) -> None:
     """Raise if ``edit`` has an invalid status or kind, or contradicting options."""
     if edit.due is not None and edit.clear_due:
-        raise ValueError("TaskEdit cannot set both due and clear_due")
+        raise ValueError("cannot set both due and clear_due")
     _check_list_options(
         "depends_on",
         _dependency_change(edit),
         lambda dependency: f"タスク {dependency} を依存先に足しつつ外すことはできません",
     )
     _check_list_options("labels", _label_change(edit), lambda label: f"ラベル {label} を足しつつ外すことはできません")
-    _check_list_options("links", _link_change(edit), lambda url: f"リンク {url} を足しつつ外すことはできません")
+    _check_list_options("links", _link_change(edit), _link_conflict)
     if edit.status is not None and edit.status not in OPEN_STATUSES:
         raise WorqueueError(f"状態は {', '.join(OPEN_STATUSES)} のどれかにしてください: {edit.status}")
     if edit.kind is not None and edit.kind not in KINDS:
@@ -1000,7 +1062,7 @@ def _label_change(edit: TaskEdit) -> _ListEdit[str, str]:
     return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels, _itself)
 
 
-def _link_change(edit: TaskEdit) -> _ListEdit[Link, str]:
+def _link_change(edit: "TaskEdit | LinkEdit") -> _ListEdit[Link, str]:
     """Return how ``edit`` changes ``links``."""
     return _ListEdit(edit.add_links, edit.remove_links, edit.clear_links, edit.links, _link_location)
 
@@ -1012,9 +1074,9 @@ def _check_list_options[T, K](field: str, change: _ListEdit[T, K], conflict: Cal
     ``conflict(key)`` for an item both added and removed.
     """
     if change.remove and change.clear:
-        raise ValueError(f"TaskEdit cannot set both remove_{field} and clear_{field}")
+        raise ValueError(f"cannot set both remove_{field} and clear_{field}")
     if change.whole is not None and (change.add or change.remove or change.clear):
-        raise ValueError(f"TaskEdit cannot set {field} with another {field} option")
+        raise ValueError(f"cannot set {field} with another {field} option")
     for item in change.add:
         if change.key(item) in change.remove:
             raise WorqueueError(conflict(change.key(item)))
@@ -1076,10 +1138,15 @@ def _resolved(edit: TaskEdit, task: Task) -> TaskEdit:
     if edit.labels is not None:
         add, remove = _difference(task.labels, _label_change(edit))
         edit = replace(edit, labels=None, add_labels=add, remove_labels=remove)
-    if edit.links is not None:
-        add, remove = _difference(task.links, _link_change(edit))
-        edit = replace(edit, links=None, add_links=add, remove_links=remove)
-    return edit
+    return _resolved_links(edit, task.links)
+
+
+def _resolved_links[E: (TaskEdit, LinkEdit)](edit: E, current: tuple[Link, ...]) -> E:
+    """Return ``edit`` with the whole ``links`` turned into what to remove from ``current`` and add."""
+    if edit.links is None:
+        return edit
+    add, remove = _difference(current, _link_change(edit))
+    return replace(edit, links=None, add_links=add, remove_links=remove)
 
 
 def _difference[T, K](current: tuple[T, ...], change: _ListEdit[T, K]) -> tuple[tuple[T, ...], tuple[K, ...]]:
@@ -1128,6 +1195,96 @@ def _field_text(value: object) -> str:
     if isinstance(value, tuple):
         return ", ".join(str(v) for v in value)
     return str(value)
+
+
+@dataclass(frozen=True)
+class LinkEdit:
+    """How ``edit_label_links`` changes a label's links, as ``TaskEdit`` changes a task's.
+
+    Attributes
+    ----------
+    add_links : tuple of Link
+        Links to add to the end, in order. A link whose location is already there
+        replaces that link (its name) where it is.
+    remove_links : tuple of str
+        Locations of the links to take out. Not with ``clear_links``.
+    clear_links : bool
+        Start the links from none (then ``add_links`` replaces them).
+    links : tuple of Link or None
+        The whole new list of links, resolved against the file read under the lock
+        as ``TaskEdit.links`` is. Not with the other three.
+    """
+
+    add_links: tuple[Link, ...] = ()
+    remove_links: tuple[str, ...] = ()
+    clear_links: bool = False
+    links: tuple[Link, ...] | None = None
+
+
+def edit_label_links(
+    data: Path,
+    name: str,
+    change: LinkEdit,
+    lock_timeout: float = LOCK_TIMEOUT_SECONDS,
+    *,
+    expected: tuple[FileVersion, ...] = (),
+) -> tuple[tuple[Link, ...], bool]:
+    """Change a label's links in ``labels.yml`` and commit it.
+
+    Changing nothing writes and commits nothing. No task's history is written.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory.
+    name : str
+        The label's name, checked as ``check_label`` does. No task needs to have it.
+    change : LinkEdit
+        How to change the links. Every link and location is checked as
+        ``check_link`` does.
+    lock_timeout : float
+        Seconds to wait for the write lock.
+    expected : tuple of FileVersion
+        Versions of the files the caller read, checked under the lock first.
+
+    Returns
+    -------
+    tuple of (tuple of Link, bool)
+        The label's links after the change, and whether they changed.
+
+    Raises
+    ------
+    WorqueueError
+        If the name or a link is invalid, a location is both added and removed,
+        ``labels.yml`` is malformed, git is unusable, the lock is not acquired, or
+        the commit fails. ``StaleError`` (a subclass) if a file of ``expected`` changed.
+    ValueError
+        If ``change`` sets both ``remove_links`` and ``clear_links``, or ``links``
+        with another option.
+    """
+    name = check_label(name)
+    change = replace(
+        change,
+        add_links=checked_links(change.add_links),
+        remove_links=tuple(dict.fromkeys(check_link(url).url for url in change.remove_links)),
+        links=None if change.links is None else checked_links(change.links),
+    )
+    _check_list_options("links", _link_change(change), _link_conflict)
+
+    def prepare() -> tuple[tuple[tuple[Link, ...], bool], _Change | None]:
+        labels = read_label_links(data)
+        current = labels.get(name, ())
+        links = _edited_list(current, _link_change(_resolved_links(change, current)))
+        if links == current:
+            return (current, False), None
+        return (links, True), _Change(lambda: [write_label_links(data, {**labels, name: links})], f"label {name}: リンクを変更")
+
+    return _write_locked(data, lock_timeout, prepare, expected)
+
+
+def _link_conflict(url: str) -> str:
+    """Return the error of a link's location both added and removed."""
+    return f"リンク {url} を足しつつ外すことはできません"
 
 
 def _optional_one_line(label: str, value: str | None) -> str | None:

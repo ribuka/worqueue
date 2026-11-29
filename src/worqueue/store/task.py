@@ -25,6 +25,8 @@ _OPTIONAL_FIELD_NAMES = ("labels", "links")
 # How a web link starts, compared without case; any other link is a Windows absolute path.
 _WEB_PREFIXES = ("http://", "https://")
 FRONT_MATTER_FENCE = "---"
+# What a ``links`` value read from a YAML file must be, for its error messages.
+LINKS_RULE = "links は url と任意の title を持つマッピングのリスト（url の重複なし）にしてください"
 # A history entry's date; the time and the rest are free, so that lines written by hand count.
 _HISTORY_DATE = re.compile(r"^- ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:\s|$)")
 
@@ -475,7 +477,7 @@ def write_task(data: Path, task: Task) -> Path:
         "due": task.due,
         "depends_on": list(task.depends_on),
         "labels": list(task.labels),
-        "links": [_link_fields(link) for link in task.links],
+        "links": [link_fields(link) for link in task.links],
         "created": task.created,
     }
     front_matter = yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, default_flow_style=None)
@@ -485,8 +487,19 @@ def write_task(data: Path, task: Task) -> Path:
     return path
 
 
-def _link_fields(link: Link) -> dict[str, str]:
-    """Return a link as the front matter holds it: ``url``, and ``title`` only when it has one."""
+def link_fields(link: Link) -> dict[str, str]:
+    """Return a link as a YAML file holds it: ``url``, and ``title`` only when it has one.
+
+    Parameters
+    ----------
+    link : Link
+        The link.
+
+    Returns
+    -------
+    dict
+        ``{"url": <location>}``, with ``"title"`` when the link has a name.
+    """
     return {"url": link.url} if link.title is None else {"url": link.url, "title": link.title}
 
 
@@ -604,13 +617,24 @@ def _depends_on(value: object) -> tuple[int, ...]:
 
 def _labels(value: object) -> tuple[str, ...]:
     """Return the ``labels`` field: a list of distinct names that ``check_label`` keeps as they are."""
-    if not isinstance(value, list) or not all(_is_label(v) for v in value) or len(set(value)) != len(value):
+    if not isinstance(value, list) or not all(is_label_as_written(v) for v in value) or len(set(value)) != len(value):
         raise _InvalidTaskError(f"labels は「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください: {value!r}")
     return tuple(value)
 
 
-def _is_label(value: object) -> bool:
-    """Return whether ``value`` is a label name as written: ``check_label`` returns it unchanged."""
+def is_label_as_written(value: object) -> bool:
+    """Return whether ``value`` read from a YAML file is a label name as written.
+
+    Parameters
+    ----------
+    value : object
+        The value read.
+
+    Returns
+    -------
+    bool
+        Whether it is a string that ``check_label`` returns unchanged.
+    """
     if not isinstance(value, str):
         return False
     try:
@@ -620,11 +644,32 @@ def _is_label(value: object) -> bool:
 
 
 def _links(value: object) -> tuple[Link, ...]:
-    """Return the ``links`` field: a list of links as written (``_link``), their locations distinct."""
+    """Return the ``links`` field, as ``links_as_written`` reads it."""
+    links = links_as_written(value)
+    if links is None:
+        raise _InvalidTaskError(f"{LINKS_RULE}: {value!r}")
+    return links
+
+
+def links_as_written(value: object) -> tuple[Link, ...] | None:
+    """Return the links of a ``links`` value read from a YAML file, or None unless it is valid.
+
+    Parameters
+    ----------
+    value : object
+        The value read.
+
+    Returns
+    -------
+    tuple of Link or None
+        The links in their order, when ``value`` is a list of mappings of ``url`` and
+        an optional ``title`` (null for none) that ``check_link`` returns unchanged,
+        their locations distinct; otherwise None.
+    """
     links = [_link(v) for v in value] if isinstance(value, list) else [None]
     valid = tuple(link for link in links if link is not None)
     if len(valid) != len(links) or len({link.url for link in valid}) != len(valid):
-        raise _InvalidTaskError(f"links は url と任意の title を持つマッピングのリスト（url の重複なし）にしてください: {value!r}")
+        return None
     return valid
 
 

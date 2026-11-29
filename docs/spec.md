@@ -69,8 +69,8 @@
 
 - タスクは自由な文字列のラベルを持つ。ラベル・担当・種別・状態・タイトルの文字で絞り込める（`wq list` と Web UI の API。画面は下の「Web UI の絞り込みとラベル」。Issue #21）。
   - 理由：Web UI で使ってみて、GitHub の issue の一覧のようにラベルを付けて絞り込みたくなった。エージェントも CLI で付け外しし、絞り込めるようにする。
-- ラベルの定義のファイルは持たない。どこかのタスクに付いているものがラベルである。色は Web UI が名前から決める（「Web UI の絞り込みとラベル」のチップ）。名前の一括変更・削除のコマンド（`wq label` のような名詞のコマンド）も持たない。
-  - 理由：作るものが少なく、管理の画面が要らない。打ち間違いで似たラベルが増えうるが受け入れる。
+- ラベルの名前の定義は持たない。どこかのタスクに付いているものと、ラベルのリンク（#34 で色も）を `data/labels.yml` に持つもの（下の「ラベルのリンク」。2026-11-29 決定。Issue #31）がラベルである。タスクに付けるときに `labels.yml` に無くてよい。色は Web UI が名前から決める（「Web UI の絞り込みとラベル」のチップ）。名前の一括変更・削除は #34 で足す。
+  - 理由：打ち間違いで似たラベルが増えうるが受け入れる。Issue #20 では「ラベルの定義のファイルは持たない」としたが、ラベルにリンクを持たせるため、その置き場として `labels.yml` を持つ（Issue #31）。
 - 名前の決まり（書くときも読むときも）：前後の空白を除いて、空でない・改行（`\n`・`\r`）を含まない・`,` を含まない。大文字・小文字は区別する（`Bug` と `bug` は別）。空白や日本語は使える。
   - 理由：URL や将来の区切りに `,` を使えるように。
   - 書くとき（`wq add`・`wq edit`・API）は前後の空白を除いてから確かめる（`store/task.py` の `check_label`）。エラー（終了コード 1、API は 400）：`ラベルが空です`・`ラベルに改行は入れられません`・`ラベルに「,」は入れられません: <名前>`。
@@ -93,6 +93,35 @@
   - `wq edit --remove-link` の場所も、足す場所と同じく確かめる（ラベルの `--remove-label` と同じ理由）。
 - ローカルのリンクを開くのはサーバー（`wq serve`）。理由：ブラウザのページからは `file://` のローカルファイルを開けない。実行ファイルは開かない（ユーザーの判断。下の「Web UI の API」の開く API）。
 - CLI でリンクを開くコマンドは持たない（エージェントは場所を読んで自分で開ける）。一覧・かんばんの行やカードにはリンクを出さない。Windows 以外での開く処理は扱わない（今のユーザーと CI は Windows だけ）。
+
+### ラベルのリンク（2026-11-29 決定。Issue #31）
+
+- ラベルは、タスクと同じ形（場所と任意の表示名。`check_link` の決まり）のリンクを持てる。CLI（`wq label edit`）と Web UI の設定の画面（下の「Web UI の設定の画面」）で付け外しし、設定の画面・詳細パネルのラベルのチップ・絞り込みの帯の下から開ける。
+  - 理由：同じラベルのタスクに共通の資料（「バグ」ならバグの一覧のページ、「設計」なら設計書のフォルダ）を、タスクごとに書くより、ラベルに 1 回だけ持たせたい（ユーザーの要望）。
+- 置き場は `data/labels.yml` の 1 ファイル（ユーザーの判断）。リンクを持つラベルだけを書く。キーはラベルの名前、値は `links` だけを持つマッピング（#34 で `color` が加わる）。
+
+  ```yaml
+  バグ:
+    links:
+    - {url: 'https://example.com/bugs', title: バグの一覧}
+  設計:
+    links:
+    - {url: 'C:\work\design'}
+  ```
+
+  - 理由：タスクの front matter と同じ YAML で依存が増えず、ファイル名に使えない文字のラベルも扱える。
+- 書き方（`store/labels.py` の `write_label_links(data, links)`）：`yaml.safe_dump(..., sort_keys=False, allow_unicode=True, default_flow_style=None)`。ラベルは名前の Python の文字列の順。リンクは `url` と、表示名があるときだけ `title`（タスクのファイルと同じ。`store/task.py` の `link_fields`）。`links` が空になったラベルは消す。どのラベルも無くなったら、ファイルは `{}` の 1 行（消さない。ファイルを消すとコミットの扱いが増えるため）。UTF-8・LF・一時ファイル + `os.replace`。
+- 読み方（`read_label_links(data) -> dict[str, tuple[Link, ...]]`。リンクを持つラベルだけを、ファイルの順に）：ファイルが無ければ空（ファイルがあれば、空のファイルや `null` もマッピングでないのでエラー）。次はどれも `labels.yml` で始まるエラー（終了コード 1、API は 400）：
+  - UTF-8 でない：`labels.yml: UTF-8 として読めません`。YAML の誤り：`labels.yml: YAML を読めません: <詳細>`。
+  - トップレベルがマッピングでない：`labels.yml: ラベルの名前とその項目の組ではありません`。
+  - 名前が `check_label` の決まりに合わない（文字列でない・前後に空白がある・`,` や改行を含む・空）：`labels.yml: ラベルの名前は前後に空白が無く「,」と改行を含まない空でない文字列にしてください: <名前の repr>`。
+  - 値がマッピングでないか `links` 以外のキーを持つ：`labels.yml: <名前>: links だけを持つマッピングにしてください: <値の repr>`。`links` の誤り（タスクのファイルの `links` と同じ決まり。`store/task.py` の `links_as_written`）：`labels.yml: <名前>: links は url と任意の title を持つマッピングのリスト（url の重複なし）にしてください: <値の repr>`。
+  - 手で書いた `links: []` や `links` の無いラベルは、リンクの無いラベルとして読む（エラーにしない）。
+- 書く操作は `store/ops.py` の `edit_label_links(data, name, change: LinkEdit, lock_timeout=..., *, expected=())`。今の書き込みの手順（git の確認 → ロック → 版の照合 → `labels.yml` を読み直す → 書く → コミット）。`LinkEdit` は `TaskEdit` のリンクと同じ付け外し（`add_links`・`remove_links`・`clear_links`・`links`（全体。API の `PATCH` が使う））で、同じ共通の処理（`_ListEdit`・`_edited_list`・`_difference`・`_check_list_options`）を使う。戻り値は `(変えた後のリンク, 変わったか)`。
+  - ラベルの名前は `check_label` で確かめる（前後の空白を除く。どのタスクにも付いていない名前でもよい）。リンクと外す場所は `check_link` で確かめ、同じ場所を足しつつ外すと `リンク <場所> を足しつつ外すことはできません`。
+  - 変わらなければ書かず、コミットもしない。コミットのメッセージは `label <名前>: リンクを変更`。書くのは `labels.yml` だけで、タスクの履歴には書かない（時刻を使わないので `now` は受け取らない）。
+- 数えるのは `list_labels(data)`（`Label`（`name`・`count`・`links`）の並び）：タスクに付いているラベル（今と同じ数え方）に加えて、`labels.yml` にだけあるラベルも `count` 0 で返す。並びは名前の順。1 つのラベルは `show_label(data, name)`（名前を `check_label` で確かめ、どこにも無ければ `count` 0・リンクなし）。
+  - 理由：どのタスクにも付いていないラベルのリンクも、設定の画面で見て消せるように。絞り込みの帯のラベルの一覧と詳細パネルのラベルの選択にも `0` で出るが、受け入れる。
 
 ## 優先順位（2026-11-22 ユーザー判断）
 
@@ -178,6 +207,7 @@ data/
   .gitignore      中身は ".lock" の 1 行（最初の書き込みで作る）
   .lock           書き込みのロック（追跡しない。下の「同時の書き込み」）
   config.toml     設定（任意。wq は作らない。下の「設定」）
+  labels.yml      ラベルのリンク（リンクを持つラベルだけ。最初にラベルのリンクを書くときに作る。上の「ラベルのリンク」）
   next_id         次に使う ID
   queue.md        キューの並び順（タスクの ID を上から並べる）
   tasks/
@@ -332,13 +362,14 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | キューの一覧 | 並び順の一覧。各行に状態・種別・担当・期限・ラベル・指摘を出し、ドラッグで並べ替える。上に管理と実装の比率と、指摘の件数を出す。状態の絞り込みで closed を選ぶと、閉じたタスクを 100 件ごとのページで出す（下の「Web UI のキューの一覧」の「閉じたタスクの一覧」。2026-11-29 決定。Issue #29） |
 | かんばん | 状態（`todo`・`doing`・`waiting`）ごとの列と、閉じたタスク（`done`・`canceled`）の closed の列。列の中はキューの順。列の中の上下の移動でキューの並び順が、列の間の移動で状態が変わる（下の「Web UI のかんばん」） |
 | 依存関係の図 | タスクをノード、依存を矢印で描く。詰まっているところを見る |
+| 設定 | ラベルの一覧と、ラベルのリンクの編集（下の「Web UI の設定の画面」。2026-11-29 決定。Issue #31）。上の帯の ⚙ から開き、見方の切り替えのボタンには足さない |
 
 - 既定で開く見方は、キューの一覧。優先順位を決めるのが Worqueue の中心なので。
 - 依存関係の図は、ライブラリを使わず JS で SVG を組み立てて描く（2026-11-29 決定。Issue #14。下の「Web UI の依存関係の図」）。
 - 今あるのはキューの一覧（2026-11-25 決定。Issue #12）とかんばん（2026-11-25 決定。Issue #15）、その行とカードの指摘と上の帯の指摘の件数（2026-11-29 決定。Issue #17。下の「Web UI の指摘」）、依存関係の図（2026-11-29 決定。Issue #14）。
-- 見方の切り替え（2026-11-25 決定）：上の帯の下に `一覧`（`#view-list`）と `かんばん`（`#view-board`）と `図`（`#view-graph`。2026-11-29 決定。Issue #14）のボタンを置き、今の見方のボタンに `aria-pressed="true"` を付ける。今の見方は URL の hash で持つ：`#<見方>?<クエリ>` の `<見方>` が `kanban` ならかんばん、`graph` なら依存関係の図、それ以外（`#` だけや `#list` を含む）ならキューの一覧。`?<クエリ>` は絞り込みの条件（下の「Web UI の絞り込みとラベル」。2026-11-29 決定。Issue #21）。ボタンは hash の見方だけを変え（条件のクエリは残す）、`hashchange` で切り替えてその見方のデータを読み直す。
+- 見方の切り替え（2026-11-25 決定）：上の帯の下に `一覧`（`#view-list`）と `かんばん`（`#view-board`）と `図`（`#view-graph`。2026-11-29 決定。Issue #14）のボタンを置き、今の見方のボタンに `aria-pressed="true"` を付ける。今の見方は URL の hash で持つ：`#<見方>?<クエリ>` の `<見方>` が `kanban` ならかんばん、`graph` なら依存関係の図、`settings` なら設定の画面（2026-11-29 決定。Issue #31）、それ以外（`#` だけや `#list` を含む）ならキューの一覧。`?<クエリ>` は絞り込みの条件（下の「Web UI の絞り込みとラベル」。2026-11-29 決定。Issue #21）。ボタンは hash の見方だけを変え（条件のクエリは残す）、`hashchange` で切り替えてその見方のデータを読み直す。
   - 理由：再読み込みしても同じ見方が開き、URL で見方が分かる。
-  - 上の帯（件数・比率・指摘の件数。どの見方でもキューのタスクから数える。ただし一覧で閉じたタスクを出しているときは閉じたタスクの件数だけ。下の「閉じたタスクの一覧」）、絞り込みの帯（依存関係の図では隠す）、エラーの帯、追加のフォーム、詳細パネルは共通。切り替えても詳細パネルは開いたまま。
+  - 上の帯（件数・比率・指摘の件数。どの見方でもキューのタスクから数える。ただし一覧で閉じたタスクを出しているときは閉じたタスクの件数だけ。下の「閉じたタスクの一覧」）、絞り込みの帯（依存関係の図と設定の画面では隠す）、エラーの帯、追加のフォーム（設定の画面では隠す）、詳細パネルは共通。切り替えても詳細パネルは開いたまま。
 
 ### Web UI のキューの一覧（2026-11-25 決定）
 
@@ -372,7 +403,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - 開いたとき（`open(id)`）はいつも閲覧モード。開いた後の書き込みの成功（`reload()`）でも閲覧モードに戻る。
 - 見出しの行：`#detail-title`（`<ID> <タイトル>`）と `閉じる`、その右に `⋯`（`#detail-menu`。下の「詳細パネルの下書きと `⋯` のメニュー」）と `編集`（`#detail-edit`）。`⋯` と `編集` は編集モードでは隠す（`⋯` は 2026-11-29 決定。Issue #33。理由：`編集` と並べて出し、編集中の入力を下書きで黙って捨てないように）。
 - 閲覧モード（`#detail-view`）：
-  - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）。
+  - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。押すとそのラベルのパネル。下の「Web UI の設定の画面」。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）。
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。
 - 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先とラベルはポップアップで選ぶ。下の「詳細パネルの依存先」と「Web UI の絞り込みとラベル」の「詳細パネルのラベル」）。
   - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
@@ -534,7 +565,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 ラベルのチップ：
 
 - 名前を出す小さな丸い札（`.label`）。色は 8 色から、名前の FNV-1a（32 ビット、UTF-16 のコード単位ごと）を 8 で割った余り（`js/labels.js` の `labelColor`）。8 色は `app.css` の `:root` の `--label-0`〜`--label-7`（背景。`light-dark()` で明るい配色と暗い配色の色を持つ）で、文字の色は `--label-text`（明るい配色では濃い色、暗い配色では明るい色）。理由：GitHub と同じく名前ごとに色が分かれる。8 色なので違うラベルが同じ色になることがあるが受け入れる。
-- 一覧の行とかんばんのカードのチップをクリックすると、そのラベルを絞り込みの条件に足す（もうあれば何もしない）。行やカードのクリック（詳細を開く）とドラッグは起こさない（チップの上で押したときは行・カードのドラッグを始めない）。選択の一覧と詳細パネルのチップはクリックしても何もしない。
+- 一覧の行とかんばんのカードのチップをクリックすると、そのラベルを絞り込みの条件に足す（もうあれば何もしない）。行やカードのクリック（詳細を開く）とドラッグは起こさない（チップの上で押したときは行・カードのドラッグを始めない）。選択の一覧と詳細パネルの編集モードのチップ（`#edit-labels-chips`）はクリックしても何もしない。詳細パネルの閲覧モードのチップは、そのラベルのパネルを開く（下の「Web UI の設定の画面」の「詳細パネルのラベルのパネル」。2026-11-29 決定。Issue #31）。
 
 詳細パネルのラベル：
 
@@ -560,14 +591,42 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - 選択はチップにすぐ映すが、送るのは `保存` のとき。`PATCH` の `depends_on` は選択の全体（開いたときからある依存先は今の順、足したものは選んだ順で後ろ）。開いたときの並びから変わっていなければ送らない（`changedFields`）。
 - 循環は候補の一覧では除かず、保存のときのサーバーの 400（`依存が循環します: …`）をエラーの帯に出す（編集モードのまま選択を残す）。理由：循環の判定はすべてのファイルを読むので、画面に同じ判定を持たない。
 
-ラベルの一覧の読み込み：`GET /api/labels` は、ページを開いたとき・書き込みが成功した後の読み直し・詳細パネルのポップアップを開くときに読む。見方や条件を変えたときは読まない。
+ラベルの一覧の読み込み：`GET /api/labels` は、ページを開いたとき・書き込みが成功した後の読み直し・詳細パネルのポップアップとラベルのパネルを開くとき・設定の画面を開くたび（`hashchange`）に読む。それ以外で見方や条件を変えたときは読まない。
+
+### Web UI の設定の画面（2026-11-29 決定。Issue #31）
+
+ラベルを編集する入口（ユーザーの判断）。どのタスクにも付いていないラベルも編集でき、#34 の名前・色・削除も同じ場所に置く。
+
+- 入口：上の帯（`header.bar`）の右端の `<button id="settings-button" type="button" aria-label="設定">⚙</button>`。押すと hash を `#settings` にする。
+- 見方の 1 つ（`js/filter.js` の `HASH_VIEWS` の `settings`）。見方の切り替えのボタン（一覧・かんばん・図）には足さない（どれも `aria-pressed="false"` になる）。理由：再読み込みで同じ画面が開き、ふだん使う 3 つの見方のボタンを増やさない。
+  - 絞り込みの帯・帯の下のラベルのリンク・追加のフォームを隠す。上の帯と詳細パネルは共通（上の帯はキューの全体で数える）。
+  - hash は絞り込みの条件（#29 の `page` も）を持たない：`#settings` に移ると条件は外れ、見方のボタンで戻ると条件なしで開く。ブラウザの戻るで前の hash（条件付き）に戻れる。開いている編集の欄は `edit` に持つ：`#settings?edit=<名前>`（`URLSearchParams`。`js/filter.js` の `settingsHash`）。知らない名前の `edit` は無視する。理由：条件は一覧とかんばんのもので、hash の `?` は `edit` に使う。
+- 中身（`<section id="settings">`。`js/settings.js`）：見出し `設定`（`<h1>`）、その下に `ラベル`（`<h2>`）の節。
+  - ラベルの一覧（`<table id="label-table">`）：`GET /api/labels` のすべてのラベル（`count` 0 のものも）を名前の順に 1 行ずつ（`<tr data-name="<名前>">`）。列はチップ（`labelChip`）・`<n> 件`（付いているタスクの数）・`リンク <n>`・`編集`（`.label-edit`、`type="button"`）。ラベルが 1 つも無ければ `ラベルはありません`（`#label-table-empty`）。
+  - `編集` を押すと hash を `#settings?edit=<名前>` にし、その行の下に編集の欄（`<tr class="label-editor-row">` の中の `.label-editor`）を開く。開けるのは同時に 1 つ（別の行の `編集` で閉じて移る）。開いている行のボタンの文字は `閉じる` で、押すと hash を `#settings` に戻して閉じる。
+  - 編集の欄（この Issue ではリンクだけ。#34 で名前・色・削除が加わる）：見出し `リンク`（`<h3>`）。リンクの一覧（`<ul class="links">`）は詳細パネルのリンクと同じ表示（`js/links.js` の `showLinks`。ウェブは新しいタブのリンク、ローカルは `開く`・`フォルダを開く`）で、各行の右に `外す`（`.link-remove`、`type="button"`）。無ければ `なし`。下に足す欄（`.label-link-add`）：場所（`.label-link-url`）・表示名（`.label-link-title`、placeholder `表示名（任意）`）・`追加`（`type="button"`。どちらかの入力で Enter でも同じ）。`追加` は今のリンクの後ろに足す。場所がもうあれば、その位置のまま表示名をこの値（空なら表示名なし）に置き換える（`wq label edit --add-link` と同じ。PR #41 のレビュー）。
+  - `外す`・`追加` は押すたびに `PATCH /api/labels/{name}` を送る（リンクの全体。1 回 1 コミット）。理由：タスクの編集のフォームとは別のファイルを書くので、`保存` にまとめない。今の書き込みと同じ `run` の流れ：成功したらラベルを読み直して一覧を描き直す（開いている欄は開いたまま）。エラーはエラーの帯に出し、入力は残す。409 なら読み直す。
+  - ローカルのリンクの `開く`・`フォルダを開く` は開く API（`POST /api/labels/{name}/links/{index}/open`）に、読んだときの `labels.yml` の版を送る。何も書かないので読み直さない（エラーはエラーの帯）。
+- 読み込み：設定の画面を開くたび（`hashchange`）と、書き込みの成功の後に `GET /api/labels` を読む。読み込みは世代を進め、最後に始めたものの応答だけを描く。
+
+詳細パネルのラベルのパネル（`js/labelpanel.js`）：
+
+- 閲覧モードの `#detail-fields` の `ラベル` のチップは、1 つずつ `<details class="menu label-menu">` の `<summary>`（チップと同じ `.label .label-<n>`）。押すと、そのチップの下にラベルのパネル（`<div id="label-panel" class="menu-body">`。1 つを開いたチップの中へ移して使う）を出す。外のクリックと Esc で閉じる（`js/menu.js` が `details.menu` を閉じるのと同じ）。理由：選択の一覧と同じ閉じ方を、同じ処理で得る。
+  - 中身：見出し `<チップ> のリンク`（`.label-panel-head`）、リンクの一覧（開くだけ。表示は設定の画面と同じで `外す` は無い。無ければ `なし`）、一番下に `このラベルを編集`（`<a class="label-panel-edit" href="#settings?edit=<名前>">`）。押すと設定の画面でそのラベルの編集の欄が開き、パネルは閉じる。
+  - 開くたびに `GET /api/labels` を読む（最後に開いたものの応答だけを描く）。ローカルのリンクは開く API に読んだときの版を送る。開いても読み直さない（読み直すと詳細パネルを描き直し、パネルが閉じるため）。
+- 編集のできる場所は設定の画面だけ（ユーザーの判断。同じ編集の UI を 2 か所に作らない）。編集モードのチップ・一覧とかんばんの行やカードのチップからはパネルを開かない。
+
+絞り込みの帯の下のラベルのリンク：
+
+- 一覧とかんばんで、条件のラベルがちょうど 1 つで、そのラベルにリンクがあれば、絞り込みの帯の下に `<div id="label-links">`：`<チップ> のリンク:`（`.label-links-head`）に続けて、そのリンクを横に並べる（開くだけ。`js/links.js` の `inlineLinks`）。ウェブのリンクは新しいタブのリンク、ローカルのリンクは表示名か場所のボタン（`.link-open`、`title` 属性に場所）で `open`、その横の小さな `フォルダ`（`.link-folder`）で `folder`。開く API には最後に読んだ `GET /api/labels` の版を送り、開いても読み直さない。それ以外（ラベルが 0 か 2 つ以上、リンクが無い、依存関係の図と設定の画面）では隠す。
+- 状態の選択（#29）は帯の中にあり、`#label-links` は帯の下（どちらの決まりも変わらない）。
 
 ### Web UI の変更の見分け方（2026-11-25 決定）
 
 - ファイルの版は、中身のバイト列の SHA-256（ファイルが無ければ `"none"`。`store/versions.py` の `file_version`）。
   - 理由：mtime は粒度と、エディタの書き戻しで見逃しうる。中身を比べれば、エディタでの変更も確実に見分けられる。
 - 画面は読んだときの版を持ち、書き込みで渡す。`edit_task`・`log_task`・`close_task`・`move_task` はキーワード引数 `expected`（`FileVersion` の並び）を受け取り、ロックを取った直後、読む前に照合する。違えば何も書かずに `StaleError`（`WorqueueError` の子）：`<data/ からの相対パス> は画面を読み込んだ後に変わりました。読み込み直してください`。CLI は渡さない。
-- 照合するファイル：編集・追記・完了（かんばんでの状態の変更と完了を含む）はそのタスクのファイル。並べ替え（かんばんの列の中の移動を含む）は `queue.md` だけ。
+- 照合するファイル：編集・追記・完了（かんばんでの状態の変更と完了を含む）はそのタスクのファイル。並べ替え（かんばんの列の中の移動を含む）は `queue.md` だけ。ラベルのリンクの変更（`edit_label_links`）と開くことは `labels.yml`（2026-11-29 決定。Issue #31）。
   - 理由：並べ替えは行き先を位置ではなく `before`（行の ID）で指すので、他のタスクの状態が変わっても狙った行の前に入る。行き先が閉じていれば `move_task` のエラーになる。他のタスクを編集するたびに並べ替えが 409 にならないようにするため。
 - 読む API は、版を先に読み、それから中身を読む。間で変わっても版が古くなるだけ（409 になるだけで、上書きはしない）。
 
@@ -581,7 +640,9 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 | `GET /api/suggest` | — | `{"suggestions": [{"task": <タスクの JSON>, "reasons": [<理由の JSON>, ...]}, ...]}`（`wq suggest --json` と同じ） |
 | `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
 | `GET /api/graph` | — | `{"tasks": [<タスクの JSON>, ...], "missing": [<ID>, ...]}` |
-| `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>}, ...]}` |
+| `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>, "links": [<リンク>, ...]}, ...], "version": <labels.yml の版>}` |
+| `PATCH /api/labels/{name}` | `version`（`labels.yml` の版）・`links`（リンクの全体。どちらも必須） | `{"name": <名前>, "links": [<リンク>, ...]}` |
+| `POST /api/labels/{name}/links/{index}/open` | `version`（`labels.yml` の版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...]}` |
 | `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on` | 201 `{"task": ...}` |
 | `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
@@ -599,8 +660,14 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `tasks` は条件に合う閉じたタスクの `(page - 1) * 100` 件目から最大 100 件。最後のページより後なら `[]`（エラーにしない）。`total` は条件に合う数。`task_versions` は `tasks` の各タスクの版。1 ページの件数 100 は `web/app.py` の `CLOSED_PER_PAGE`。
   - `counts` は `status` 以外の条件に合う閉じたタスクの、状態ごとの数。理由：#29 の状態の選択に、選んでいない状態の件数も出すため。
   - 理由：閉じたタスクは増え続けるので、全件を返さずにページに分ける。かんばんの closed の列でも、古い閉じたタスクがラベルで出るように、サーバーで絞ってから分ける。
-- `GET /api/labels`（2026-11-29 決定。Issue #20）：`tasks/` のすべてのタスクのファイル（閉じたものを含む）のラベルと、それを持つタスクの数。並びは名前の Python の文字列の順。`data/` が無くても何も作らず `{"labels": []}`。読めないタスクのファイルがあれば 400（`GET /api/closed` と同じ）。`store/ops.py` の `list_labels(data)` が数える。
+- `GET /api/labels`（2026-11-29 決定。Issue #20）：`tasks/` のすべてのタスクのファイル（閉じたものを含む）のラベルと、それを持つタスクの数。並びは名前の Python の文字列の順。`data/` が無くても何も作らず `{"labels": [], "version": "none"}`。読めないタスクのファイルがあれば 400（`GET /api/closed` と同じ）。`store/ops.py` の `list_labels(data)` が数える。
   - 理由：画面の選択で、閉じたタスクにしか残っていないラベルも選べるように。すべてのファイルを読むが、手で管理する数では問題にならない。
+  - `labels.yml` のリンク（上の「ラベルのリンク」。2026-11-29 決定。Issue #31）：各ラベルに `links`（`{"url", "title"}` のリスト。無ければ `[]`）を持ち、`labels.yml` にだけあるラベルも `count` 0 で出す。`version` は `labels.yml` の版（無ければ `"none"`）で、中身より先に読む。`labels.yml` の誤りは 400。
+- `PATCH /api/labels/{name}`（2026-11-29 決定。Issue #31）：ラベルのリンクの全体を `LinkEdit.links` として `edit_label_links` に渡す（タスクの `PATCH` の `links` と同じく、ロックの下で版を照合した後に読んだリンクとの差にする）。版が違えば 409。名前とリンクの誤りは 400。変わらなければ書かない（応答は同じ形）。応答の `name` は前後の空白を除いた名前。本体は `web/bodies.py` の `LabelLinksBody`（未知のキー・`links` の無い本体は 422）。
+- `POST /api/labels/{name}/links/{index}/open`（2026-11-29 決定。Issue #31）：`labels.yml` のそのラベルの `index` 番目のリンクを開く。決まりはタスクのリンクを開く API と同じ（ロックを取らず、読んだ後に `labels.yml` の版を照合して違えば 409、`Opener`・実行ファイルの一覧・エラーの文言）。そのラベルのリンクが無い添字（リンクの無いラベル、どこにも無い名前も）は 400 `リンク <index> がありません`。
+- ラベルのルートの `{name}` は、パーセントエンコードした名前（画面は `encodeURIComponent`）。名前は `/` を含みうる（`check_label` は許す）ので、FastAPI のパスの引数を `{name:path}` で受ける。
+  - 確かめたこと（2026-11-29。Issue #31）：Starlette は `%2F` を `/` に戻してからルートを選ぶので、`{name}` では `/` を含む名前が 404 になる（`TestClient`）。`{name:path}` なら `a/b`・`/a`・`a/links/0/open`（開くルートでは貪欲に最後の `/links/<index>/open` までが名前）・`50%`・`a?b#c` が両方のルートで通る（`tests/web/test_api.py`）。
+  - 名前がちょうど `.` か `..` のラベルは、URL のパスのドットのセグメントとして縮められるので、画面と `TestClient` からは指せない（`/api/labels/..` は 404、`/api/labels/.` は 405。`%2E%2E` と書いてもブラウザの URL の決まりではドットのセグメントになる）。受け入れる（そういう名前のラベルは使わない前提。CLI は扱える）。
 - `GET /api/suggest`（2026-11-29 決定。Issue #17）：`store/ops.py` の `suggest_queue(data, now())` の結果を `wq suggest --json` と同じ形で返す（`task` は `task.summary(position)`、`reasons` は各 `Reason.summary()`）。`now` は `create_app` に渡された時計で、今日はそのローカルの日付。読むだけ：ロックを取らず、何も作らない（`data/` が無くても `{"suggestions": []}`）。`config.toml`・`queue.md`・タスクのファイル・依存先のファイルの誤りは 400。版（`version`・`task_versions`）は返さない。書き込みには `GET /api/queue` の版を使う。
   - 理由：`GET /api/queue` に足すと、`config.toml` が壊れたときに一覧ごと 400 になる。`GET /api/queue` は `config.toml` を読まないので、壊れていても一覧は読める。組み立ては CLI の `_summary` と同じ 2 行を `web/app.py` に書く（`web` は `cli` を import しない）。
 - `GET /api/graph`（2026-11-29 決定。Issue #14）：依存関係の図のタスク。`store/ops.py` の `graph_tasks(data)`（キューのタスク、キューに無い依存先、ファイルの無い依存先の ID）を JSON にする。
@@ -630,6 +697,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 実行ファイルの一覧（`web/opener.py` の `BLOCKED_SUFFIXES`）：`.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .msc .scr .hta .cpl .lnk .url .reg .pif .jar .application .appref-ms`（ユーザーの判断で、決まった拡張子の一覧で決める）。`.lnk`・`.url` は実行ファイルを指せるので断る（フォルダへのショートカットも開けなくなるが受け入れる）。
   - 開く処理は `web/opener.py`：開く前の確かめは `open_link(link, action, opener)`、開くのは `Opener`（`open(path)`・`reveal(path)` を持つ Protocol）。本物は `SystemOpener`（`os.startfile`・`subprocess.Popen(["explorer", f"/select,{path}"])`）。`create_app(data, now, opener=None)` の `None` は `SystemOpener()`。テストは呼ばれた場所を記録する偽物を渡す（`tests/conftest.py` の `opener`・`opened`。本物のエクスプローラーを開かない）。
   - 守りは下の `web/guard.py`（`Host` と `Content-Type: application/json`）のまま。他のサイトのページからは呼べない。
+- ラベルのリンクを開くのも、`web/opener.py` の `open_link` と `Opener` をタスクのリンクと共有する。
 - エラーは `{"error": "<メッセージ>"}`。`StaleError` は 409、その他の `WorqueueError`（タスクが無いときも）は 400。本体の型の誤りは FastAPI の既定の 422。
 - 守り（`web/guard.py`）：`Host` の名前が `127.0.0.1` か `localhost` でなければ 403（DNS rebinding を防ぐ）。GET・HEAD 以外で `Content-Type` が `application/json` でなければ 415（他のサイトのページからの書き込みはプリフライトが要るようになり、CORS を許さないので通らない）。トークンでの認証は持たない（自分専用の PC で使うため。ddviz のトークンは共有の RDP サーバーのため）。
 
@@ -650,6 +718,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 | `wq log <ID> <内容>` | 履歴に追記する |
 | `wq close <ID>` | 閉じて（`done` か `canceled` にして）キューから外す |
 | `wq suggest` | 並べ替えの指摘を表示する |
+| `wq label list` / `show` / `edit` | ラベルの一覧・1 つの表示・リンクの付け外し（下の「`wq label`」。2026-11-29 決定。Issue #31） |
 | `wq config get` / `set` | 設定（`data/config.toml`）を読む・書く |
 | `wq serve` | Web UI のサーバーを立てる（下の「`wq serve`」） |
 
@@ -901,6 +970,21 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - JSON（どちらのときも）：`{"task": <タスクの JSON>, "changed": [<変えた項目の名前>, ...]}`。名前は上の順の `title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`（`store/ops.py` の `EDIT_FIELDS`）。変えなかったときは `[]`。前の値は履歴とコミットに残るので入れない。
 - `store/ops.py` の `edit_task(data, task_id, edit: TaskEdit, reason, now, lock_timeout)` は `EditResult`（`task`・`position`・`changed`・`description`（変更の文））を返す。`TaskEdit` は変える値（`due` と `clear_due`、`remove_depends_on` と `clear_depends_on` の両方は `ValueError`）。ラベルは `add_labels`・`remove_labels`・`clear_labels`・`labels`（全体。API の `PATCH` が使う）で、`remove_labels` と `clear_labels` の両方、`labels` と他の 3 つの一緒の指定は `ValueError`（依存先の `depends_on` と同じ）。リンクも同じ形の `add_links`（`Link` のタプル）・`remove_links`（場所のタプル）・`clear_links`・`links`（全体）。依存先・ラベル・リンクの付け外し・全体の差の処理は、項目に依らない共通の処理（`_ListEdit` と `_edited_list`・`_difference`・`_check_list_options`）を使う。`_ListEdit` は項目を `key`（依存先とラベルはその値、リンクは場所）で見分け、足すものと同じ `key` のものが今あれば、その位置のまま置き換える（依存先とラベルでは同じ値なので変わらない。2026-11-29 決定。Issue #30）。
 
+### `wq label`（2026-11-29 決定。Issue #31）
+
+ラベルは脇役の対象なので名詞のグループにする（上の「CLI のコマンド」）。サブコマンドは `list`・`show`・`edit`（`cli/label.py`）。`wq label` だけは argparse のエラー（終了コード 2）。
+
+- `wq label list [--json]`：`GET /api/labels` と同じラベル（タスクに付いているものと `labels.yml` にだけあるもの。名前の順）。読むだけで何も作らない。
+  - 人向け：`NAME  COUNT  LINKS` の表（`LINKS` はリンクの数。`cli/table.py` の `render_table`）。ラベルが 1 つも無ければ `ラベルはありません` の 1 行。
+  - JSON：`{"labels": [{"name", "count", "links": [{"url", "title"}]}]}`（空なら `{"labels": []}`）。
+- `wq label show <名前> [--json]`：名前は前後の空白を除いて `check_label` で確かめる（合わなければ終了コード 1）。どのタスクにも付かず `labels.yml` にも無い名前でも、`count` 0・リンクなしで出す（エラーにしない）。読むだけで何も作らない。
+  - 人向け：`NAME:`・`COUNT:`・`LINKS:`（名前の幅は `COUNT: ` にそろえる。`LINKS:` は `wq show` と同じ書き方で 1 行 1 リンク、無ければ `-`。`cli/show.py` の `render_links`）。
+  - JSON：`{"label": {"name", "count", "links"}}`。
+- `wq label edit <名前> [--add-link <場所> [<表示名>]]... [--remove-link <場所>]... [--clear-links] [--json]`：`wq edit` のリンクのオプションと同じ決まり（もうある場所の `--add-link` は表示名の置き換え、`--remove-link` と `--clear-links` は排他で終了コード 2、`--add-link` の値が 3 つ以上は終了コード 2、足しつつ外すは終了コード 1）。`store/ops.py` の `edit_label_links`（上の「ラベルのリンク」）。
+  - オプションが 1 つも無ければ `parser.error("変える項目を 1 つ以上指定してください")`（終了コード 2）。
+  - 人向け：`変えました: ラベル <名前>（リンクを変更）`・`変えませんでした: ラベル <名前>（リンクは今と同じ）`。
+  - JSON：`{"label": {"name", "count", "links"}, "changed": true|false}`（`label` は書いた後に `show_label` で読んだもの）。
+
 ### `wq suggest`（2026-11-26 決定。Issue #18）
 
 | 引数 | 内容 |
@@ -1028,11 +1112,12 @@ src/worqueue/
     clock.py       今の時刻（テストはこれを差し替える）
     add.py         wq add
     listing.py     wq list
-    show.py        wq show
+    show.py        wq show（LINKS: の値の書き方 render_links を wq label show と共有）
     move.py        wq move
     close.py       wq close
     log.py         wq log
     edit.py        wq edit
+    label.py       wq label（list、show、edit）
     args.py        コマンドの間で共有する引数の型とオプション（日付、リンクの <場所> [<表示名>]）
     table.py       人向けの表（東アジアの文字幅）
     serve.py       wq serve
@@ -1041,13 +1126,14 @@ src/worqueue/
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError
     paths.py       data/ の場所（WORQUEUE_DATA）
     atomic.py      一時ファイル + os.replace での書き込み
-    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルの名前の確かめ（check_label）、リンクの型と確かめ（Link、check_link）
+    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルの名前の確かめ（check_label）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルの名前の読み方（links_as_written、is_label_as_written、link_fields。labels.yml と共有）
+    labels.py      labels.yml（ラベルのリンク）の読み書き
     queue.py       queue.md の読み書き
     ids.py         next_id
     config.py      config.toml
     lock.py        ロック（filelock）
     repo.py        git の確認・init・コミット
-    ops.py         操作（add、list、list_closed、list_labels、show、dependency_tasks、suggest、graph、move、close_task、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）
+    ops.py         操作（add、list、list_closed、list_labels、show、show_label、dependency_tasks、suggest、graph、move、close_task、log、edit、edit_label_links）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）
     suggest.py     並べ替えの指摘の判定（ファイルは読み書きしない）
     versions.py    ファイルの版（Web UI の変更の見分け）
   web/             Web UI のサーバー（FastAPI）。store を使い、cli を import しない
@@ -1055,14 +1141,16 @@ src/worqueue/
     bodies.py      API のリクエストの本体（pydantic）
     guard.py       Host と Content-Type を確かめるミドルウェア
     markdown.py    本文と履歴の Markdown を HTML にする（render_markdown）
-    opener.py      タスクのローカルのリンクをこの PC で開く（open_link の確かめ、Opener と本物の SystemOpener）
+    opener.py      タスクとラベルのローカルのリンクをこの PC で開く（open_link の確かめ、Opener と本物の SystemOpener）
     static/        index.html、app.css、js/（素の ES モジュール。ビルド工程・npm・CDN なし）
-      js/app.js    画面の組み立て、見方と絞り込みの切り替え、書き込みのエラーと読み直し
+      js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、書き込みのエラーと読み直し
       js/api.js    fetch の呼び出しとエラー
-      js/filter.js 絞り込みの条件（hash の読み書き、タスクが合うか、GET /api/closed のクエリ）と絞り込みの帯
+      js/filter.js 絞り込みの条件（hash の読み書き。設定の画面の hash も。タスクが合うか、GET /api/closed のクエリ）と絞り込みの帯、帯の下のラベルのリンク
       js/labels.js ラベルのチップと色、ラベルの選択の一覧（帯と詳細パネルで共有）
       js/dependencies.js 詳細パネルの依存先のチップと候補の一覧（入力の比べ方、閉じたタスクの検索）
-      js/links.js  詳細パネルのリンク（閲覧モードのリンクと開くボタン、編集モードの行）
+      js/links.js  タスクとラベルのリンクの表示（閲覧のリンクと開くボタン、横に並べる形、タスクの編集モードの行）
+      js/labelpanel.js 詳細パネルのラベルのチップが開くラベルのパネル（labels.js と filter.js の両方を使うので、循環しないように分ける）
+      js/settings.js 設定の画面（ラベルの一覧とリンクの編集の欄）
       js/menu.js   選択の一覧（details.menu）を外のクリックと Esc で閉じる
       js/taskmenu.js タスクの ⋯ のメニュー（このタスクをもとに作る）
       js/drag.js   行とカードのドラッグを、中の操作（チップ・⋯）から始めない

@@ -4,7 +4,18 @@ import argparse
 import io
 import sys
 
-from worqueue.cli import add, close, edit, listing, log, move, serve, show, suggest
+from worqueue.cli import (
+    add,
+    close,
+    edit,
+    label,
+    listing,
+    log,
+    move,
+    serve,
+    show,
+    suggest,
+)
 from worqueue.cli.output import print_error
 from worqueue.store.errors import WorqueueError
 
@@ -29,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     log.register(subparsers)
     edit.register(subparsers)
     close.register(subparsers)
+    label.register(subparsers)
     suggest.register(subparsers)
     serve.register(subparsers)
     return parser

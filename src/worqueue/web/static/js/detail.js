@@ -1,10 +1,11 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
-// its closing (done or canceled) and reopening, and asks the server to open its local links. Also shows the draft
-// of a new task made from one (the same form, filled with its fields) and creates it.
+// its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
+// shows the draft of a new task made from one (the same form, filled with its fields) and creates it.
 
-import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLink } from "./api.js";
+import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
+import { createLabelPanel } from "./labelpanel.js";
 import { createLabelPicker, labelChips } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
@@ -58,6 +59,16 @@ export function createDetail(run, showError) {
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError);
   const dependencies = createDependencyField(field("edit-depends-menu"), field("edit-depends-chips"), showError);
   const links = createLinkRows(field("edit-links"), field("add-link"));
+  // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
+  const labelPanel = createLabelPanel({
+    load: getLabels,
+    onOpen: (name, version, index, action) =>
+      openLabelLink(name, version, index, action).then(
+        () => showError(null),
+        (error) => showError(error.message),
+      ),
+    onError: (error) => showError(error.message),
+  });
 
   // Shows the task in the panel to read, keeping nothing typed before; does nothing if another task was opened,
   // or the panel closed, while it was being read.
@@ -115,7 +126,7 @@ export function createDetail(run, showError) {
     field("detail-due").textContent = values.due ?? "なし";
     field("detail-depends-on").textContent =
       dependsOn.length === 0 ? "なし" : dependsOn.map(dependencyText).join(", ");
-    field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelChips(values.labels));
+    field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelPanel.chips(values.labels));
     showLinks(field("detail-links"), values.links, (index, action) =>
       run(() => openLink(current.id, current.version, index, action)),
     );

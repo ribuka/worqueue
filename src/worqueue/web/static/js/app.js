@@ -1,24 +1,37 @@
-// Wires the page together: switches between the views and the filter in the URL's hash, loads them, and runs
-// each write with its error shown and the page refreshed.
+// Wires the page together: switches between the views (the settings among them) and the filter in the URL's hash,
+// loads them, and runs each write with its error shown and the page refreshed.
 
-import { closeTask, editTask, getClosed, getGraph, getLabels, getQueue, getSuggest, moveTask } from "./api.js";
+import {
+  closeTask,
+  editTask,
+  getClosed,
+  getGraph,
+  getLabels,
+  getQueue,
+  getSuggest,
+  moveTask,
+  openLabelLink,
+} from "./api.js";
 import { setUpAddForm } from "./addform.js";
 import { createBoard } from "./board.js";
 import { createClosedList } from "./closed.js";
 import { createDetail } from "./detail.js";
 import {
   createFilterBar,
+  drawLabelLinks,
   hashOf,
   isClosedFilter,
   isFiltered,
   matches,
   NO_FILTER,
   parseHash,
+  settingsHash,
   withLabel,
 } from "./filter.js";
 import { createGraph } from "./graph.js";
 import { closeMenusOutside } from "./menu.js";
 import { ratioText, renderQueue } from "./queue.js";
+import { createSettings } from "./settings.js";
 import { OPEN_STATUSES } from "./status.js";
 import { reasonsById } from "./suggest.js";
 
@@ -27,7 +40,11 @@ const errorBar = document.getElementById("error");
 const BOARD_CLOSED_SHOWN = 20;
 let view = "list";
 let filter = NO_FILTER;
+// The label whose editor the settings have open (see parseHash).
+let edit = null;
+// The labels read last (see getLabels) and the version of labels.yml they were read at.
 let labels = [];
+let labelsVersion = "none";
 let queue = { tasks: [], version: "none", taskVersions: {} };
 // The page of the closed tasks read last (see getClosed), with its versions as taskVersions.
 let closed = { tasks: [], total: 0, counts: { done: 0, canceled: 0 }, page: 1, per_page: 1, taskVersions: {} };
@@ -52,11 +69,16 @@ function filterByLabel(name) {
   go({ filter: withLabel(filter, name) });
 }
 
-// The views and their buttons. The graph does not narrow by the filter: it hides the filter bar.
+// The views and their buttons. The graph does not narrow by the filter: it hides the filter bar. The settings
+// (opened from the top bar's ⚙, without a button among these) hide the filter bar and the form that adds a task.
 const VIEWS = { list: "view-list", board: "view-board", graph: "view-graph" };
 
-// Returns the filter the view narrows by: none on the graph, which keeps the filter of the hash for the others.
-const viewFilter = () => (view === "graph" ? NO_FILTER : filter);
+// Returns whether the view narrows by the filter (the list and the board).
+const filtersView = () => view === "list" || view === "board";
+
+// Returns the filter the view narrows by: none on the graph and the settings, which keeps the filter of the hash
+// for the others.
+const viewFilter = () => (filtersView() ? filter : NO_FILTER);
 
 // Returns the tasks of the queue that match the filter of the view.
 const shownTasks = () => queue.tasks.filter((task) => matches(task, viewFilter()));
@@ -75,10 +97,19 @@ function statusCounts() {
   return counts;
 }
 
-// Draws the filter bar, with the assignees of the queue to choose from.
+// Draws the filter bar, with the assignees of the queue to choose from, and the links of its label below it.
 function drawFilters() {
   const assignees = [...new Set(queue.tasks.map((task) => task.assignee))];
   filterBar.render(filter, { labels, assignees, counts: statusCounts() });
+  drawLabelLinks(document.getElementById("label-links"), viewFilter(), labels, openLink);
+}
+
+// Opens a local link of a label (in labels.yml as read last); nothing is written, so the page is not read again.
+function openLink(name, index, action) {
+  openLabelLink(name, labelsVersion, index, action).then(
+    () => showError(null),
+    (error) => showError(error.message),
+  );
 }
 
 // Draws the list (the queue, or the closed tasks read last when the filter's status is one of theirs) with the top
@@ -153,9 +184,9 @@ function drawBoard() {
   });
 }
 
-// Reads the labels again, for the filter bar.
+// Reads the labels again, for the filter bar and the links of its label.
 async function loadLabels() {
-  labels = (await getLabels()).labels;
+  ({ labels, version: labelsVersion } = await getLabels());
   drawFilters();
 }
 
@@ -178,7 +209,7 @@ async function loadView() {
   const onGraph = view === "graph";
   const [queueRead, closedRead, suggestRead, graphRead] = await Promise.all([
     getQueue(),
-    onGraph ? null : getClosed(filter, listsClosed() ? (filter.page ?? 1) : 1),
+    filtersView() ? getClosed(filter, listsClosed() ? (filter.page ?? 1) : 1) : null,
     readSuggestions(),
     onGraph ? getGraph() : null,
   ]);
@@ -192,9 +223,9 @@ async function loadView() {
   if (view === "board") drawBoard();
 }
 
-// Reads the current view, the labels, and the open task again.
+// Reads the current view (and the settings when they are shown), the labels, and the open task again.
 async function refresh() {
-  await Promise.all([loadView(), loadLabels(), detail.reload()]);
+  await Promise.all([loadView(), loadLabels(), detail.reload(), view === "settings" ? settings.reload() : null]);
 }
 
 // Runs a write; on success hides the error and refreshes, on failure shows it (and refreshes after a 409).
@@ -229,17 +260,20 @@ function writeDrop(id, action, drawn) {
   return run(() => editTask(id, { version, status: action.status }));
 }
 
-// Shows the view and the filter the URL's hash names (the board for #kanban, the graph for #graph, the list
-// otherwise) and reads it.
+// Shows the view and the filter the URL's hash names (the board for #kanban, the graph for #graph, the settings
+// for #settings, the list otherwise) and reads it; the settings read their labels each time.
 function showView() {
-  ({ view, filter } = parseHash(location.hash));
+  ({ view, filter, edit } = parseHash(location.hash));
   for (const [name, button] of Object.entries(VIEWS)) {
     document.getElementById(name).hidden = view !== name;
     document.getElementById(button).setAttribute("aria-pressed", String(view === name));
   }
-  document.getElementById("filters").hidden = view === "graph";
+  document.getElementById("settings").hidden = view !== "settings";
+  document.getElementById("filters").hidden = !filtersView();
+  document.getElementById("add-form").hidden = view === "settings";
   drawFilters();
   loadView().catch((error) => showError(error.message));
+  if (view === "settings") settings.show(edit).catch((error) => showError(error.message));
 }
 
 const detail = createDetail(run, showError);
@@ -257,11 +291,15 @@ const closedList = createClosedList(document.getElementById("queue"), document.g
 });
 const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail });
 const filterBar = createFilterBar(document.getElementById("filters"), (next) => go({ filter: next }));
+const settings = createSettings(document.getElementById("settings"), { run, showError });
 setUpAddForm(run);
 closeMenusOutside();
 for (const [name, button] of Object.entries(VIEWS)) {
   document.getElementById(button).addEventListener("click", () => go({ view: name }));
 }
+document.getElementById("settings-button").addEventListener("click", () => {
+  location.hash = settingsHash(null);
+});
 window.addEventListener("hashchange", showView);
 showView();
 loadLabels().catch((error) => showError(error.message));

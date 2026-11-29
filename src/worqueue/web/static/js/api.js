@@ -42,8 +42,21 @@ export const getClosed = (filter, page) => request("GET", `/api/closed?${closedQ
 // out of it by ID, with a null position) and the IDs of the dependencies without a file.
 export const getGraph = () => request("GET", "/api/graph");
 
-// Returns {labels: [{name, count}]}: every label of the tasks (closed ones too), in the order of the names.
+// Returns {labels: [{name, count, links}], version}: every label of the tasks (closed ones too) and of labels.yml
+// (a count of 0 when no task has it), in the order of the names, with its links ([{url, title}]); and the version of
+// labels.yml.
 export const getLabels = () => request("GET", "/api/labels");
+
+// The path of a label's routes: its name percent-encoded, "/" too (the server takes the name as a path).
+const labelPath = (name) => `/api/labels/${encodeURIComponent(name)}`;
+
+// Sets a label's whole links ([{url, title}]) in labels.yml read at `version`; returns {name, links}.
+export const editLabelLinks = (name, version, links) => request("PATCH", labelPath(name), { version, links });
+
+// Asks the server to open a label's local link (its index in labels.yml, read at `version`), as openLink does a
+// task's; returns {opened}.
+export const openLabelLink = (name, version, index, action) =>
+  request("POST", `${labelPath(name)}/links/${index}/open`, { version, action });
 
 // Returns {task, body, version}: one task with its Markdown, its body, and its file's version.
 export const getTask = (id) => request("GET", `/api/tasks/${id}`);

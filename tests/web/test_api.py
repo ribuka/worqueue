@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -555,8 +556,8 @@ def write_done(data: Path, now: datetime, task_id: int, title: str, labels: tupl
 
 
 def test_the_labels_of_a_new_data_are_none(client: TestClient, data: Path) -> None:
-    """Without data/, there are no labels, and nothing is created."""
-    assert client.get("/api/labels").json() == {"labels": []}
+    """Without data/, there are no labels, ``labels.yml`` has the version of a missing file, and nothing is created."""
+    assert client.get("/api/labels").json() == {"labels": [], "version": "none"}
     assert not data.exists()
 
 
@@ -568,9 +569,150 @@ def test_the_labels_are_counted_over_all_tasks_in_the_order_of_the_names(client:
     add(client, "d", labels=["Bug"])
     client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
 
+    assert client.get("/api/labels").json()["labels"] == [
+        {"name": "Bug", "count": 1, "links": []},
+        {"name": "バグ", "count": 2, "links": []},
+        {"name": "調査", "count": 1, "links": []},
+    ]
+
+
+def label_links(client: TestClient, name: str, links: list[dict], version: str | None = None) -> tuple[int, dict]:
+    """Set a label's whole links with ``PATCH /api/labels/{name}`` (the current version, or ``version``)."""
+    body = {"version": client.get("/api/labels").json()["version"] if version is None else version, "links": links}
+    response = client.patch(f"/api/labels/{quote(name, safe='')}", json=body)
+    return response.status_code, response.json()
+
+
+def test_the_labels_have_their_links_and_those_only_in_labels_yml(client: TestClient, data: Path) -> None:
+    """``GET /api/labels`` has each label's links and the version of ``labels.yml``; a label of no task has 0."""
+    add(client, "a", labels=["バグ"])
+    label_links(client, "設計", [{"url": "C:\\design"}])
+    label_links(client, "バグ", [{"url": "https://a", "title": "一覧"}])
+
     assert client.get("/api/labels").json() == {
-        "labels": [{"name": "Bug", "count": 1}, {"name": "バグ", "count": 2}, {"name": "調査", "count": 1}]
+        "labels": [
+            {"name": "バグ", "count": 1, "links": [{"url": "https://a", "title": "一覧"}]},
+            {"name": "設計", "count": 0, "links": [{"url": "C:\\design", "title": None}]},
+        ],
+        "version": file_version(data / "labels.yml"),
     }
+
+
+def test_patching_a_label_writes_its_whole_links_in_one_commit(client: TestClient, data: Path, git: Git) -> None:
+    """``PATCH /api/labels/<percent-encoded name>`` sets the links, commits ``labels.yml``, and answers them."""
+    response = client.patch(
+        "/api/labels/%E3%83%90%E3%82%B0",
+        json={"version": "none", "links": [{"url": " https://a ", "title": "一覧"}, {"url": "C:\\x"}]},
+    )
+
+    links = [{"url": "https://a", "title": "一覧"}, {"url": "C:\\x", "title": None}]
+    assert (response.status_code, response.json()) == (200, {"name": "バグ", "links": links})
+    assert git(data, "log", "-1", "--format=%s") == "label バグ: リンクを変更\n"
+    count = commit_count(git, data)
+    assert label_links(client, "バグ", [{"url": "C:\\x"}]) == (200, {"name": "バグ", "links": links[1:]})
+    assert label_links(client, "バグ", []) == (200, {"name": "バグ", "links": []})
+    assert (data / "labels.yml").read_text(encoding="utf-8") == "{}\n"
+    assert commit_count(git, data) == count + 2
+
+
+@pytest.mark.parametrize("name", ["a/b", "/a", "a/links/0/open", "50%", "a?b#c"])
+def test_a_label_name_with_url_characters_is_patched_and_opened(
+    client: TestClient, tmp_path: Path, opened: list[tuple[str, str]], name: str
+) -> None:
+    """A name with ``/``, ``%``, ``?``, or ``#``, percent-encoded, names the label in both routes."""
+    document = tmp_path / "見積.xlsx"
+    document.write_bytes(b"")
+
+    assert label_links(client, name, [{"url": str(document)}])[0] == 200
+    version = client.get("/api/labels").json()["version"]
+    body = {"version": version, "action": "open"}
+    response = client.post(f"/api/labels/{quote(name, safe='')}/links/0/open", json=body)
+
+    assert (response.status_code, response.json()) == (200, {"opened": str(document)})
+    assert opened == [("open", str(document.resolve()))]
+    assert client.get("/api/labels").json()["labels"][0]["name"] == name
+
+
+def test_patching_a_label_with_an_old_version_is_409(client: TestClient, data: Path, git: Git) -> None:
+    """A ``labels.yml`` changed after the page read it is not overwritten."""
+    label_links(client, "バグ", [{"url": "https://a"}])
+    old = client.get("/api/labels").json()["version"]
+    label_links(client, "設計", [{"url": "https://b"}])
+    count = commit_count(git, data)
+
+    status, body = label_links(client, "バグ", [], version=old)
+
+    assert status == 409
+    assert body["error"].startswith("labels.yml は画面を読み込んだ後に変わりました")
+    assert commit_count(git, data) == count
+
+
+@pytest.mark.parametrize(
+    ("name", "links", "message"),
+    [("a,b", [], "ラベルに「,」は入れられません: a,b"),
+     ("バグ", [{"url": "relative"}], "リンクは http(s):// の URL か絶対パスにしてください: relative")],
+    ids=["name", "link"],
+)  # fmt: skip
+def test_patching_a_label_with_an_invalid_name_or_link_is_400(
+    client: TestClient, data: Path, name: str, links: list, message: str
+) -> None:
+    """A name or link the data layer refuses is 400 with its message, and nothing is created."""
+    assert label_links(client, name, links) == (400, {"error": message})
+    assert not data.exists()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"links": []}, {"version": "none"}, {"version": "none", "links": [{"title": "a"}]},
+     {"version": "none", "links": [], "x": 1}],
+    ids=["no-version", "no-links", "no-url", "unknown-key"],
+)  # fmt: skip
+def test_patching_a_label_with_a_malformed_body_is_422(client: TestClient, data: Path, body: dict) -> None:
+    """A body without ``version`` or ``links``, a link without ``url``, or an unknown key is 422."""
+    assert client.patch("/api/labels/a", json=body).status_code == 422
+    assert not data.exists()
+
+
+def test_opening_a_label_link_checks_the_version_the_index_and_programs(
+    client: TestClient, tmp_path: Path, opened: list[tuple[str, str]]
+) -> None:
+    """A label's links open as a task's do: ``folder`` reveals, a program is refused, an old version is 409."""
+    document, program = tmp_path / "見積.xlsx", tmp_path / "setup.exe"
+    document.write_bytes(b"")
+    program.write_bytes(b"")
+    label_links(client, "バグ", [{"url": str(document)}, {"url": str(program)}, {"url": "https://a"}])
+    version = client.get("/api/labels").json()["version"]
+
+    def open_link(index: int, action: str, at: str = version) -> tuple[int, dict]:
+        body = {"version": at, "action": action}
+        response = client.post(f"/api/labels/%E3%83%90%E3%82%B0/links/{index}/open", json=body)
+        return response.status_code, response.json()
+
+    assert open_link(0, "folder") == (200, {"opened": str(document)})
+    assert open_link(0, "open") == (200, {"opened": str(document)})
+    assert open_link(1, "open") == (400, {"error": f"実行ファイルは開けません: {program}"})
+    assert open_link(2, "open") == (400, {"error": "ウェブのリンクはブラウザで開いてください"})
+    assert open_link(3, "open") == (400, {"error": "リンク 3 がありません"})
+    assert open_link(0, "open", "old")[0] == 409
+    assert opened == [("reveal", str(document.resolve())), ("open", str(document.resolve()))]
+
+
+def test_opening_a_link_of_a_label_without_links_is_400(client: TestClient) -> None:
+    """A label with no links (or no such label) has no link 0."""
+    response = client.post("/api/labels/a/links/0/open", json={"version": "none", "action": "open"})
+
+    assert (response.status_code, response.json()) == (400, {"error": "リンク 0 がありません"})
+
+
+def test_the_labels_with_a_broken_labels_yml_are_400(client: TestClient, data: Path) -> None:
+    """A ``labels.yml`` that cannot be read makes the labels 400, naming it."""
+    data.mkdir()
+    (data / "labels.yml").write_text("- a\n", encoding="utf-8")
+
+    response = client.get("/api/labels")
+
+    assert response.status_code == 400
+    assert response.json()["error"].startswith("labels.yml: ")
 
 
 def test_the_labels_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:

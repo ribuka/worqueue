@@ -792,3 +792,99 @@ details.task-menu > .menu-body {
 #graph-arrow-back path {
   fill: var(--cycle);
 }
+
+/* The top bar's ⚙, at its right end: it opens the settings. */
+#settings-button {
+  margin-left: auto;
+  align-self: center;
+}
+
+/* The links of the filter's only label, below the filter bar, in a row. */
+.label-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.inline-link .link-folder {
+  font-size: 11px;
+}
+
+.settings {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings h1 {
+  margin: 12px 0;
+  font-size: 18px;
+}
+
+.settings h2 {
+  margin: 12px 0 8px;
+  font-size: 16px;
+}
+
+.label-table {
+  border-collapse: collapse;
+}
+
+.label-table td {
+  padding: 4px 12px 4px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.label-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 8px 16px;
+}
+
+.label-editor h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.label-link-add {
+  display: grid;
+  grid-template-columns: 3fr 2fr auto;
+  gap: 4px;
+}
+
+.label-link-add input {
+  min-width: 0;
+}
+
+/* The label chips of the detail panel to read: each opens the label panel under it. */
+details.label-menu {
+  display: inline-block;
+}
+
+details.label-menu > summary.label {
+  padding: 0 8px;
+  border-radius: 999px;
+}
+
+details.label-menu > summary::after {
+  content: none;
+}
+
+.label-panel-head {
+  margin: 0 0 6px;
+}
+
+.label-panel-edit {
+  display: block;
+  margin-top: 8px;
+}

@@ -1,13 +1,14 @@
 // Keeps the filter of the list and the board: reads and writes it with the view in the URL's hash
-// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar. The graph keeps the filter in its
-// hash without narrowing by it.
+// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar with the links of its label. The graph
+// keeps the filter in its hash without narrowing by it; the settings keep no filter, only the label they edit.
 
-import { createLabelPicker } from "./labels.js";
+import { createLabelPicker, labelChip } from "./labels.js";
+import { inlineLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
 import { CLOSED_STATUSES, OPEN_STATUSES, statusText } from "./status.js";
 
 // The view of each name in the hash other than the list's (the list for any other name).
-const HASH_VIEWS = { kanban: "board", graph: "graph" };
+const HASH_VIEWS = { kanban: "board", graph: "graph", settings: "settings" };
 const KINDS = ["manage", "implement"];
 // The filter's status for all the closed tasks (null is all the open ones).
 const CLOSED = "closed";
@@ -33,14 +34,17 @@ export function isClosedFilter(filter) {
   return filter.status === CLOSED || CLOSED_STATUSES.includes(filter.status);
 }
 
-// Returns {view, filter} from a hash: "board" for `#kanban`, "graph" for `#graph`, "list" otherwise. Unknown keys,
-// a kind or status not among its values, blank values, and a page that is not an integer of 2 or more (or that is
-// given with the open tasks) are ignored.
+// Returns {view, filter, edit} from a hash: "board" for `#kanban`, "graph" for `#graph`, "settings" for
+// `#settings`, "list" otherwise. Unknown keys, a kind or status not among its values, blank values, and a page that
+// is not an integer of 2 or more (or that is given with the open tasks) are ignored. The settings have no filter,
+// and `edit` (the label whose editor is open, from `edit`; null for none and in the other views).
 export function parseHash(hash) {
   const text = hash.startsWith("#") ? hash.slice(1) : hash;
   const at = text.indexOf("?");
   const params = new URLSearchParams(at < 0 ? "" : text.slice(at + 1));
   const name = at < 0 ? text : text.slice(0, at);
+  const view = Object.hasOwn(HASH_VIEWS, name) ? HASH_VIEWS[name] : "list";
+  if (view === "settings") return { view, filter: NO_FILTER, edit: params.get("edit") };
   const kind = params.get("kind");
   const status = params.get("status");
   const filter = {
@@ -51,10 +55,7 @@ export function parseHash(hash) {
     q: filled(params.get("q")),
     page: null,
   };
-  return {
-    view: Object.hasOwn(HASH_VIEWS, name) ? HASH_VIEWS[name] : "list",
-    filter: { ...filter, page: isClosedFilter(filter) ? pageOf(params.get("page")) : null },
-  };
+  return { view, filter: { ...filter, page: isClosedFilter(filter) ? pageOf(params.get("page")) : null }, edit: null };
 }
 
 // Returns the page of a hash's `page`: an integer of 2 or more, or null.
@@ -73,11 +74,17 @@ function queryOf(filter, keys) {
 }
 
 // Returns the hash of a view ("list", "board", or "graph") and a filter, e.g. "#kanban?label=バグ"
-// (percent-encoded).
+// (percent-encoded). The settings' hash comes from settingsHash.
 export function hashOf(view, filter) {
   const query = queryOf(filter, HASH_KEYS);
   const name = Object.keys(HASH_VIEWS).find((key) => HASH_VIEWS[key] === view) ?? "";
   return `#${name}${query === "" ? "" : `?${query}`}`;
+}
+
+// Returns the hash of the settings with the editor of the label `edit` open (none for null), e.g.
+// "#settings?edit=バグ" (percent-encoded).
+export function settingsHash(edit) {
+  return edit === null ? "#settings" : `#settings?${new URLSearchParams({ edit })}`;
 }
 
 // Returns the query of GET /api/closed for the conditions of a filter and a page: its status only when it is done or
@@ -203,4 +210,21 @@ function menuItem(menu, pressed, contents, className, onClick) {
   const li = document.createElement("li");
   li.append(button);
   return li;
+}
+
+// Draws the links of the filter's label below the filter bar in `root`: `<chip> のリンク:` and the links in a row
+// (see inlineLinks), when the filter has exactly one label and `labels` (from GET /api/labels) gives it links;
+// otherwise hides `root`. `onOpen(name, index, action)` opens a local link.
+export function drawLabelLinks(root, filter, labels, onOpen) {
+  const name = filter.labels.length === 1 ? filter.labels[0] : null;
+  const links = labels.find((label) => label.name === name)?.links ?? [];
+  root.hidden = links.length === 0;
+  if (links.length === 0) {
+    root.replaceChildren();
+    return;
+  }
+  const head = document.createElement("span");
+  head.className = "label-links-head";
+  head.append(labelChip(name), " のリンク:");
+  root.replaceChildren(head, ...inlineLinks(links, (index, action) => onOpen(name, index, action)));
 }

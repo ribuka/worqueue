@@ -1,6 +1,7 @@
 """Tests of the operations on data/: locking, writing, and committing."""
 
 import inspect
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime
@@ -12,6 +13,8 @@ from filelock import FileLock
 from worqueue.store.errors import StaleError, WorqueueError
 from worqueue.store.lock import write_lock
 from worqueue.store.ops import (
+    Label,
+    LinkEdit,
     MoveTarget,
     NewTask,
     TaskEdit,
@@ -19,16 +22,19 @@ from worqueue.store.ops import (
     checked_filter,
     close_task,
     dependency_tasks,
+    edit_label_links,
     edit_task,
     graph_tasks,
     list_closed,
+    list_labels,
     list_queue,
     log_task,
     move_task,
+    show_label,
     show_task,
 )
 from worqueue.store.queue import read_queue, write_queue
-from worqueue.store.task import read_task, write_task
+from worqueue.store.task import Link, read_task, write_task
 from worqueue.store.versions import FileVersion, file_version
 
 Git = Callable[..., str]
@@ -583,7 +589,7 @@ def test_edit_task_rejects_contradicting_options(data: Path, now: datetime, edit
     """``edit_task`` rejects setting and clearing the same field as a caller's error."""
     add(data, now)
 
-    with pytest.raises(ValueError, match="TaskEdit"):
+    with pytest.raises(ValueError, match="^cannot set "):
         edit_task(data, 1, edit, None, now)
 
 
@@ -706,3 +712,129 @@ def test_add_task_rejects_a_missing_task_to_base_on_without_writing(data: Path, 
         add(data, now, based_on=99)
 
     assert not (data / "tasks").exists()
+
+
+def test_edit_label_links_writes_labels_yml_in_one_commit_without_touching_tasks(
+    data: Path, now: datetime, git: Git
+) -> None:
+    """Changing a label's links writes only ``labels.yml`` and commits it; the label needs no task."""
+    add(data, now, labels=("バグ",))
+    before = (data / "tasks" / "1.md").read_text(encoding="utf-8")
+
+    links, changed = edit_label_links(data, " バグ ", LinkEdit(add_links=(Link(" https://a ", "一覧"), Link("C:\\x"))))
+    edit_label_links(data, "設計", LinkEdit(add_links=(Link("C:\\design"),)))
+
+    assert (links, changed) == ((Link("https://a", "一覧"), Link("C:\\x")), True)
+    assert git(data, "log", "-2", "--format=%s") == "label 設計: リンクを変更\nlabel バグ: リンクを変更\n"
+    assert git(data, "show", "--name-only", "--format=", "HEAD").split() == ["labels.yml"]
+    assert (data / "tasks" / "1.md").read_text(encoding="utf-8") == before
+
+
+def test_edit_label_links_changing_nothing_writes_nothing(data: Path, now: datetime, git: Git) -> None:
+    """Adding a link that is already there as it is, or removing one that is not, commits nothing."""
+    edit_label_links(data, "バグ", LinkEdit(add_links=(Link("https://a", "一覧"),)))
+    count = commit_count(git, data)
+
+    assert edit_label_links(data, "バグ", LinkEdit(add_links=(Link("https://a", "一覧"),))) == (
+        (Link("https://a", "一覧"),),
+        False,
+    )
+    assert edit_label_links(data, "調査", LinkEdit(remove_links=("https://b",))) == ((), False)
+    assert commit_count(git, data) == count
+    assert not (data / "labels.yml").read_text(encoding="utf-8").count("調査")
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (LinkEdit(add_links=(Link("https://a", "新しい名前"),)), (Link("https://a", "新しい名前"), Link("C:\\x"))),
+        (LinkEdit(remove_links=("https://a",)), (Link("C:\\x"),)),
+        (LinkEdit(clear_links=True, add_links=(Link("https://b"),)), (Link("https://b"),)),
+        (LinkEdit(links=(Link("https://b"), Link("C:\\x", "x"), Link("https://a"))), (Link("https://a"), Link("C:\\x", "x"), Link("https://b"))),
+    ],
+    ids=["retitle", "remove", "replace", "whole"],
+)  # fmt: skip
+def test_edit_label_links_changes_the_links_as_wq_edit_does(data: Path, change: LinkEdit, expected: tuple) -> None:
+    """The links change as a task's links do: a location added again takes the new name where it is."""
+    edit_label_links(data, "バグ", LinkEdit(add_links=(Link("https://a", "一覧"), Link("C:\\x"))))
+
+    assert edit_label_links(data, "バグ", change) == (expected, True)
+    assert list_labels(data) == [Label("バグ", 0, expected)]
+
+
+def test_edit_label_links_removing_the_last_link_takes_the_label_out(data: Path, git: Git) -> None:
+    """A label whose last link is removed leaves ``labels.yml``, which is ``{}`` when no label is left."""
+    edit_label_links(data, "バグ", LinkEdit(add_links=(Link("https://a"),)))
+
+    edit_label_links(data, "バグ", LinkEdit(clear_links=True))
+
+    assert (data / "labels.yml").read_text(encoding="utf-8") == "{}\n"
+    assert git(data, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "message"),
+    [
+        ("a,b", LinkEdit(add_links=(Link("https://a"),)), "ラベルに「,」は入れられません: a,b"),
+        ("バグ", LinkEdit(add_links=(Link("relative"),)), "リンクは http(s):// の URL か絶対パスにしてください: relative"),
+        ("バグ", LinkEdit(remove_links=("relative",)), "リンクは http(s):// の URL か絶対パスにしてください: relative"),
+        ("バグ", LinkEdit(add_links=(Link("https://a"),), remove_links=(" https://a",)), "リンク https://a を足しつつ外すことはできません"),
+    ],
+    ids=["name", "add", "remove", "both"],
+)  # fmt: skip
+def test_edit_label_links_refuses_invalid_input_writing_nothing(
+    data: Path, name: str, change: LinkEdit, message: str
+) -> None:
+    """An invalid name or link, or a location both added and removed, is an error before anything is written."""
+    with pytest.raises(WorqueueError, match=f"^{re.escape(message)}$"):
+        edit_label_links(data, name, change)
+
+    assert not data.exists()
+
+
+def test_edit_label_links_refuses_a_stale_labels_yml(data: Path, git: Git) -> None:
+    """A ``labels.yml`` changed after the caller read it is ``StaleError``, and nothing is written."""
+    edit_label_links(data, "バグ", LinkEdit(add_links=(Link("https://a"),)))
+    path = data / "labels.yml"
+    read = file_version(path)
+    edit_label_links(data, "設計", LinkEdit(add_links=(Link("https://b"),)))
+    count = commit_count(git, data)
+
+    with pytest.raises(StaleError, match=r"^labels\.yml は画面を読み込んだ後に変わりました"):
+        edit_label_links(data, "バグ", LinkEdit(links=()), expected=(FileVersion(path, read),))
+
+    assert commit_count(git, data) == count
+
+
+def test_edit_label_links_refuses_contradicting_options(data: Path) -> None:
+    """Removing and clearing, or the whole list with another option, is a caller's mistake (``ValueError``)."""
+    with pytest.raises(ValueError, match="remove_links and clear_links"):
+        edit_label_links(data, "バグ", LinkEdit(remove_links=("https://a",), clear_links=True))
+    with pytest.raises(ValueError, match="links with another links option"):
+        edit_label_links(data, "バグ", LinkEdit(links=(), clear_links=True))
+
+
+def test_list_labels_has_the_labels_of_tasks_and_of_labels_yml(data: Path, now: datetime) -> None:
+    """Labels only in ``labels.yml`` have a count of 0; all are in the order of the names."""
+    add(data, now, labels=("バグ", "調査"))
+    add(data, now, labels=("バグ",))
+    edit_label_links(data, "設計", LinkEdit(add_links=(Link("C:\\design"),)))
+    edit_label_links(data, "バグ", LinkEdit(add_links=(Link("https://a"),)))
+
+    assert list_labels(data) == [
+        Label("バグ", 2, (Link("https://a"),)),
+        Label("設計", 0, (Link("C:\\design"),)),
+        Label("調査", 1, ()),
+    ]
+    assert list_labels(data)[0].summary() == {"name": "バグ", "count": 2, "links": [{"url": "https://a", "title": None}]}
+
+
+def test_show_label_has_any_name_even_one_nowhere(data: Path, now: datetime) -> None:
+    """``show_label`` counts the tasks with the name and reads its links; an unknown name has 0 and none."""
+    add(data, now, labels=("バグ",))
+    edit_label_links(data, "バグ", LinkEdit(add_links=(Link("https://a"),)))
+
+    assert show_label(data, " バグ ") == Label("バグ", 1, (Link("https://a"),))
+    assert show_label(data, "無い") == Label("無い", 0, ())
+    with pytest.raises(WorqueueError, match="^ラベルが空です$"):
+        show_label(data, " ")
