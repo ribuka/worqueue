@@ -7,8 +7,8 @@ from urllib.parse import unquote
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from worqueue.store.labels import read_label_links
-from worqueue.store.ops import LinkEdit, NewTask, add_task, edit_label_links
+from worqueue.store.labels import read_labels
+from worqueue.store.ops import LabelEdit, NewTask, add_task, edit_label
 from worqueue.store.task import Link
 
 pytestmark = pytest.mark.e2e
@@ -19,7 +19,7 @@ def labels(data: Path, now: datetime) -> None:
     """Make tasks with the labels バグ (2) and 調査 (1), and the label 設計 only in ``labels.yml`` with one link."""
     add_task(data, NewTask(title="a", kind="implement", labels=("バグ", "調査")), now)
     add_task(data, NewTask(title="b", kind="implement", labels=("バグ",)), now)
-    edit_label_links(data, "設計", LinkEdit(add_links=(Link("https://example.com/design", "設計書"),)))
+    edit_label(data, "設計", LabelEdit(add_links=(Link("https://example.com/design", "設計書"),)))
 
 
 def hash_of(page: Page) -> str:
@@ -103,7 +103,7 @@ def test_the_editor_adds_opens_and_removes_links_writing_each_time(
     expect(editor(page).locator(".links li .link-name")).to_have_text("見積")
     expect(label_row(page, "バグ").locator("td").nth(2)).to_have_text("リンク 1")
     expect(label_row(page, "バグ").get_by_role("button")).to_have_text("閉じる")
-    assert read_label_links(data)["バグ"] == (Link(str(document), "見積"),)
+    assert read_labels(data)["バグ"].links == (Link(str(document), "見積"),)
 
     with page.expect_response(lambda r: "/links/0/open" in r.url):
         editor(page).locator(".link-open").click()
@@ -115,7 +115,7 @@ def test_the_editor_adds_opens_and_removes_links_writing_each_time(
     write_and_wait(page, editor(page).get_by_role("button", name="外す"))
 
     expect(editor(page).locator(".links")).to_have_text("なし")
-    assert "バグ" not in read_label_links(data)
+    assert "バグ" not in read_labels(data)
     expect(page.locator("#error")).to_be_hidden()
 
 
@@ -141,7 +141,7 @@ def test_one_editor_is_open_at_a_time_and_closes_again(page: Page, server: str, 
 
 def test_adding_a_location_already_there_replaces_its_name(page: Page, server: str, data: Path, labels: None) -> None:
     """追加 of a location the label has replaces that link's name where it is, as ``--add-link`` does."""
-    edit_label_links(data, "設計", LinkEdit(add_links=(Link("https://b"),)))
+    edit_label(data, "設計", LabelEdit(add_links=(Link("https://b"),)))
     page.goto(f"{server}#settings?edit=設計")
     expect(editor(page).locator(".links a")).to_have_text(["設計書", "https://b"])
 
@@ -150,7 +150,7 @@ def test_adding_a_location_already_there_replaces_its_name(page: Page, server: s
     write_and_wait(page, editor(page).get_by_role("button", name="追加"))
 
     expect(editor(page).locator(".links a")).to_have_text(["新しい名前", "https://b"])
-    assert read_label_links(data)["設計"] == (Link("https://example.com/design", "新しい名前"), Link("https://b"))
+    assert read_labels(data)["設計"].links == (Link("https://example.com/design", "新しい名前"), Link("https://b"))
 
 
 def test_adding_an_invalid_link_shows_the_error_and_keeps_what_was_typed(
@@ -164,4 +164,4 @@ def test_adding_an_invalid_link_shows_the_error_and_keeps_what_was_typed(
 
     expect(page.locator("#error")).to_have_text("リンクは http(s):// の URL か絶対パスにしてください: relative")
     expect(editor(page).locator(".label-link-url")).to_have_value("relative")
-    assert "バグ" not in read_label_links(data)
+    assert "バグ" not in read_labels(data)

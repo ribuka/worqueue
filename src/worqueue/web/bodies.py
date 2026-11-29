@@ -5,7 +5,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from worqueue.store.ops import NewTask, TaskEdit
+from worqueue.store.ops import LabelEdit, NewTask, TaskEdit
 from worqueue.store.task import MY_ASSIGNEE, Link
 from worqueue.web.opener import OpenAction
 
@@ -128,24 +128,58 @@ class EditBody(_Body):
         )
 
 
-class LabelLinksBody(_Body):
-    """``PATCH /api/labels/{name}``: the whole new list of a label's links.
+class LabelEditBody(_Body):
+    """``PATCH /api/labels/{name}``: the whole new list of a label's links, its color, or both.
+
+    ``version`` is the version of ``labels.yml`` from ``GET /api/labels``. A field
+    left out keeps its value; ``color: null`` takes the color out, ``links: null`` is
+    refused. One of the two is needed.
+    """
+
+    version: str
+    links: list[LinkBody] | None = None
+    color: str | None = None
+
+    @model_validator(mode="after")
+    def _refuse_nothing(self) -> Self:
+        """Refuse ``links: null``, and a body without ``links`` and ``color``."""
+        if "links" in self.model_fields_set and self.links is None:
+            raise ValueError("null にできない項目です: links")
+        if not {"links", "color"} & self.model_fields_set:
+            raise ValueError("links か color を指定してください")
+        return self
+
+    def to_edit(self) -> LabelEdit:
+        """Return the edit for ``edit_label``, unchecked (the data layer checks it).
+
+        Returns
+        -------
+        LabelEdit
+            ``links`` whole (resolved against the file read under the lock), and
+            ``color: null`` as ``clear_color``.
+        """
+        return LabelEdit(
+            links=None if self.links is None else _links(self.links),
+            color=self.color,
+            clear_color="color" in self.model_fields_set and self.color is None,
+        )
+
+
+class LabelRenameBody(_Body):
+    """``POST /api/labels/{name}/rename``: the new name, and whether to merge into a label that has it.
 
     ``version`` is the version of ``labels.yml`` from ``GET /api/labels``.
     """
 
     version: str
-    links: list[LinkBody]
+    name: str
+    merge: bool = False
 
-    def to_links(self) -> tuple[Link, ...]:
-        """Return the links, unchecked (the data layer checks them).
 
-        Returns
-        -------
-        tuple of Link
-            The same values, in order.
-        """
-        return _links(self.links)
+class LabelDeleteBody(_Body):
+    """``POST /api/labels/{name}/delete``: the version of ``labels.yml`` from ``GET /api/labels``."""
+
+    version: str
 
 
 class OpenLinkBody(_Body):
