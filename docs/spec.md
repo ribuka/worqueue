@@ -1151,6 +1151,19 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - `links` はリンクのリスト（付けた順）。1 つは `{"url": <場所>, "title": <表示名か null>}`。無ければ `[]`。`labels` と同じく、`--json` と API の応答のすべてに出る（2026-11-29 決定。Issue #30）。`wq list` の人向けの表には出さない（長くなるため）。
 - `due` はなければ `null`。本文と履歴は含めない。`wq show` だけは、最後に `"markdown"`（本文と履歴）を足す（上の「`wq show <ID>`」）。
 
+## エージェント向けのスキル（2026-11-30 決定）
+
+- エージェントに CLI の使い方を教えるスキル `worqueue` を、このリポジトリのルートの `skills/worqueue/SKILL.md` に置く（ユーザーの判断）。
+  - 理由：CLI と一緒に変えるので、CLI と同じリポジトリの同じ変更で直せるようにする。`repos/agent-skills/skills/<名前>` を置き、ユーザーのスキルのフォルダからリンクする、ユーザーの今のスキルの管理と同じ形にする。
+- 読ませ方：`~/.claude/skills/worqueue`（Claude Code）と `~/.agents/skills/worqueue`（Codex）から、メインのチェックアウトの `skills/worqueue` へリンク（ジャンクション）を張る（ユーザーの判断。手順は README）。
+  - GitHub Copilot（CLI・VS Code のエージェントモード）は、個人のスキルを `~/.copilot/skills` と `~/.agents/skills` から読む（2026-11-30 に GitHub のドキュメント「Adding agent skills」で確認）。`~/.agents/skills` のリンクで読めるので、`~/.copilot/skills` には張らない。
+  - リポジトリの中の `.claude/skills/`・`.agents/skills/`（Codex と Copilot はこのリポジトリで起動すれば読む）には置かない。理由：エージェントごとに読む場所が違い、このリポジトリの git は `core.symlinks` が `false`（Windows）でリンクを追跡できないので、中身が 2 つに分かれる。`.claude/skills/` は `.gitignore` の `.claude/*` の除外も外すことになる。
+  - リンク先を worktree でなくメインのチェックアウトにするのは、worktree が消えることがあるため。
+- エージェントはこのリポジトリ（メインのチェックアウトか worktree）で起動し、`uv run wq ... --json` で使う想定にする（ユーザーの判断）。スキルはどのセッションにも読み込まれるので、ほかの場所で起動したときは `wq` を探さずにユーザーに伝えるとスキルに書く。`uv tool install` で `wq` を PATH に入れることはしない。
+  - 理由：ほかのリポジトリから使う場面（作業中に思いついたタスクを足す、委譲した実装の進捗を書く）は今は要らない。要るようになれば、インストールを足し、スキルの「`uv run wq`」を「`wq`」に直す。インストールするときは、データの場所がパッケージの場所から決まる（上の「データの置き場所」）ので、メインのチェックアウトから入れる。
+- スキルに書くのは、コマンドの使い方の要点・終了コード・JSON の形と、エージェントの振る舞い（並べ替え・閉じる・担当の変更は提案してユーザーが同意してから行う、理由は `--reason`・`wq log` で履歴に残す、`data/` を手で書かない）。細部は spec を読むよう指す。
+- コマンド・オプション・JSON の出力を変えるときは、スキルも同じ変更で直す（`AGENTS.md`）。
+
 ## CI（2026-11-25 決定）
 
 GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフロー名 `CI`、ジョブ名 `test`）で lint と型検査とテストを走らせ、結果を PR のチェックとして見せる。
