@@ -85,6 +85,12 @@
         <h2 id="detail-title"></h2>
         <div class="detail-actions">
           <button id="detail-close" type="button">閉じる</button>
+          <details id="detail-menu" class="menu task-menu">
+            <summary aria-label="メニュー">⋯</summary>
+            <div class="menu-body">
+              <button class="menu-item" type="button">このタスクをもとに作る</button>
+            </div>
+          </details>
           <button id="detail-edit" type="button">編集</button>
         </div>
       </div>
@@ -151,26 +157,28 @@
           <button id="add-link" type="button">リンクを追加</button>
         </div>
         <label class="wide">本文 <textarea id="edit-body" rows="6"></textarea></label>
-        <label class="wide">理由（任意） <input id="edit-reason"></label>
+        <label id="edit-reason-field" class="wide">理由（任意） <input id="edit-reason"></label>
         <div class="wide form-actions">
           <button id="edit-save" type="submit">保存</button>
           <button id="edit-cancel" type="button">キャンセル</button>
         </div>
       </form>
 
-      <h3>履歴</h3>
-      <div id="history" class="markdown"></div>
-      <form id="log-form" class="inline">
-        <input id="log-content" placeholder="履歴に追記する内容" required>
-        <button id="log-submit" type="submit">追記</button>
-      </form>
+      <div id="detail-record">
+        <h3>履歴</h3>
+        <div id="history" class="markdown"></div>
+        <form id="log-form" class="inline">
+          <input id="log-content" placeholder="履歴に追記する内容" required>
+          <button id="log-submit" type="submit">追記</button>
+        </form>
 
-      <form id="close-form" class="inline">
-        <input id="close-reason" placeholder="理由（任意）" aria-label="理由（任意）">
-        <button id="close-done" type="submit">完了にする</button>
-        <button id="close-cancel" type="submit">中止にする</button>
-      </form>
-      <button id="reopen" type="button" hidden>開き直す</button>
+        <form id="close-form" class="inline">
+          <input id="close-reason" placeholder="理由（任意）" aria-label="理由（任意）">
+          <button id="close-done" type="submit">完了にする</button>
+          <button id="close-cancel" type="submit">中止にする</button>
+        </form>
+        <button id="reopen" type="button" hidden>開き直す</button>
+      </div>
     </aside>
   </main>
 </body>

@@ -1,10 +1,11 @@
-// Draws the queue as a list of items (the title with its label chips, a line of details, and a line of its
-// suggestions if any), the ratio of the kinds, and reports drops of an item on another.
+// Draws the queue as a list of items (the title with its label chips and its ⋯ menu, a line of details, and a line
+// of its suggestions if any), the ratio of the kinds, and reports drops of an item on another.
 
 import { keepDragsOffControls } from "./drag.js";
 import { labelChips } from "./labels.js";
 import { statusText } from "./status.js";
 import { suggestLine, suggestText } from "./suggest.js";
+import { taskMenu } from "./taskmenu.js";
 
 const KIND_LABELS = { manage: "管理", implement: "実装" };
 
@@ -37,18 +38,18 @@ export function moveTarget(visible, tasks, draggedId, place) {
 }
 
 // Fills the list with one item per task of `visible` (the tasks that match the filter, in queue order; `tasks` is
-// the whole queue), with the suggestions of `reasons` (a Map of reasonsById). `onOpen(id)` runs on a click,
-// `onMove(id, before)` on a drop, `onLabel(name)` on a chip.
-export function renderQueue(list, visible, tasks, reasons, { onOpen, onMove, onLabel }) {
-  list.replaceChildren(...visible.map((task) => item(task, suggestText(task, reasons), onOpen, onLabel)));
+// the whole queue), with the suggestions of `reasons` (a Map of reasonsById). `onMove(id, before)` runs on a drop;
+// `onOpen`, `onLabel`, and `onBase` as taskRow says.
+export function renderQueue(list, visible, tasks, reasons, { onMove, ...handlers }) {
+  list.replaceChildren(...visible.map((task) => item(task, suggestText(task, reasons), handlers)));
   for (const [index, li] of [...list.children].entries()) {
     wireDrop(li, (dragged, upper) => moveTarget(visible, tasks, dragged, upper ? index : index + 1), onMove);
   }
 }
 
-// Returns one row of the list: the title and its chips, the line of details below them, and its click.
-// `onOpen(id)` runs on a click, `onLabel(name)` on a chip.
-export function taskRow(task, onOpen, onLabel) {
+// Returns one row of the list: the title and its chips with the ⋯ menu at the right end, the line of details below
+// them, and its click. `onOpen(id)` runs on a click, `onLabel(name)` on a chip, `onBase(id)` on このタスクをもとに作る.
+export function taskRow(task, { onOpen, onLabel, onBase }) {
   const li = document.createElement("li");
   li.className = "issue";
   li.dataset.id = String(task.id);
@@ -57,7 +58,7 @@ export function taskRow(task, onOpen, onLabel) {
   const title = document.createElement("span");
   title.className = "issue-title";
   title.textContent = task.title;
-  head.append(title, labelChips(task.labels, onLabel));
+  head.append(title, labelChips(task.labels, onLabel), taskMenu(() => onBase(task.id)));
   li.append(head, detailsLine(task));
   li.addEventListener("click", () => onOpen(task.id));
   return li;
@@ -65,8 +66,8 @@ export function taskRow(task, onOpen, onLabel) {
 
 // Returns one item of the queue: its row (see taskRow), the line of `suggestion` below it (none for null), and its
 // drag.
-function item(task, suggestion, onOpen, onLabel) {
-  const li = taskRow(task, onOpen, onLabel);
+function item(task, suggestion, handlers) {
+  const li = taskRow(task, handlers);
   li.draggable = true;
   if (suggestion !== null) li.append(suggestLine("issue-suggest", suggestion));
   keepDragsOffControls(li);

@@ -96,6 +96,7 @@ function drawQueue() {
   // The rows and the version they are moved with come from the same read.
   renderQueue(document.getElementById("queue"), shown, tasks, reasons ?? new Map(), {
     onOpen: openDetail,
+    onBase: openDraft,
     onMove: (id, before) => run(() => moveTask(id, version, before)),
     onLabel: filterByLabel,
   });
@@ -213,6 +214,11 @@ function openDetail(id) {
   detail.open(id).catch((error) => showError(error.message));
 }
 
+// Opens, in the detail panel, the draft of a new task made from a task (on このタスクをもとに作る of its ⋯ menu).
+function openDraft(id) {
+  detail.openDraft(id).catch((error) => showError(error.message));
+}
+
 // Runs the write of a drop on the board, with the versions of the board as drawn (`drawn`): never those of a
 // later read, which could match a file changed after the cards were drawn. A task without a version is sent
 // as "none", which the server refuses.
@@ -239,11 +245,13 @@ function showView() {
 const detail = createDetail(run, showError);
 const board = createBoard(document.getElementById("board"), {
   onOpen: openDetail,
+  onBase: openDraft,
   onDrop: writeDrop,
   onLabel: filterByLabel,
 });
 const closedList = createClosedList(document.getElementById("queue"), document.getElementById("closed-pager"), {
   onOpen: openDetail,
+  onBase: openDraft,
   onLabel: filterByLabel,
   onPage: (page) => go({ filter: { ...filter, page: page > 1 ? page : null } }),
 });

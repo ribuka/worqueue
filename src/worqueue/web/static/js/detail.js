@@ -1,16 +1,20 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
-// its closing (done or canceled) and reopening, and asks the server to open its local links.
+// its closing (done or canceled) and reopening, and asks the server to open its local links. Also shows the draft
+// of a new task made from one (the same form, filled with its fields) and creates it.
 
-import { closeTask, editTask, getLabels, getQueue, getTask, logTask, openLink } from "./api.js";
+import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { createLabelPicker, labelChips } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
 import { closedName, isClosed, statusText } from "./status.js";
+import { wireTaskMenu } from "./taskmenu.js";
 
 // The status a reopened task gets (the server puts it at the bottom of the queue).
 const REOPENED = "todo";
+// The status of the draft of a new task, whatever that of the task it is made from.
+const DRAFTED = "todo";
 
 // Returns the text of a status in the panel: an open one as it is, a closed one with its mark and its word, e.g.
 // "✓ done（完了）".
@@ -27,12 +31,28 @@ export function changedFields(initial, values) {
   return changed;
 }
 
-// Returns the panel's controller: open(id), reload(), close(), and the forms' handlers.
+// Returns the fields of a task as the edit form takes them, with its body.
+function formFields(task, body) {
+  return {
+    title: task.title,
+    status: task.status,
+    kind: task.kind,
+    assignee: task.assignee,
+    due: task.due,
+    depends_on: task.depends_on,
+    labels: task.labels,
+    links: task.links,
+    body,
+  };
+}
+
+// Returns the panel's controller: open(id), openDraft(id), reload(), close(), and the forms' handlers.
 // `run(action)` runs a write and refreshes the page, `showError(message)` shows an error; app.js gives them.
 export function createDetail(run, showError) {
   const panel = document.getElementById("detail");
   const field = (id) => document.getElementById(id);
-  let current = null; // {id, version, initial, dependsOn}
+  let current = null; // the task shown: {id, version, initial, dependsOn}
+  let draft = null; // the draft shown instead: {basedOn}
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError);
@@ -46,17 +66,8 @@ export function createDetail(run, showError) {
     const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
       await getTask(id);
     if (mine !== generation) return;
-    const initial = {
-      title: task.title,
-      status: task.status,
-      kind: task.kind,
-      assignee: task.assignee,
-      due: task.due,
-      depends_on: task.depends_on,
-      labels: task.labels,
-      links: task.links,
-      body,
-    };
+    const initial = formFields(task, body);
+    draft = null;
     current = { id, version, initial, dependsOn };
     field("detail-title").textContent = `${task.id} ${task.title}`;
     showFields(initial, dependsOn);
@@ -69,13 +80,28 @@ export function createDetail(run, showError) {
       field("detail-body").innerHTML = bodyHtml;
     }
     field("history").innerHTML = historyHtml;
-    fillForm();
+    fillForm(initial, dependsOn, id);
     field("log-content").value = "";
     field("close-reason").value = "";
     const closed = isClosed(task.status);
     field("close-form").hidden = closed;
     field("reopen").hidden = !closed;
-    setEditing(false);
+    setMode("view");
+    panel.hidden = false;
+  }
+
+  // Shows, in place of what the panel showed, the draft of a new task made from task `id` (open or closed): the edit
+  // form with all its fields and the status todo. Does nothing if another task or draft was opened, or the panel
+  // closed, while it was being read.
+  async function openDraft(id) {
+    const mine = ++generation;
+    const { task, body, dependencies: dependsOn } = await getTask(id);
+    if (mine !== generation) return;
+    current = null;
+    draft = { basedOn: id };
+    field("detail-title").textContent = `新しいタスク（${id} をもとに）`;
+    fillForm({ ...formFields(task, body), status: DRAFTED }, dependsOn, null);
+    setMode("draft");
     panel.hidden = false;
   }
 
@@ -95,10 +121,10 @@ export function createDetail(run, showError) {
     );
   }
 
-  // Puts the task as opened in the edit form, with no reason. A closed task's status is shown as text instead of
-  // the choice of the open statuses: it changes only by 開き直す.
-  function fillForm() {
-    const values = current.initial;
+  // Puts `values` (the task as opened, or the draft) in the edit form, with no reason; `self` is the ID of the task,
+  // which its dependencies cannot pick (null for a draft). A closed task's status is shown as text instead of the
+  // choice of the open statuses: it changes only by 開き直す.
+  function fillForm(values, dependsOn, self) {
     field("edit-title").value = values.title;
     const closed = isClosed(values.status);
     field("edit-status").hidden = closed;
@@ -108,33 +134,40 @@ export function createDetail(run, showError) {
     field("edit-kind").value = values.kind;
     field("edit-assignee").value = values.assignee;
     field("edit-due").value = values.due ?? "";
-    dependencies.reset(current.dependsOn, current.id);
+    dependencies.reset(dependsOn, self);
     labels.reset(values.labels);
     links.reset(values.links);
     field("edit-body").value = values.body;
     field("edit-reason").value = "";
   }
 
-  // Shows the edit form (true) or the task to read (false).
-  function setEditing(editing) {
-    field("detail-view").hidden = editing;
-    field("detail-edit").hidden = editing;
-    field("edit-form").hidden = !editing;
+  // Shows the task to read ("view"), its edit form ("edit"), or the draft of a new task ("draft": the edit form
+  // without the reason, sent by 作成, and nothing of a task that does not exist yet: no 編集, ⋯, or history).
+  function setMode(mode) {
+    const isDraft = mode === "draft";
+    field("detail-view").hidden = mode !== "view";
+    field("detail-edit").hidden = mode !== "view";
+    field("detail-menu").hidden = mode !== "view";
+    field("detail-menu").open = false;
+    field("edit-form").hidden = mode === "view";
+    field("edit-reason-field").hidden = isDraft;
+    field("edit-save").textContent = isDraft ? "作成" : "保存";
+    field("detail-record").hidden = isDraft;
   }
 
-  // Hides the panel.
+  // Hides the panel, discarding a draft.
   function close() {
     generation++;
     current = null;
+    draft = null;
     panel.hidden = true;
   }
 
-  // Sends the fields changed from when the task was opened (never the status of a closed task); sends nothing if none
-  // changed.
-  function save() {
-    const values = {
+  // Returns the values of the edit form, its status included.
+  function formValues() {
+    return {
       title: field("edit-title").value,
-      ...(isClosed(current.initial.status) ? {} : { status: field("edit-status").value }),
+      status: field("edit-status").value,
       kind: field("edit-kind").value,
       assignee: field("edit-assignee").value,
       due: field("edit-due").value || null,
@@ -143,15 +176,29 @@ export function createDetail(run, showError) {
       links: links.values(),
       body: field("edit-body").value,
     };
+  }
+
+  // Sends the fields changed from when the task was opened (never the status of a closed task); sends nothing if none
+  // changed.
+  function save() {
+    const { status, ...values } = formValues();
+    if (!isClosed(current.initial.status)) values.status = status;
     const changed = changedFields(current.initial, values);
     if (Object.keys(changed).length === 0) return Promise.resolve();
     const reason = field("edit-reason").value.trim();
     return editTask(current.id, { version: current.version, ...changed, ...(reason ? { reason } : {}) });
   }
 
+  // Creates the task of the draft from all the fields of the form, and shows it to read. A refused one (400) leaves
+  // the draft as typed.
+  async function create() {
+    const { task } = await addTask({ ...formValues(), based_on: draft.basedOn });
+    await open(task.id);
+  }
+
   field("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    run(save);
+    run(draft === null ? save : create);
   });
   field("log-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -167,17 +214,25 @@ export function createDetail(run, showError) {
     run(() => editTask(current.id, { version: current.version, status: REOPENED })),
   );
   field("detail-close").addEventListener("click", close);
-  field("detail-edit").addEventListener("click", () => setEditing(true));
-  // Sends nothing: puts back the values of the task as opened and shows it to read.
+  field("detail-edit").addEventListener("click", () => setMode("edit"));
+  wireTaskMenu(field("detail-menu"), () => openDraft(current.id).catch((error) => showError(error.message)));
+  // Sends nothing: discards a draft (closing the panel), or puts back the values of the task as opened and shows it
+  // to read.
   field("edit-cancel").addEventListener("click", () => {
-    fillForm();
-    setEditing(false);
+    if (draft !== null) {
+      close();
+      return;
+    }
+    fillForm(current.initial, current.dependsOn, current.id);
+    setMode("view");
   });
 
   return {
     open,
+    openDraft,
     close,
-    // Reads the open task again (discarding what was typed); does nothing when closed.
+    // Reads the open task again (discarding what was typed); does nothing when closed or showing a draft, which
+    // stays as typed (it has no task to read).
     reload: () => (current === null ? Promise.resolve() : open(current.id)),
   };
 }
