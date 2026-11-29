@@ -8,7 +8,6 @@ condition that ``wq list`` and the closed tasks of the Web UI narrow tasks by.
 """
 
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -18,6 +17,16 @@ from worqueue.store.config import load_config
 from worqueue.store.errors import LabelExistsError, WorqueueError
 from worqueue.store.ids import next_id, write_next_id
 from worqueue.store.labels import LabelSettings, check_color, read_labels, write_labels
+from worqueue.store.list_edit import (
+    ListEdit,
+    check_list_options,
+    difference,
+    edited_list,
+    itself,
+    link_change,
+    link_conflict,
+    resolved_links,
+)
 from worqueue.store.lock import LOCK_TIMEOUT_SECONDS
 from worqueue.store.queue import read_queue, write_queue
 from worqueue.store.suggest import Suggestion, judge_queue
@@ -1017,85 +1026,27 @@ def _check_edit_options(edit: TaskEdit) -> None:
     """Raise if ``edit`` has an invalid status or kind, or contradicting options."""
     if edit.due is not None and edit.clear_due:
         raise ValueError("cannot set both due and clear_due")
-    _check_list_options(
+    check_list_options(
         "depends_on",
         _dependency_change(edit),
         lambda dependency: f"タスク {dependency} を依存先に足しつつ外すことはできません",
     )
-    _check_list_options("labels", _label_change(edit), lambda label: f"ラベル {label} を足しつつ外すことはできません")
-    _check_list_options("links", _link_change(edit), _link_conflict)
+    check_list_options("labels", _label_change(edit), lambda label: f"ラベル {label} を足しつつ外すことはできません")
+    check_list_options("links", link_change(edit), link_conflict)
     if edit.status is not None and edit.status not in OPEN_STATUSES:
         raise WorqueueError(f"状態は {', '.join(OPEN_STATUSES)} のどれかにしてください: {edit.status}")
     if edit.kind is not None and edit.kind not in KINDS:
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {edit.kind}")
 
 
-@dataclass(frozen=True)
-class _ListEdit[T, K]:
-    """How ``TaskEdit`` changes one list field (``depends_on``, ``labels``, or ``links``).
-
-    Items are told apart by ``key``: the item itself, or a link's location.
-
-    Attributes
-    ----------
-    add : tuple
-        Items to add to the end, in order. One whose key is already there replaces
-        that item where it is.
-    remove : tuple
-        Keys of the items to take out.
-    clear : bool
-        Start from an empty list.
-    whole : tuple or None
-        The whole new list, resolved against the file read under the lock.
-    key : Callable
-        Returns an item's key.
-    """
-
-    add: tuple[T, ...]
-    remove: tuple[K, ...]
-    clear: bool
-    whole: tuple[T, ...] | None
-    key: Callable[[T], K]
-
-
-def _itself[T](item: T) -> T:
-    """Return ``item``: the key of an item told apart by its value."""
-    return item
-
-
-def _link_location(link: Link) -> str:
-    """Return a link's location: the key a link is told apart by."""
-    return link.url
-
-
-def _dependency_change(edit: TaskEdit) -> _ListEdit[int, int]:
+def _dependency_change(edit: TaskEdit) -> ListEdit[int, int]:
     """Return how ``edit`` changes ``depends_on``."""
-    return _ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on, _itself)
+    return ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on, itself)
 
 
-def _label_change(edit: TaskEdit) -> _ListEdit[str, str]:
+def _label_change(edit: TaskEdit) -> ListEdit[str, str]:
     """Return how ``edit`` changes ``labels``."""
-    return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels, _itself)
-
-
-def _link_change(edit: "TaskEdit | LabelEdit") -> _ListEdit[Link, str]:
-    """Return how ``edit`` changes ``links``."""
-    return _ListEdit(edit.add_links, edit.remove_links, edit.clear_links, edit.links, _link_location)
-
-
-def _check_list_options[T, K](field: str, change: _ListEdit[T, K], conflict: Callable[[K], str]) -> None:
-    """Raise if ``change`` has contradicting options for ``field``.
-
-    ``ValueError`` for options a caller must not combine; ``WorqueueError`` with
-    ``conflict(key)`` for an item both added and removed.
-    """
-    if change.remove and change.clear:
-        raise ValueError(f"cannot set both remove_{field} and clear_{field}")
-    if change.whole is not None and (change.add or change.remove or change.clear):
-        raise ValueError(f"cannot set {field} with another {field} option")
-    for item in change.add:
-        if change.key(item) in change.remove:
-            raise WorqueueError(conflict(change.key(item)))
+    return ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels, itself)
 
 
 def _check_new_dependencies(data: Path, task_id: int, dependencies: tuple[int, ...]) -> None:
@@ -1139,9 +1090,9 @@ def _edited(task: Task, edit: TaskEdit) -> Task:
         kind=task.kind if edit.kind is None else edit.kind,
         assignee=task.assignee if edit.assignee is None else edit.assignee,
         due=None if edit.clear_due else task.due if edit.due is None else edit.due,
-        depends_on=_edited_list(task.depends_on, _dependency_change(edit)),
-        labels=_edited_list(task.labels, _label_change(edit)),
-        links=_edited_list(task.links, _link_change(edit)),
+        depends_on=edited_list(task.depends_on, _dependency_change(edit)),
+        labels=edited_list(task.labels, _label_change(edit)),
+        links=edited_list(task.links, link_change(edit)),
         markdown=markdown,
     )
 
@@ -1149,47 +1100,12 @@ def _edited(task: Task, edit: TaskEdit) -> Task:
 def _resolved(edit: TaskEdit, task: Task) -> TaskEdit:
     """Return ``edit`` with the whole ``depends_on``, ``labels``, and ``links`` turned into what to remove and add."""
     if edit.depends_on is not None:
-        add, remove = _difference(task.depends_on, _dependency_change(edit))
+        add, remove = difference(task.depends_on, _dependency_change(edit))
         edit = replace(edit, depends_on=None, add_depends_on=add, remove_depends_on=remove)
     if edit.labels is not None:
-        add, remove = _difference(task.labels, _label_change(edit))
+        add, remove = difference(task.labels, _label_change(edit))
         edit = replace(edit, labels=None, add_labels=add, remove_labels=remove)
-    return _resolved_links(edit, task.links)
-
-
-def _resolved_links[E: (TaskEdit, LabelEdit)](edit: E, current: tuple[Link, ...]) -> E:
-    """Return ``edit`` with the whole ``links`` turned into what to remove from ``current`` and add."""
-    if edit.links is None:
-        return edit
-    add, remove = _difference(current, _link_change(edit))
-    return replace(edit, links=None, add_links=add, remove_links=remove)
-
-
-def _difference[T, K](current: tuple[T, ...], change: _ListEdit[T, K]) -> tuple[tuple[T, ...], tuple[K, ...]]:
-    """Return what turns ``current`` into ``change.whole``: the items to add, and the keys to remove.
-
-    The items of the whole list not in ``current`` are added (one whose key is
-    already there replaces that item), and the keys of ``current`` not in the whole
-    list are removed.
-    """
-    whole = change.whole or ()
-    keys = {change.key(i) for i in whole}
-    return tuple(i for i in whole if i not in current), tuple(change.key(i) for i in current if change.key(i) not in keys)
-
-
-def _edited_list[T, K](current: tuple[T, ...], change: _ListEdit[T, K]) -> tuple[T, ...]:
-    """Return a list field after ``change``: clear, remove, replace the items whose key is added, then add the rest.
-
-    Of the items added with the same key, the first counts.
-    """
-    if not (change.clear or change.remove or change.add):
-        return current
-    added: dict[K, T] = {}
-    for item in change.add:
-        added.setdefault(change.key(item), item)
-    kept = () if change.clear else tuple(added.get(change.key(i), i) for i in current if change.key(i) not in change.remove)
-    kept_keys = {change.key(i) for i in kept}
-    return kept + tuple(item for key, item in added.items() if key not in kept_keys)
+    return resolved_links(edit, task.links)
 
 
 def _field_value(task: Task, name: str) -> object:
@@ -1301,13 +1217,13 @@ def edit_label(
         links=None if change.links is None else checked_links(change.links),
         color=None if change.color is None else check_color(change.color),
     )
-    _check_list_options("links", _link_change(change), _link_conflict)
+    check_list_options("links", link_change(change), link_conflict)
 
     def prepare() -> tuple[tuple[LabelSettings, tuple[str, ...]], Change | None]:
         labels = read_labels(data)
         current = labels.get(name, LabelSettings())
         after = LabelSettings(
-            _edited_list(current.links, _link_change(_resolved_links(change, current.links))),
+            edited_list(current.links, link_change(resolved_links(change, current.links))),
             None if change.clear_color else change.color or current.color,
         )
         changed = tuple(key for key in LABEL_CHANGES if getattr(after, key) != getattr(current, key))
@@ -1317,11 +1233,6 @@ def edit_label(
         return (after, changed), Change(lambda: [write_labels(data, {**labels, name: after})], message)
 
     return write_locked(data, lock_timeout, prepare, expected)
-
-
-def _link_conflict(url: str) -> str:
-    """Return the error of a link's location both added and removed."""
-    return f"リンク {url} を足しつつ外すことはできません"
 
 
 def rename_label(
