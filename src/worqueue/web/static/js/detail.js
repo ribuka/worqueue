@@ -94,12 +94,12 @@ export function createDetail(run, showError) {
   });
 
   // Shows the task in the panel to read, keeping nothing typed before; does nothing if another task was opened,
-  // or the panel closed, while it was being read.
-  async function open(id) {
+  // or the panel closed, while it was being read, or if `keep()` is true once it has been read.
+  async function open(id, keep = () => false) {
     const mine = ++generation;
     const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
       await getTask(id);
-    if (mine !== generation) return;
+    if (mine !== generation || keep()) return;
     const initial = formFields(task, body);
     draft = null;
     current = { id, version, initial, dependsOn };
@@ -328,9 +328,13 @@ export function createDetail(run, showError) {
     open: openAfterAsking,
     openDraft: openDraftAfterAsking,
     close,
-    // Reads the open task again after a write from outside the panel, unless something typed is unsaved: that stays
-    // with the version it was opened at (a later 保存 is refused by 409 if the task's file has changed).
-    reloadUnlessUnsaved: () => (unsavedFields().length > 0 ? Promise.resolve() : reload()),
+    // Reads the open task again after a write from outside the panel, unless something typed is unsaved, before the
+    // read or once it is answered (it may be typed meanwhile): that stays with the version it was opened at (a later
+    // 保存 is refused by 409 if the task's file has changed).
+    reloadUnlessUnsaved: () => {
+      const unsaved = () => unsavedFields().length > 0;
+      return current === null || unsaved() ? Promise.resolve() : open(current.id, unsaved);
+    },
   };
 }
 
