@@ -76,15 +76,14 @@ export function createDependencyPicker(root, { onToggle, onError }) {
     list.replaceChildren(...items);
   }
 
-  // Searches the closed tasks for the text typed, once the typing has stopped.
+  // Drops the closed tasks found for the text before and searches them for the text typed, once the typing has
+  // stopped.
   function schedule() {
     generation++;
     clearTimeout(timer);
+    closed = [];
     const typed = typedText(input.value);
-    if (typed === "") {
-      closed = [];
-      return;
-    }
+    if (typed === "") return;
     timer = setTimeout(() => search(typed, ++generation), SEARCH_DELAY_MS);
   }
 

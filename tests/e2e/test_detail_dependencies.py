@@ -103,6 +103,25 @@ def test_closed_tasks_are_searched_only_when_typed_and_can_be_picked(
     assert read_task(data, 2).depends_on == (3,)
 
 
+def test_a_new_text_drops_the_closed_tasks_found_before_even_when_its_search_fails(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The closed tasks found for the text before are not left to pick, and a failed search shows its error."""
+    make(data, now, "設計", "実装", "旧仕様の整理")
+    close_task(data, 3, "done", None, now)
+    open_editing(page, server, 2)
+    page.click("#edit-depends")
+    page.fill("#edit-depends-input", "旧仕様")
+    expect(rows(page)).to_have_text(["閉じたタスク", re.compile(r"^#3旧仕様の整理")])
+
+    page.route("**/api/closed?*", lambda route: route.fulfill(status=500, json={"error": "検索に失敗しました"}))
+    page.fill("#edit-depends-input", "別の語")
+
+    expect(rows(page)).to_have_text(["候補はありません"])
+    expect(page.locator("#error")).to_have_text("検索に失敗しました")
+    expect(rows(page)).to_have_text(["候補はありません"])
+
+
 def test_the_chips_follow_the_picks_and_saving_sends_the_whole_list(
     page: Page, server: str, data: Path, now: datetime, git: Git
 ) -> None:
