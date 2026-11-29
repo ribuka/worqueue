@@ -111,10 +111,22 @@
         </label>
         <label>担当 <input id="edit-assignee" required></label>
         <label>期限 <input id="edit-due" type="date"></label>
-        <label>依存先 <input id="edit-depends-on" placeholder="例: 3, 5"></label>
-        <div class="wide label-field">
+        <div class="wide chip-field">
+          <span>依存先</span>
+          <div class="chip-row">
+            <span id="edit-depends-chips"></span>
+            <details id="edit-depends-menu" class="menu">
+              <summary id="edit-depends">依存先を編集</summary>
+              <div class="menu-body picker">
+                <input id="edit-depends-input" placeholder="ID かタイトルで絞り込む" aria-label="ID かタイトルで絞り込む" autocomplete="off">
+                <ul class="picker-list"></ul>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div class="wide chip-field">
           <span>ラベル</span>
-          <div class="label-row">
+          <div class="chip-row">
             <span id="edit-labels-chips"></span>
             <details id="edit-labels-menu" class="menu">
               <summary id="edit-labels">ラベルを編集</summary>

@@ -332,10 +332,10 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - 開いたとき（`open(id)`）はいつも閲覧モード。開いた後の書き込みの成功（`reload()`）でも閲覧モードに戻る。
 - 見出しの行：`#detail-title`（`<ID> <タイトル>`）と `閉じる`、その右に `編集`（`#detail-edit`。編集モードでは隠す）。
 - 閲覧モード（`#detail-view`）：
-  - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`#<ID>` を `, ` でつなぐ。無ければ `なし`）・`ラベル`（チップ。無ければ `なし`）。
+  - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。無ければ `なし`）。
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。
-- 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先は `,` 区切りの ID）。
-  - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（ラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
+- 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先とラベルはポップアップで選ぶ。下の「詳細パネルの依存先」と「Web UI の絞り込みとラベル」の「詳細パネルのラベル」）。
+  - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
   - `保存`：成功したら読み直して閲覧モード。何も変わっていなければ何も送らず、読み直して閲覧モード。400 なら編集モードのまま入力を残す（読み直さない）。409 なら読み直す（閲覧モードに戻り、入力は捨てる）。
   - 編集モードのまま別のタスクを開くか閉じると、入力は捨てる。
 - 履歴（`<div id="history" class="markdown">`）：`GET /api/tasks/{id}` の `history_html`。その下に履歴の追記と完了（理由は任意）のフォーム。履歴・追記・完了は閲覧モードでも編集モードでも出す（読みながら追記・完了できるように）。
@@ -443,6 +443,23 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - ポップアップは `#edit-form` の中にあるので、ポップアップの中の Enter はフォームを送らず、ボタンは `type="button"`。`.fields` の項目の見た目は直下の `<label>` だけに付け、ポップアップの中のチェックボックスの行は自分の見た目を持つ。
 - 選択はチップにすぐ映すが、送るのは `保存` のとき。開いたときの並びから変わっていれば（順も含めて比べる）`PATCH` に `labels`（選択の全体。今あるものは今の順、足したものは選んだ順で後ろ）を入れる（「変わった項目だけを送る」の `changedFields` の 1 つ）。
 
+詳細パネルの依存先（2026-11-29 決定。Issue #27）：
+
+依存させたいタスクの ID を一覧で探して覚えてから打たなくて済むように、欄を押すと候補を出す。ラベルの欄と同じ「チップ＋ポップアップ」の形（使い方をそろえる）。
+
+- 編集モードのフォームの `ラベル` の上に `依存先` の欄：選んでいる依存先のチップ（`#edit-depends-chips`）と、`依存先を編集`（`#edit-depends`。ポップアップ `<details id="edit-depends-menu" class="menu">` の `<summary>`）。欄の形はラベルと同じ `.chip-field`・`.chip-row`。
+- チップ（`.dependency`）の文字は `#<ID> <タイトル>`、ファイルの無いものは `#<ID>（ファイルなし）`。タイトルは `GET /api/tasks/{id}` の `dependencies` から（理由：ID だけでは何に依存しているか分からない）。チップはクリックしても何もしない。
+- ポップアップ（`.menu-body.picker`）：上に入力（`#edit-depends-input`、placeholder `ID かタイトルで絞り込む`、`autocomplete="off"`）、下に一覧（`.picker-list`）。1 行はチェックボックス、`#<ID>`（`.dependency-id`）、タイトル（`.dependency-title`）、薄い文字で状態（`done` は `✓ done`、`canceled` は `⊘ canceled`、ほかはそのまま）。選んでいるものに印。並び：
+  1. キューの候補：開くたびに読む `GET /api/queue` のタスクを、キューの順に。開いているタスク自身は出さない。
+  2. 選んでいてキューに無いもの（閉じたタスク、ファイルの無い ID）：見出し `キューに無い依存先`（`.picker-heading`）の下に、選んだ順に。ファイルの無いものは `#<ID>（ファイルなし）` の行（外すだけに使う）。外すと行も消える。
+  3. 閉じたタスクの検索結果：入力があるときだけ、見出し `閉じたタスク` の下に（2 に出したものと自身を除く）。
+  - 候補が 1 つも無ければ `候補はありません`（`.muted`）。
+- 入力の比べ方（1 と 2 の行。`js/dependencies.js` の `matchesDependency(task, typed)`）：入力の前後の空白を除き、先頭の `#` を 1 つ除いた文字を `t` とする（`typedText`）。`t` が空ならすべて。`t` が数字だけなら、ID を 10 進の文字にしたものが `t` で始まる行と、タイトルが `t` を含む行。それ以外は、タイトルが `t` を含む行（どちらも `toLowerCase()` で比べる）。数字だけの入力は `3` で `30`・`31` も出るが、打ち進めると絞れる。
+- 閉じたタスクの検索：`t` が空でなければ、入力が止まってから 300 ms 後に `GET /api/closed?q=<t>&page=1` を読み、先頭の 20 件を出す。`t` が数字だけなら同時に `GET /api/tasks/<t>` も読み、状態が `done` か `canceled` なら結果の先頭に足す（400 は無視）。理由：閉じたタスクは数が増え続けるので、入力したときだけサーバーで探す。1 文字ごとに読んだり、遅い応答で結果が入れ替わったりしないよう、入力と読み込みのたびに世代を進め、最後に始めたものの応答（とエラー）だけを出す。読み込みのエラー（400 以外）はエラーの帯に出す。
+- ポップアップは `#edit-form` の中にあるので、ポップアップの中の Enter はフォームを送らない（ラベルと同じ）。
+- 選択はチップにすぐ映すが、送るのは `保存` のとき。`PATCH` の `depends_on` は選択の全体（開いたときからある依存先は今の順、足したものは選んだ順で後ろ）。開いたときの並びから変わっていなければ送らない（`changedFields`）。
+- 循環は候補の一覧では除かず、保存のときのサーバーの 400（`依存が循環します: …`）をエラーの帯に出す（編集モードのまま選択を残す）。理由：循環の判定はすべてのファイルを読むので、画面に同じ判定を持たない。
+
 ラベルの一覧の読み込み：`GET /api/labels` は、ページを開いたとき・書き込みが成功した後の読み直し・詳細パネルのポップアップを開くときに読む。見方や条件を変えたときは読まない。
 
 ### Web UI の変更の見分け方（2026-11-25 決定）
@@ -465,7 +482,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
 | `GET /api/graph` | — | `{"tasks": [<タスクの JSON>, ...], "missing": [<ID>, ...]}` |
 | `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>}, ...]}` |
-| `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>}` |
+| `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...]}` |
 | `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`status`・`body` | 201 `{"task": ...}` |
 | `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
 | `POST /api/tasks/{id}/log` | `version`・`content` | `{"task": ...}` |
@@ -491,6 +508,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - 読むだけ：ロックを取らず、何も作らない（`data/` が無ければ `{"tasks": [], "missing": []}`）。`queue.md`・キューのタスクのファイル・依存先のファイルが壊れていれば 400（メッセージにファイル名を含む）。版は返さない（図からは書き込まない）。
   - 理由：`GET /api/queue` には閉じた依存先が無く、`GET /api/closed` はページに分けるので、図に要るタスクをどちらからも引けない。依存先の依存先までたどらないのは、矢印の片側が消えないようにしつつ、閉じたタスクが増え続けても図が広がらないようにするため。
 - `GET /api/queue` は絞り込みを持たない。画面が手元で絞る。理由：キューは全件を読んでいるので、条件を変えるたびに読み直さずに済む。
+- `GET /api/tasks/{id}` の `dependencies`（2026-11-29 決定。Issue #27）：`depends_on` の並びの順に、ファイルのある依存先は `{"id": <ID>, "title": <タイトル>, "status": <状態>}`、ファイルの無い依存先は `{"id": <ID>, "title": null, "status": null}`。`store/ops.py` の `dependency_tasks(data, task)`（`depends_on` の順に `(ID, Task または None)`）で読む。依存先のファイルが壊れていれば、ファイル名を含む 400。理由：詳細パネルのチップにタイトルを出すため（`GET /api/queue` には閉じた依存先が無い）。
 - `GET /api/tasks/{id}` の `body_html` は `render_markdown(body)`（`body` は `body_of`）、`history_html` は `render_markdown(history_of(markdown))`（2026-11-29 決定。Issue #26）。`history_of`（`store/task.py`）は最初の `## 履歴` だけの行より後を、前後の空白を除いたもの（無ければ `""`）。
 - `render_markdown(text)`（`web/markdown.py`。2026-11-29 決定。Issue #26）：`MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])`。HTML にするのは表示のことなので `store` ではなく `web` に置く。
   - 生の HTML（`<script>` など）は無効で、文字としてエスケープされて出る。理由：自分専用でも、手で貼った HTML やエージェントが書いた文字でスクリプトが動かないように。本文に HTML を書いても効かないのは受け入れる。
@@ -898,7 +916,7 @@ src/worqueue/
     config.py      config.toml
     lock.py        ロック（filelock）
     repo.py        git の確認・init・コミット
-    ops.py         操作（add、list、list_closed、list_labels、show、suggest、graph、move、close_task、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）
+    ops.py         操作（add、list、list_closed、list_labels、show、dependency_tasks、suggest、graph、move、close_task、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）
     suggest.py     並べ替えの指摘の判定（ファイルは読み書きしない）
     versions.py    ファイルの版（Web UI の変更の見分け）
   web/             Web UI のサーバー（FastAPI）。store を使い、cli を import しない
@@ -911,12 +929,13 @@ src/worqueue/
       js/api.js    fetch の呼び出しとエラー
       js/filter.js 絞り込みの条件（hash の読み書き、タスクが合うか、GET /api/closed のクエリ）と絞り込みの帯
       js/labels.js ラベルのチップと色、ラベルの選択の一覧（帯と詳細パネルで共有）
+      js/dependencies.js 詳細パネルの依存先のチップと候補の一覧（入力の比べ方、閉じたタスクの検索）
       js/menu.js   選択の一覧（details.menu）を外のクリックと Esc で閉じる
       js/queue.js  キューの一覧、比率、ドラッグでの並べ替え（見えている並びでの行き先。かんばんと共有）
       js/suggest.js 指摘の文言（wq suggest と同じ）、ID での引き当て、行とカードの指摘の行
       js/board.js  かんばん、カードのドラッグ（並べ替え・状態の変更・完了）
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
-      js/detail.js 詳細パネル（閲覧モードと編集モード、ラベルの付け外し・追記・完了）
+      js/detail.js 詳細パネル（閲覧モードと編集モード、依存先とラベルの付け外し・追記・完了）
       js/addform.js 追加のフォーム
 ```
 

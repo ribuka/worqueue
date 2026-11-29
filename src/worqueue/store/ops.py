@@ -1,4 +1,4 @@
-"""Operations on data/ (add, list, list_closed, list_labels, show, suggest, graph, log, close, move, edit).
+"""Operations on data/: add, list(_closed, _labels), show, dependency_tasks, suggest, graph, log, close, move, edit.
 
 Writing ones lock, read, write, and commit as one step. ``TaskFilter`` is the
 condition that ``wq list`` and the closed tasks of the Web UI narrow tasks by.
@@ -347,6 +347,32 @@ def show_task(data: Path, task_id: int) -> tuple[Task, int | None]:
     """
     task = _existing_task(data, task_id)
     return task, _position(_shown_ids(data, read_queue(data)), task_id)
+
+
+def dependency_tasks(data: Path, task: Task) -> list[tuple[int, Task | None]]:
+    """Return the dependencies of a task with their tasks.
+
+    Reads only: takes no lock and creates nothing.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory.
+    task : Task
+        The task whose dependencies are read.
+
+    Returns
+    -------
+    list of (int, Task or None)
+        Each ID of ``task.depends_on`` in its order, with its task, or None if it has
+        no file.
+
+    Raises
+    ------
+    WorqueueError
+        If the file of a dependency is malformed. The message names the file.
+    """
+    return [(i, read_task(data, i) if task_path(data, i).is_file() else None) for i in task.depends_on]
 
 
 def suggest_queue(data: Path, now: datetime) -> list[Suggestion]:
