@@ -8,8 +8,9 @@ from urllib.parse import unquote
 import pytest
 from playwright.sync_api import APIResponse, Locator, Page, Route, expect
 
+from worqueue.store.label_ops import LabelEdit, edit_label
 from worqueue.store.labels import read_labels
-from worqueue.store.ops import LabelEdit, NewTask, add_task, edit_label
+from worqueue.store.ops import NewTask, add_task
 from worqueue.store.task import Link, read_task
 
 pytestmark = pytest.mark.e2e

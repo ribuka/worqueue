@@ -10,7 +10,7 @@ from worqueue.cli.output import add_json_option, print_json
 from worqueue.cli.show import render_links
 from worqueue.cli.table import render_table
 from worqueue.store.errors import LabelExistsError, WorqueueError
-from worqueue.store.ops import (
+from worqueue.store.label_ops import (
     LABEL_CHANGES,
     LabelEdit,
     delete_label,

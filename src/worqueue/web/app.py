@@ -20,24 +20,26 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from worqueue.store.errors import StaleError, WorqueueError
+from worqueue.store.label_ops import (
+    delete_label,
+    edit_label,
+    list_labels,
+    rename_label,
+    show_label,
+)
 from worqueue.store.labels import labels_path
 from worqueue.store.ops import (
     MoveTarget,
     add_task,
     checked_filter,
     close_task,
-    delete_label,
     dependency_tasks,
-    edit_label,
     edit_task,
     graph_tasks,
     list_closed,
-    list_labels,
     list_queue,
     log_task,
     move_task,
-    rename_label,
-    show_label,
     show_task,
     suggest_queue,
 )
