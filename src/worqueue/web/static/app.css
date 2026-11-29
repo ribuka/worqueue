@@ -361,12 +361,102 @@ details.menu > summary::after {
   font-size: 14px;
 }
 
-#history {
-  white-space: pre-wrap;
+.detail-actions,
+.form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.detail-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.detail-fields dt {
+  color: var(--muted);
+}
+
+.detail-fields dd {
   margin: 0;
+}
+
+#history {
   max-height: 240px;
   overflow: auto;
-  font-family: inherit;
+}
+
+/* The HTML of a body or a history (Markdown): headings smaller than the panel's own. */
+.markdown {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+.markdown h1 {
+  font-size: 15px;
+}
+
+.markdown :is(p, ul, ol, pre, blockquote, table) {
+  margin: 0 0 8px;
+}
+
+.markdown :is(ul, ol) {
+  padding-left: 20px;
+}
+
+.markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: light-dark(#eff1f3, #2d333b);
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.markdown pre {
+  padding: 8px;
+  overflow: auto;
+  border-radius: 6px;
+  background: light-dark(#f6f8fa, #22272e);
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+}
+
+.markdown blockquote {
+  padding: 0 8px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown :is(th, td) {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+}
+
+.markdown a {
+  color: light-dark(#0969da, #4493f8);
 }
 
 [hidden] {

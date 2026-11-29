@@ -41,6 +41,7 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, serve
 
     row(page, 1).click()
     expect(page.locator("#detail")).to_be_visible()
+    page.click("#detail-edit")
     page.select_option("#edit-status", "doing")
     page.fill("#edit-reason", "着手")
     page.click("#edit-save")
@@ -69,10 +70,13 @@ def test_saving_a_task_changed_after_opening_it_shows_an_error(
     edit_task(data, 1, TaskEdit(title="CLI で変えた"), None, now)
     after = (data / "tasks" / "1.md").read_bytes()
 
+    page.click("#detail-edit")
     page.fill("#edit-title", "画面で変えた")
     page.click("#edit-save")
 
     expect(page.locator("#error")).to_contain_text("変わりました")
+    expect(page.locator("#detail-view")).to_be_visible()
+    page.click("#detail-edit")
     expect(page.locator("#edit-title")).to_have_value("CLI で変えた")
     assert (data / "tasks" / "1.md").read_bytes() == after
 
@@ -104,6 +108,7 @@ def test_a_late_read_of_another_task_does_not_replace_the_open_one(page: Page, s
 
     row(page, 2).click()
     expect(page.locator("#detail-title")).to_have_text("2 二つ目")
+    page.click("#detail-edit")
     page.fill("#edit-title", "入力中")
     held[0].continue_()
     page.wait_for_load_state("networkidle")

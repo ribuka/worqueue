@@ -291,6 +291,26 @@ def body_of(markdown: str) -> str:
     return body.strip()
 
 
+def history_of(markdown: str) -> str:
+    """Return the history: the Markdown after the first history heading line.
+
+    Parameters
+    ----------
+    markdown : str
+        The Markdown after the front matter (body and history).
+
+    Returns
+    -------
+    str
+        The part after the first line that is just the history heading, stripped of
+        surrounding whitespace. Empty without such a line.
+    """
+    _, history = _split_history(markdown)
+    if history is None:
+        return ""
+    return history.removeprefix(HISTORY_HEADING).strip()
+
+
 def replace_body(markdown: str, body: str) -> str:
     """Return ``markdown`` with its body replaced and its history kept as it is.
 

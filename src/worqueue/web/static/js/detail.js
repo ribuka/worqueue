@@ -1,17 +1,9 @@
-// Shows one task in the side panel and sends its edits (its labels picked in a popup), history entries, and
-// completion.
+// Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
+// a form; sends its edits (its labels picked in a popup), history entries, and completion.
 
 import { doneTask, editTask, getLabels, getTask, logTask } from "./api.js";
 import { createLabelPicker, labelChips } from "./labels.js";
-
-const HISTORY_HEADING = "## 履歴";
-
-// Returns the history of a task's Markdown: the lines after the history heading line, trimmed, or "" without one.
-export function historyOf(markdown) {
-  const lines = markdown.split("\n");
-  const at = lines.indexOf(HISTORY_HEADING);
-  return at < 0 ? "" : lines.slice(at + 1).join("\n").trim();
-}
+import { kindLabel } from "./queue.js";
 
 // Returns the IDs written in the dependencies field ("3, 5"), or null if a part is not an ID.
 export function parseDependencies(text) {
@@ -39,11 +31,11 @@ export function createDetail(run, showError) {
   let generation = 0;
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError);
 
-  // Shows the task in the panel, keeping nothing typed before; does nothing if
-  // another task was opened, or the panel closed, while it was being read.
+  // Shows the task in the panel to read, keeping nothing typed before; does nothing if another task was opened,
+  // or the panel closed, while it was being read.
   async function open(id) {
     const mine = ++generation;
-    const { task, body, version } = await getTask(id);
+    const { task, body, version, body_html: bodyHtml, history_html: historyHtml } = await getTask(id);
     if (mine !== generation) return;
     if (task.status === "done") {
       close();
@@ -61,19 +53,54 @@ export function createDetail(run, showError) {
     };
     current = { id, version, initial };
     field("detail-title").textContent = `${task.id} ${task.title}`;
-    field("edit-title").value = task.title;
-    field("edit-status").value = task.status;
-    field("edit-kind").value = task.kind;
-    field("edit-assignee").value = task.assignee;
-    field("edit-due").value = task.due ?? "";
-    field("edit-depends-on").value = task.depends_on.join(", ");
-    labels.reset(task.labels);
-    field("edit-body").value = body;
-    field("edit-reason").value = "";
-    field("history").textContent = historyOf(task.markdown);
+    showFields(initial);
+    if (body === "") {
+      const none = document.createElement("p");
+      none.className = "muted";
+      none.textContent = "本文はありません";
+      field("detail-body").replaceChildren(none);
+    } else {
+      field("detail-body").innerHTML = bodyHtml;
+    }
+    field("history").innerHTML = historyHtml;
+    fillForm(initial);
     field("log-content").value = "";
     field("done-reason").value = "";
+    setEditing(false);
     panel.hidden = false;
+  }
+
+  // Shows the fields of the task in the reading mode.
+  function showFields(values) {
+    const status = field("detail-status");
+    status.className = `status-${values.status}`;
+    status.textContent = values.status;
+    field("detail-kind").textContent = kindLabel(values.kind);
+    field("detail-assignee").textContent = values.assignee;
+    field("detail-due").textContent = values.due ?? "なし";
+    field("detail-depends-on").textContent =
+      values.depends_on.length === 0 ? "なし" : values.depends_on.map((id) => `#${id}`).join(", ");
+    field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelChips(values.labels));
+  }
+
+  // Puts `values` (the task as opened) in the edit form, with no reason.
+  function fillForm(values) {
+    field("edit-title").value = values.title;
+    field("edit-status").value = values.status;
+    field("edit-kind").value = values.kind;
+    field("edit-assignee").value = values.assignee;
+    field("edit-due").value = values.due ?? "";
+    field("edit-depends-on").value = values.depends_on.join(", ");
+    labels.reset(values.labels);
+    field("edit-body").value = values.body;
+    field("edit-reason").value = "";
+  }
+
+  // Shows the edit form (true) or the task to read (false).
+  function setEditing(editing) {
+    field("detail-view").hidden = editing;
+    field("detail-edit").hidden = editing;
+    field("edit-form").hidden = !editing;
   }
 
   // Hides the panel.
@@ -119,6 +146,12 @@ export function createDetail(run, showError) {
     });
   });
   field("detail-close").addEventListener("click", close);
+  field("detail-edit").addEventListener("click", () => setEditing(true));
+  // Sends nothing: puts back the values of the task as opened and shows it to read.
+  field("edit-cancel").addEventListener("click", () => {
+    fillForm(current.initial);
+    setEditing(false);
+  });
 
   return {
     open,

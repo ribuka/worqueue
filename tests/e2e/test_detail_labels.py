@@ -34,6 +34,7 @@ def test_labels_are_picked_and_created_in_the_popup_and_saved_alone(
     page.on("request", record)
     page.goto(server)
     page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.click("#detail-edit")
     chips = page.locator("#edit-labels-chips .label")
     expect(chips).to_have_text(["バグ", "画面"])
 
@@ -66,6 +67,7 @@ def test_a_name_with_a_comma_cannot_be_created(page: Page, server: str, data: Pa
     add_task(data, NewTask(title="ログイン", kind="implement"), now)
     page.goto(server)
     page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.click("#detail-edit")
     page.click("#edit-labels")
 
     page.fill("#edit-labels-input", "a,b")

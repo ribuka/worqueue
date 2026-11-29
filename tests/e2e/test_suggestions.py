@@ -131,6 +131,7 @@ def test_a_write_reads_the_suggestions_again(page: Page, server: str, expected: 
     expect(row.locator(".issue-suggest")).to_have_text(expected[7])
 
     row.click()
+    page.click("#detail-edit")
     page.select_option("#edit-status", "doing")
     page.click("#edit-save")
 

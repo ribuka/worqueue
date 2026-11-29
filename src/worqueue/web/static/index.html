@@ -78,9 +78,23 @@
     <aside id="detail" class="detail" hidden>
       <div class="detail-head">
         <h2 id="detail-title"></h2>
-        <button id="detail-close" type="button">閉じる</button>
+        <div class="detail-actions">
+          <button id="detail-close" type="button">閉じる</button>
+          <button id="detail-edit" type="button">編集</button>
+        </div>
       </div>
-      <form id="edit-form" class="fields">
+      <div id="detail-view">
+        <dl id="detail-fields" class="detail-fields">
+          <dt>状態</dt><dd id="detail-status"></dd>
+          <dt>種別</dt><dd id="detail-kind"></dd>
+          <dt>担当</dt><dd id="detail-assignee"></dd>
+          <dt>期限</dt><dd id="detail-due"></dd>
+          <dt>依存先</dt><dd id="detail-depends-on"></dd>
+          <dt>ラベル</dt><dd id="detail-labels"></dd>
+        </dl>
+        <div id="detail-body" class="markdown"></div>
+      </div>
+      <form id="edit-form" class="fields" hidden>
         <label>タイトル <input id="edit-title" required></label>
         <label>状態
           <select id="edit-status">
@@ -114,11 +128,14 @@
         </div>
         <label class="wide">本文 <textarea id="edit-body" rows="6"></textarea></label>
         <label class="wide">理由（任意） <input id="edit-reason"></label>
-        <button id="edit-save" type="submit">保存</button>
+        <div class="wide form-actions">
+          <button id="edit-save" type="submit">保存</button>
+          <button id="edit-cancel" type="button">キャンセル</button>
+        </div>
       </form>
 
       <h3>履歴</h3>
-      <pre id="history"></pre>
+      <div id="history" class="markdown"></div>
       <form id="log-form" class="inline">
         <input id="log-content" placeholder="履歴に追記する内容" required>
         <button id="log-submit" type="submit">追記</button>

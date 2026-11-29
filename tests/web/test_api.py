@@ -166,6 +166,16 @@ def test_a_task_has_its_markdown_body_and_version(client: TestClient, data: Path
     assert response["version"] == file_version(data / "tasks" / "1.md")
 
 
+def test_a_task_has_the_html_of_its_body_and_history(client: TestClient) -> None:
+    """``GET /api/tasks/{id}`` gives the HTML of the body and of the history."""
+    add(client, "タスク", body="**太字**")
+
+    response = client.get("/api/tasks/1").json()
+
+    assert response["body_html"] == "<p><strong>太字</strong></p>\n"
+    assert response["history_html"] == "<ul>\n<li>2026-11-24 09:10 作成</li>\n</ul>\n"
+
+
 def test_a_missing_task_is_400(client: TestClient) -> None:
     """A task that does not exist is answered with 400 and the message of the data layer."""
     response = client.get("/api/tasks/9")
