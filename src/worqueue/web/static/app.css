@@ -3,6 +3,8 @@
   --border: color-mix(in srgb, currentColor 18%, transparent);
   --muted: color-mix(in srgb, currentColor 60%, transparent);
   --accent: #2f6fde;
+  /* Reorder suggestions: a text color that asks for attention, apart from the label chips and the statuses. */
+  --suggest: light-dark(#b42318, #ff8a80);
   /* Label chips: a background per color (light and dark schemes), all read with --label-text. */
   --label-text: light-dark(#1f2328, #f0f6fc);
   --label-0: light-dark(#cfe5ff, #1d3f73);
@@ -124,6 +126,18 @@ button {
 }
 
 .issue-meta {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.suggest,
+.issue-suggest,
+.card-suggest {
+  color: var(--suggest);
+}
+
+.issue-suggest,
+.card-suggest {
   margin-top: 2px;
   font-size: 12px;
 }

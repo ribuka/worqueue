@@ -27,6 +27,7 @@ from worqueue.store.ops import (
     log_task,
     move_task,
     show_task,
+    suggest_queue,
 )
 from worqueue.store.queue import QUEUE_FILE, read_queue
 from worqueue.store.task import body_of, task_ids, task_path
@@ -47,7 +48,8 @@ def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
     data : Path
         The data/ directory. It may not exist yet.
     now : Callable[[], datetime]
-        Returns the current time for the history entries of writes.
+        Returns the current time: for the history entries of writes, and for the day
+        the suggestions are judged on (its local date).
 
     Returns
     -------
@@ -65,13 +67,13 @@ def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
     def index() -> FileResponse:
         return FileResponse(STATIC / "index.html")
 
-    _add_read_routes(app, data)
+    _add_read_routes(app, data, now)
     _add_write_routes(app, data, now)
     return app
 
 
-def _add_read_routes(app: FastAPI, data: Path) -> None:
-    """Add the routes that read: the queue, the done tasks, the labels, and one task."""
+def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
+    """Add the routes that read: the queue, the suggestions, the done tasks, the labels, and one task."""
     # Versions are read before the content: a change in between makes them stale, never newer.
 
     @app.get("/api/queue")
@@ -83,6 +85,16 @@ def _add_read_routes(app: FastAPI, data: Path) -> None:
             "tasks": [task.summary(i) for i, task in enumerate(tasks, start=1)],
             "version": version,
             "task_versions": {str(task.id): versions.get(task.id, MISSING_VERSION) for task in tasks},
+        }
+
+    @app.get("/api/suggest")
+    def suggest() -> dict:
+        # The JSON of ``wq suggest --json``.
+        return {
+            "suggestions": [
+                {"task": s.task.summary(s.position), "reasons": [reason.summary() for reason in s.reasons]}
+                for s in suggest_queue(data, now())
+            ]
         }
 
     @app.get("/api/done")

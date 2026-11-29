@@ -1,13 +1,14 @@
 // Wires the page together: switches between the views and the filter in the URL's hash, loads them, and runs
 // each write with its error shown and the page refreshed.
 
-import { doneTask, editTask, getDone, getLabels, getQueue, moveTask } from "./api.js";
+import { doneTask, editTask, getDone, getLabels, getQueue, getSuggest, moveTask } from "./api.js";
 import { setUpAddForm } from "./addform.js";
 import { createBoard } from "./board.js";
 import { createDetail } from "./detail.js";
 import { createFilterBar, hashOf, isFiltered, matches, NO_FILTER, parseHash, withLabel } from "./filter.js";
 import { closeMenusOutside } from "./menu.js";
 import { ratioText, renderQueue } from "./queue.js";
+import { reasonsById } from "./suggest.js";
 
 const errorBar = document.getElementById("error");
 let view = "list";
@@ -15,6 +16,8 @@ let filter = NO_FILTER;
 let labels = [];
 let queue = { tasks: [], version: "none", taskVersions: {} };
 let done = { tasks: [], total: 0, taskVersions: {} };
+// The reasons of the suggestions by task ID (see reasonsById), read with the queue; null when they could not be read.
+let reasons = null;
 // Counts the reads of the view: only the latest one is drawn (see loadView).
 let viewReads = 0;
 
@@ -48,7 +51,7 @@ function drawQueue() {
   const { tasks, version } = queue;
   const shown = shownTasks();
   // The rows and the version they are moved with come from the same read.
-  renderQueue(document.getElementById("queue"), shown, tasks, {
+  renderQueue(document.getElementById("queue"), shown, tasks, reasons ?? new Map(), {
     onOpen: openDetail,
     onMove: (id, before) => run(() => moveTask(id, version, before)),
     onLabel: filterByLabel,
@@ -60,7 +63,21 @@ function drawQueue() {
     ? `${shown.length} 件 / 全 ${tasks.length} 件`
     : `${tasks.length} 件`;
   document.getElementById("ratio").textContent = ratioText(shown);
+  drawSuggestCount(shown, tasks);
   drawFilters();
+}
+
+// Draws how many tasks have suggestions (of those shown, and of the whole queue when filtered), or hides the count
+// when the suggestions could not be read. Only the tasks of the queue count: a suggestion for a task the queue no
+// longer has is left out.
+function drawSuggestCount(shown, tasks) {
+  const count = document.getElementById("suggest-count");
+  count.hidden = reasons === null;
+  if (reasons === null) return;
+  const suggested = (list) => list.filter((task) => reasons.has(task.id)).length;
+  count.textContent = isFiltered(filter)
+    ? `指摘 ${suggested(shown)} 件 / 全 ${suggested(tasks)} 件`
+    : `指摘 ${suggested(tasks)} 件`;
 }
 
 // Draws the board from the queue and the done tasks read last.
@@ -73,6 +90,7 @@ function drawBoard() {
     doneTotal: done.total,
     queueVersion: queue.version,
     taskVersions: { ...done.taskVersions, ...queue.taskVersions },
+    reasons: reasons ?? new Map(),
   });
 }
 
@@ -82,15 +100,31 @@ async function loadLabels() {
   drawFilters();
 }
 
-// Reads what the current view shows (the queue, and on the board the done tasks that match the filter) and
-// draws it. Only the latest read is kept: one started for an earlier view or filter, answered after a later one,
-// is dropped, so the page never shows tasks of a filter it no longer has.
+// Reads the suggestions; returns {reasons} (see reasonsById), or {error} when they could not be read.
+function readSuggestions() {
+  return getSuggest().then(
+    (answer) => ({ reasons: reasonsById(answer) }),
+    (error) => ({ error }),
+  );
+}
+
+// Reads what the current view shows (the queue with its suggestions, and on the board the done tasks that match
+// the filter) and draws it. Only the latest read is kept: one started for an earlier view or filter, answered
+// after a later one, is dropped, so the page never shows tasks of a filter it no longer has. When only the
+// suggestions fail, the queue is drawn without them and their error is shown, unless the bar already shows
+// another error (such as that of the write this read follows), which is kept.
 async function loadView() {
   const mine = ++viewReads;
   const onBoard = view === "board";
-  const [queueRead, doneRead] = await Promise.all([getQueue(), onBoard ? getDone(filter) : null]);
+  const [queueRead, doneRead, suggestRead] = await Promise.all([
+    getQueue(),
+    onBoard ? getDone(filter) : null,
+    readSuggestions(),
+  ]);
   if (mine !== viewReads) return;
   queue = { tasks: queueRead.tasks, version: queueRead.version, taskVersions: queueRead.task_versions };
+  reasons = suggestRead.reasons ?? null;
+  if (suggestRead.error !== undefined && errorBar.hidden) showError(suggestRead.error.message);
   drawQueue();
   if (!onBoard) return;
   done = { tasks: doneRead.tasks, total: doneRead.total, taskVersions: doneRead.task_versions };
