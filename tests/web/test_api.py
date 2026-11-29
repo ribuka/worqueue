@@ -1,6 +1,7 @@
 """Tests of the Web UI's API: the JSON it returns and the writes it makes."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from worqueue.store.ops import NewTask, TaskEdit, add_task, done_task, edit_task
 from worqueue.store.queue import read_queue, write_queue
-from worqueue.store.task import read_task
+from worqueue.store.task import Task, initial_markdown, read_task, write_task
 from worqueue.store.versions import file_version
 
 Git = Callable[..., str]
@@ -97,6 +98,7 @@ def test_adding_a_task_commits_it_and_shows_it_in_the_queue(client: TestClient, 
         "assignee": "佐藤",
         "due": "2026-11-27",
         "depends_on": [1],
+        "labels": [],
         "created": task["created"],
     }
     queue = client.get("/api/queue").json()
@@ -126,6 +128,22 @@ def test_adding_an_invalid_task_is_400_with_the_message(client: TestClient) -> N
 
     assert response.status_code == 400
     assert response.json() == {"error": "タイトルが空です"}
+
+
+def test_adding_a_task_with_labels_keeps_the_first_of_duplicates(client: TestClient) -> None:
+    """``labels`` are stripped and kept in order, a duplicate once."""
+    response = client.post("/api/tasks", json={"title": "a", "kind": "manage", "labels": [" バグ ", "調査", "バグ"]})
+
+    assert response.status_code == 201
+    assert response.json()["task"]["labels"] == ["バグ", "調査"]
+
+
+def test_adding_a_task_with_an_invalid_label_is_400(client: TestClient, data: Path) -> None:
+    """A label with a comma is answered with 400 and its message, and nothing is created."""
+    response = client.post("/api/tasks", json={"title": "a", "kind": "manage", "labels": ["a,b"]})
+
+    assert (response.status_code, response.json()) == (400, {"error": "ラベルに「,」は入れられません: a,b"})
+    assert not data.exists()
 
 
 def test_a_task_has_its_markdown_body_and_version(client: TestClient, data: Path) -> None:
@@ -197,6 +215,39 @@ def test_editing_the_dependencies_takes_the_whole_list(
     assert read_task(data, 5).depends_on == expected
 
 
+@pytest.mark.parametrize(
+    ("given", "expected", "changed"),
+    [
+        (["急ぎ", " 新規 ", "バグ"], ["バグ", "急ぎ", "新規"], ["labels"]),
+        (["バグ", "調査", "急ぎ"], ["バグ", "調査", "急ぎ"], []),
+        ([], [], ["labels"]),
+    ],
+    ids=["keep-order-then-add", "same", "clear"],
+)
+def test_editing_the_labels_takes_the_whole_list(
+    client: TestClient, data: Path, given: list[str], expected: list[str], changed: list[str]
+) -> None:
+    """``labels`` is the new list: kept names stay in their order, new ones follow."""
+    add(client, "a", labels=["バグ", "調査", "急ぎ"])
+
+    response = client.patch("/api/tasks/1", json={"version": version_of(client, 1), "labels": given})
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["task"]["labels"], response.json()["changed"]) == (expected, changed)
+    assert list(read_task(data, 1).labels) == expected
+
+
+def test_editing_with_an_invalid_label_is_400(client: TestClient, data: Path) -> None:
+    """A label the data layer refuses is answered with 400 and its message, and writes nothing."""
+    add(client, "a")
+    before = (data / "tasks" / "1.md").read_bytes()
+
+    response = client.patch("/api/tasks/1", json={"version": version_of(client, 1), "labels": ["a,b"]})
+
+    assert (response.status_code, response.json()) == (400, {"error": "ラベルに「,」は入れられません: a,b"})
+    assert (data / "tasks" / "1.md").read_bytes() == before
+
+
 def test_editing_keeps_a_dependency_whose_file_is_gone(client: TestClient, data: Path) -> None:
     """A kept dependency is not checked again, so a task deleted by hand can stay or be removed."""
     add(client, "a")
@@ -213,8 +264,18 @@ def test_editing_keeps_a_dependency_whose_file_is_gone(client: TestClient, data:
 
 @pytest.mark.parametrize(
     "body",
-    [{"title": None}, {"depends_on": None}, {"reason": None}, {"due": "soon"}, {"unknown": 1}, {}],
-    ids=["null-title", "null-depends-on", "null-reason", "bad-due", "unknown-key", "no-version"],
+    [
+        {"title": None},
+        {"depends_on": None},
+        {"labels": None},
+        {"labels": "バグ"},
+        {"reason": None},
+        {"due": "soon"},
+        {"unknown": 1},
+        {},
+    ],
+    ids=["null-title", "null-depends-on", "null-labels", "labels-not-a-list", "null-reason", "bad-due", "unknown-key",
+         "no-version"],
 )
 def test_editing_with_a_malformed_body_is_422(client: TestClient, data: Path, body: dict) -> None:
     """A null where it is not allowed, a bad date, an unknown key, or no version is 422."""
@@ -358,3 +419,103 @@ def test_moving_before_itself_is_400(client: TestClient) -> None:
     version = client.get("/api/queue").json()["version"]
 
     assert client.post("/api/tasks/1/move", json={"version": version, "before": 1}).status_code == 400
+
+
+def write_done(data: Path, now: datetime, task_id: int, title: str, labels: tuple[str, ...], **fields: object) -> None:
+    """Write the file of a ``done`` task without a commit, as many as a test needs quickly."""
+    task = Task(
+        id=task_id,
+        title=title,
+        status="done",
+        kind="implement",
+        assignee="me",
+        due=None,
+        depends_on=(),
+        labels=labels,
+        created=now.isoformat(),
+        markdown=initial_markdown("", now),
+    )
+    write_task(data, replace(task, **fields))
+
+
+def test_the_labels_of_a_new_data_are_none(client: TestClient, data: Path) -> None:
+    """Without data/, there are no labels, and nothing is created."""
+    assert client.get("/api/labels").json() == {"labels": []}
+    assert not data.exists()
+
+
+def test_the_labels_are_counted_over_all_tasks_in_the_order_of_the_names(client: TestClient, data: Path) -> None:
+    """``GET /api/labels`` counts the labels of every task, done ones too, sorted by name."""
+    add(client, "a", labels=["調査", "バグ"])
+    add(client, "b", labels=["バグ"])
+    add(client, "c")
+    add(client, "d", labels=["Bug"])
+    client.post("/api/tasks/2/done", json={"version": version_of(client, 2)})
+
+    assert client.get("/api/labels").json() == {
+        "labels": [{"name": "Bug", "count": 1}, {"name": "バグ", "count": 2}, {"name": "調査", "count": 1}]
+    }
+
+
+def test_the_labels_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:
+    """A task file that cannot be read makes the labels 400, as the done tasks."""
+    add(client, "a")
+    (data / "tasks" / "1.md").write_text("broken", encoding="utf-8")
+
+    response = client.get("/api/labels")
+
+    assert response.status_code == 400
+    assert response.json()["error"].startswith("tasks/1.md: ")
+
+
+@pytest.mark.parametrize(
+    ("query", "ids", "total"),
+    [
+        ("label=バグ&label=調査", list(range(25, 5, -1)), 25),
+        ("label=調査", list(range(25, 5, -1)), 25),
+        ("label=%20バグ%20", list(range(30, 10, -1)), 30),
+        ("assignee=佐藤", [30, 25, 20, 15, 10, 5], 6),
+        ("kind=manage", [7], 1),
+        ("q=TASK%201", [19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 1], 11),
+        ("label=バグ&assignee=佐藤&q=task%202", [25, 20], 2),
+    ],
+    ids=["two-labels", "label", "stripped-label", "assignee", "kind", "search", "and"],
+)
+def test_the_done_tasks_are_narrowed_before_the_20_largest_ids(
+    client: TestClient, data: Path, now: datetime, query: str, ids: list[int], total: int
+) -> None:
+    """``GET /api/done`` answers the 20 largest IDs among the matching done tasks, and how many match."""
+    for task_id in range(1, 31):
+        write_done(
+            data,
+            now,
+            task_id,
+            f"Task {task_id}",
+            ("バグ", "調査") if task_id <= 25 else ("バグ",),
+            assignee="佐藤" if task_id % 5 == 0 else "me",
+            kind="manage" if task_id == 7 else "implement",
+        )
+
+    response = client.get(f"/api/done?{query}")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert ([task["id"] for task in body["tasks"]], body["total"]) == (ids, total)
+    assert body["task_versions"] == {str(i): file_version(data / "tasks" / f"{i}.md") for i in ids}
+
+
+@pytest.mark.parametrize(
+    ("query", "message"),
+    [
+        ("kind=x", "種別は manage, implement のどれかにしてください: x"),
+        ("label=%20", "ラベルが空です"),
+        ("assignee=", "担当が空です"),
+        ("q=%20", "検索の文字が空です"),
+    ],
+    ids=["kind", "label", "assignee", "search"],
+)
+def test_the_done_tasks_with_a_bad_condition_are_400(client: TestClient, query: str, message: str) -> None:
+    """A kind out of its values, or an empty label, assignee, or search text, is 400 with the message."""
+    response = client.get(f"/api/done?{query}")
+
+    assert (response.status_code, response.json()) == (400, {"error": message})

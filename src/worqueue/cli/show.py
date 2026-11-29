@@ -68,6 +68,7 @@ def render_fields(task: Task, position: int | None) -> str:
         ("ASSIGNEE", task.assignee),
         ("DUE", task.due.isoformat() if task.due else "-"),
         ("DEPENDS_ON", ", ".join(map(str, task.depends_on)) or "-"),
+        ("LABELS", ", ".join(task.labels) or "-"),
         ("CREATED", task.created),
         ("POSITION", "-" if position is None else str(position)),
     ]

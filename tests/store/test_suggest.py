@@ -31,6 +31,7 @@ def task(task_id: int, **fields: object) -> Task:
         assignee="me",
         due=None,
         depends_on=(),
+        labels=(),
         created=CREATED,
         markdown="\n",
     )

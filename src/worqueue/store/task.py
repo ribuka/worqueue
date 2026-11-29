@@ -17,7 +17,9 @@ KINDS = ("manage", "implement")
 # The assignee of a task that is my own, not handed to a member.
 MY_ASSIGNEE = "me"
 HISTORY_HEADING = "## 履歴"
-FIELD_NAMES = ("title", "status", "kind", "assignee", "due", "depends_on", "created")
+FIELD_NAMES = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "created")
+# Keys a task file may leave out, read as their empty value: files written before labels existed.
+_OPTIONAL_FIELD_NAMES = ("labels",)
 FRONT_MATTER_FENCE = "---"
 # A history entry's date; the time and the rest are free, so that lines written by hand count.
 _HISTORY_DATE = re.compile(r"^- ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:\s|$)")
@@ -43,6 +45,8 @@ class Task:
         Due date.
     depends_on : tuple of int
         IDs of the tasks this task waits for.
+    labels : tuple of str
+        Label names in the order they were added, each as ``check_label`` returns it.
     created : str
         Creation time as an ISO 8601 string with a time zone.
     markdown : str
@@ -56,6 +60,7 @@ class Task:
     assignee: str
     due: date | None
     depends_on: tuple[int, ...]
+    labels: tuple[str, ...]
     created: str
     markdown: str
 
@@ -82,8 +87,58 @@ class Task:
             "assignee": self.assignee,
             "due": self.due.isoformat() if self.due else None,
             "depends_on": list(self.depends_on),
+            "labels": list(self.labels),
             "created": self.created,
         }
+
+
+def check_label(name: str) -> str:
+    """Return a label name to write, stripped and checked.
+
+    Parameters
+    ----------
+    name : str
+        The name as given.
+
+    Returns
+    -------
+    str
+        ``name`` without surrounding whitespace.
+
+    Raises
+    ------
+    WorqueueError
+        If the stripped name is empty, or holds a line break or ``,``.
+    """
+    stripped = name.strip()
+    if not stripped:
+        raise WorqueueError("ラベルが空です")
+    if "\n" in stripped or "\r" in stripped:
+        raise WorqueueError("ラベルに改行は入れられません")
+    if "," in stripped:
+        raise WorqueueError(f"ラベルに「,」は入れられません: {stripped}")
+    return stripped
+
+
+def checked_labels(names: tuple[str, ...]) -> tuple[str, ...]:
+    """Return label names to write, each as ``check_label`` returns it, duplicates keeping the first.
+
+    Parameters
+    ----------
+    names : tuple of str
+        The names as given.
+
+    Returns
+    -------
+    tuple of str
+        The checked names in their order, each once.
+
+    Raises
+    ------
+    WorqueueError
+        If a name is invalid, as ``check_label`` raises.
+    """
+    return tuple(dict.fromkeys(check_label(name) for name in names))
 
 
 def task_path(data: Path, task_id: int) -> Path:
@@ -291,6 +346,7 @@ def write_task(data: Path, task: Task) -> Path:
         "assignee": task.assignee,
         "due": task.due,
         "depends_on": list(task.depends_on),
+        "labels": list(task.labels),
         "created": task.created,
     }
     front_matter = yaml.safe_dump(fields, sort_keys=False, allow_unicode=True, default_flow_style=None)
@@ -348,7 +404,7 @@ def _parse_task(task_id: int, text: str) -> Task:
         raise _InvalidTaskError(f"front matter の YAML を読めません: {e}") from None
     if not isinstance(fields, dict):
         raise _InvalidTaskError("front matter がキーと値の組ではありません")
-    missing = [k for k in FIELD_NAMES if k not in fields]
+    missing = [k for k in FIELD_NAMES if k not in fields and k not in _OPTIONAL_FIELD_NAMES]
     if missing:
         raise _InvalidTaskError(f"front matter にキーがありません: {', '.join(missing)}")
     unknown = [str(k) for k in fields if k not in FIELD_NAMES]
@@ -362,6 +418,7 @@ def _parse_task(task_id: int, text: str) -> Task:
         assignee=_one_line(fields, "assignee"),
         due=_due(fields["due"]),
         depends_on=_depends_on(fields["depends_on"]),
+        labels=_labels(fields.get("labels", [])),
         created=_created(fields["created"]),
         markdown=markdown,
     )
@@ -408,6 +465,23 @@ def _depends_on(value: object) -> tuple[int, ...]:
     if not isinstance(value, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in value):
         raise _InvalidTaskError(f"depends_on は整数のリストにしてください: {value!r}")
     return tuple(value)
+
+
+def _labels(value: object) -> tuple[str, ...]:
+    """Return the ``labels`` field: a list of distinct names that ``check_label`` keeps as they are."""
+    if not isinstance(value, list) or not all(_is_label(v) for v in value) or len(set(value)) != len(value):
+        raise _InvalidTaskError(f"labels は「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください: {value!r}")
+    return tuple(value)
+
+
+def _is_label(value: object) -> bool:
+    """Return whether ``value`` is a label name as written: ``check_label`` returns it unchanged."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return check_label(value) == value
+    except WorqueueError:
+        return False
 
 
 def _created(value: object) -> str:

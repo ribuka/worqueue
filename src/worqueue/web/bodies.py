@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from worqueue.store.ops import NewTask, TaskEdit
 from worqueue.store.task import MY_ASSIGNEE
 
-_NOT_NULL_EDIT_FIELDS = ("title", "status", "kind", "assignee", "depends_on", "body", "reason")
+_NOT_NULL_EDIT_FIELDS = ("title", "status", "kind", "assignee", "depends_on", "labels", "body", "reason")
 
 
 class _Body(BaseModel):
@@ -25,6 +25,7 @@ class NewTaskBody(_Body):
     assignee: str = MY_ASSIGNEE
     due: date | None = None
     depends_on: list[int] = []
+    labels: list[str] = []
     status: str = "todo"
     body: str = ""
 
@@ -42,6 +43,7 @@ class NewTaskBody(_Body):
             assignee=self.assignee,
             due=self.due,
             depends_on=tuple(self.depends_on),
+            labels=tuple(self.labels),
             status=self.status,
             body=self.body,
         )
@@ -51,7 +53,7 @@ class EditBody(_Body):
     """``PATCH /api/tasks/{id}``: the fields to change. A field left out keeps its value.
 
     ``due`` may be null (remove the due date); the other fields may not.
-    ``depends_on`` is the whole new list of dependencies.
+    ``depends_on`` is the whole new list of dependencies, ``labels`` of labels.
     """
 
     version: str
@@ -61,6 +63,7 @@ class EditBody(_Body):
     assignee: str | None = None
     due: date | None = None
     depends_on: list[int] | None = None
+    labels: list[str] | None = None
     body: str | None = None
     reason: str | None = None
 
@@ -78,9 +81,9 @@ class EditBody(_Body):
         Returns
         -------
         TaskEdit
-            The fields given, with ``due: null`` as ``clear_due``. ``depends_on`` is
-            passed whole: ``edit_task`` resolves it against the file it reads under
-            the lock, after checking the version.
+            The fields given, with ``due: null`` as ``clear_due``. ``depends_on`` and
+            ``labels`` are passed whole: ``edit_task`` resolves them against the file
+            it reads under the lock, after checking the version.
         """
         return TaskEdit(
             title=self.title,
@@ -90,6 +93,7 @@ class EditBody(_Body):
             due=self.due,
             clear_due="due" in self.model_fields_set and self.due is None,
             depends_on=None if self.depends_on is None else tuple(self.depends_on),
+            labels=None if self.labels is None else tuple(self.labels),
             body=self.body,
         )
 

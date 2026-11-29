@@ -469,8 +469,21 @@ def test_edit_task_reopens_a_done_task_left_in_the_queue_where_it_is(data: Path,
         TaskEdit(remove_depends_on=(1,), clear_depends_on=True),
         TaskEdit(depends_on=(1,), add_depends_on=(2,)),
         TaskEdit(depends_on=(), clear_depends_on=True),
+        TaskEdit(remove_labels=("バグ",), clear_labels=True),
+        TaskEdit(labels=("バグ",), add_labels=("調査",)),
+        TaskEdit(labels=(), remove_labels=("バグ",)),
+        TaskEdit(labels=(), clear_labels=True),
     ],
-    ids=["due", "depends_on", "whole-list-and-add", "whole-list-and-clear"],
+    ids=[
+        "due",
+        "depends_on",
+        "whole-list-and-add",
+        "whole-list-and-clear",
+        "labels",
+        "whole-labels-and-add",
+        "whole-labels-and-remove",
+        "whole-labels-and-clear",
+    ],
 )
 def test_edit_task_rejects_contradicting_options(data: Path, now: datetime, edit: TaskEdit) -> None:
     """``edit_task`` rejects setting and clearing the same field as a caller's error."""

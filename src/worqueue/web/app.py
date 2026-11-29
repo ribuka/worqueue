@@ -8,8 +8,9 @@ overwritten (409).
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -17,9 +18,11 @@ from worqueue.store.errors import StaleError, WorqueueError
 from worqueue.store.ops import (
     MoveTarget,
     add_task,
+    checked_filter,
     done_task,
     edit_task,
     list_done,
+    list_labels,
     list_queue,
     log_task,
     move_task,
@@ -32,7 +35,7 @@ from worqueue.web.bodies import DoneBody, EditBody, LogBody, MoveBody, NewTaskBo
 from worqueue.web.guard import RequestGuard
 
 STATIC = Path(__file__).parent / "static"
-# How many done tasks ``GET /api/done`` returns, the largest ID first.
+# How many matching done tasks ``GET /api/done`` returns, the largest ID first.
 DONE_SHOWN = 20
 
 
@@ -68,7 +71,7 @@ def create_app(data: Path, now: Callable[[], datetime]) -> FastAPI:
 
 
 def _add_read_routes(app: FastAPI, data: Path) -> None:
-    """Add the routes that read: the queue, the done tasks, and one task."""
+    """Add the routes that read: the queue, the done tasks, the labels, and one task."""
     # Versions are read before the content: a change in between makes them stale, never newer.
 
     @app.get("/api/queue")
@@ -83,15 +86,25 @@ def _add_read_routes(app: FastAPI, data: Path) -> None:
         }
 
     @app.get("/api/done")
-    def done() -> dict:
+    def done(
+        label: Annotated[list[str] | None, Query()] = None,
+        assignee: str | None = None,
+        kind: str | None = None,
+        q: str | None = None,
+    ) -> dict:
+        condition = checked_filter(labels=tuple(label or ()), assignee=assignee, kind=kind, search=q)
         versions = _task_versions(data, task_ids(data))
-        tasks = list_done(data)
+        tasks = [task for task in list_done(data) if condition.matches(task)]
         shown = tasks[:DONE_SHOWN]
         return {
             "tasks": [task.summary(None) for task in shown],
             "total": len(tasks),
             "task_versions": {str(task.id): versions.get(task.id, MISSING_VERSION) for task in shown},
         }
+
+    @app.get("/api/labels")
+    def labels() -> dict:
+        return {"labels": [{"name": name, "count": count} for name, count in list_labels(data)]}
 
     @app.get("/api/tasks/{task_id}")
     def task(task_id: int) -> dict:

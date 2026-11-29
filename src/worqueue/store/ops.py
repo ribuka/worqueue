@@ -1,8 +1,10 @@
-"""Operations on data/ (add, list, list_done, show, suggest, log, done, move, edit).
+"""Operations on data/ (add, list, list_done, list_labels, show, suggest, log, done, move, edit).
 
-Writing ones lock, read, write, and commit as one step.
+Writing ones lock, read, write, and commit as one step. ``TaskFilter`` is the
+condition that ``wq list`` and the done tasks of the Web UI narrow tasks by.
 """
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -24,6 +26,7 @@ from worqueue.store.task import (
     Task,
     append_history,
     body_of,
+    checked_labels,
     history_line,
     initial_markdown,
     read_task,
@@ -51,6 +54,8 @@ class NewTask:
         Due date.
     depends_on : tuple of int
         IDs of existing tasks this task waits for. Duplicates keep the first.
+    labels : tuple of str
+        Label names, checked as ``check_label`` does. Duplicates keep the first.
     status : str
         Initial status (``done`` is not allowed: it would not be in the queue).
     body : str
@@ -62,6 +67,7 @@ class NewTask:
     assignee: str = MY_ASSIGNEE
     due: date | None = None
     depends_on: tuple[int, ...] = ()
+    labels: tuple[str, ...] = ()
     status: str = "todo"
     body: str = ""
 
@@ -90,11 +96,12 @@ def add_task(
     Raises
     ------
     WorqueueError
-        If the title is invalid, a dependency does not exist, data/ is malformed,
+        If the title or a label is invalid, a dependency does not exist, data/ is malformed,
         git is unusable, the lock is not acquired, or the commit fails.
     """
     title = _one_line("タイトル", new.title)
     assignee = _one_line("担当", new.assignee)
+    labels = checked_labels(new.labels)
     if new.kind not in KINDS:
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {new.kind}")
     if new.status not in OPEN_STATUSES:
@@ -114,6 +121,7 @@ def add_task(
             assignee=assignee,
             due=new.due,
             depends_on=depends_on,
+            labels=labels,
             created=now.astimezone().replace(microsecond=0).isoformat(),
             markdown=initial_markdown(new.body.strip(), now),
         )
@@ -173,8 +181,141 @@ def list_done(data: Path) -> list[Task]:
     WorqueueError
         If a task file (of any status) is malformed.
     """
-    tasks = [read_task(data, task_id) for task_id in sorted(task_ids(data), reverse=True)]
-    return [task for task in tasks if task.status == "done"]
+    return [task for task in _all_tasks(data) if task.status == "done"]
+
+
+def list_labels(data: Path) -> list[tuple[str, int]]:
+    """Return the labels of all the tasks and how many tasks have each.
+
+    Reads only: takes no lock and creates nothing.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory. It may not exist.
+
+    Returns
+    -------
+    list of (str, int)
+        Each label of a task in ``tasks/`` (``done`` ones too) and the number of
+        tasks with it, in the order of the names.
+
+    Raises
+    ------
+    WorqueueError
+        If a task file is malformed.
+    """
+    counts = Counter(label for task in _all_tasks(data) for label in task.labels)
+    return sorted(counts.items())
+
+
+def _all_tasks(data: Path) -> list[Task]:
+    """Read every task file in ``tasks/``, the largest ID first."""
+    return [read_task(data, task_id) for task_id in sorted(task_ids(data), reverse=True)]
+
+
+@dataclass(frozen=True)
+class TaskFilter:
+    """A condition on tasks: a task matches when it meets every part given.
+
+    The values are not checked here; ``checked_filter`` checks what a person or an
+    agent typed.
+
+    Attributes
+    ----------
+    labels : tuple of str
+        Labels the task must all have.
+    assignee : str or None
+        The exact assignee.
+    kind : str or None
+        The kind.
+    status : str or None
+        The status.
+    search : str or None
+        Text the title must hold, compared after ``str.casefold``.
+    """
+
+    labels: tuple[str, ...] = ()
+    assignee: str | None = None
+    kind: str | None = None
+    status: str | None = None
+    search: str | None = None
+
+    def matches(self, task: Task) -> bool:
+        """Return whether ``task`` meets every part of the condition.
+
+        Parameters
+        ----------
+        task : Task
+            The task.
+
+        Returns
+        -------
+        bool
+            True if it has all ``labels``, equals each of ``assignee``, ``kind``,
+            and ``status`` given, and its title holds ``search`` (if given).
+        """
+        return (
+            all(label in task.labels for label in self.labels)
+            and self.assignee in (None, task.assignee)
+            and self.kind in (None, task.kind)
+            and self.status in (None, task.status)
+            and (self.search is None or self.search.casefold() in task.title.casefold())
+        )
+
+
+def checked_filter(
+    labels: tuple[str, ...] = (),
+    assignee: str | None = None,
+    kind: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+) -> TaskFilter:
+    """Return the condition for values a person or an agent typed, stripped and checked.
+
+    Parameters
+    ----------
+    labels : tuple of str
+        Labels. Surrounding whitespace is removed.
+    assignee : str or None
+        Assignee. Surrounding whitespace is removed.
+    kind : str or None
+        One of ``KINDS``.
+    status : str or None
+        One of ``OPEN_STATUSES``.
+    search : str or None
+        Text of the title. Surrounding whitespace is removed.
+
+    Returns
+    -------
+    TaskFilter
+        The condition.
+
+    Raises
+    ------
+    WorqueueError
+        If a label, the assignee, or the search text is empty after stripping, or
+        the kind or status is not one of its values.
+    """
+    if kind is not None and kind not in KINDS:
+        raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {kind}")
+    if status is not None and status not in OPEN_STATUSES:
+        raise WorqueueError(f"状態は {', '.join(OPEN_STATUSES)} のどれかにしてください: {status}")
+    return TaskFilter(
+        labels=tuple(_filled("ラベル", label) for label in labels),
+        assignee=None if assignee is None else _filled("担当", assignee),
+        kind=kind,
+        status=status,
+        search=None if search is None else _filled("検索の文字", search),
+    )
+
+
+def _filled(label: str, value: str) -> str:
+    """Return ``value`` stripped, or raise ``<label>が空です`` if nothing is left."""
+    stripped = value.strip()
+    if not stripped:
+        raise WorqueueError(f"{label}が空です")
+    return stripped
 
 
 def show_task(data: Path, task_id: int) -> tuple[Task, int | None]:
@@ -497,6 +638,17 @@ class TaskEdit:
         lock: IDs not in it are removed, and IDs not yet there are added (and
         checked) in order. Not with ``add_depends_on``, ``remove_depends_on``, or
         ``clear_depends_on``.
+    add_labels : tuple of str
+        Label names to add to the end of the labels, in order, unless already there.
+    remove_labels : tuple of str
+        Label names to take out of the labels. Not with ``clear_labels``.
+    clear_labels : bool
+        Start the labels from none (then ``add_labels`` replaces them).
+    labels : tuple of str or None
+        The whole new list of labels, resolved against the file read under the lock
+        as ``depends_on`` is. Not with ``add_labels``, ``remove_labels``, or
+        ``clear_labels``. Every label name of the edit is checked as
+        ``check_label`` does.
     body : str or None
         New body, replacing the Markdown before the history. Surrounding whitespace
         is removed; empty for none.
@@ -512,10 +664,14 @@ class TaskEdit:
     remove_depends_on: tuple[int, ...] = ()
     clear_depends_on: bool = False
     depends_on: tuple[int, ...] | None = None
+    add_labels: tuple[str, ...] = ()
+    remove_labels: tuple[str, ...] = ()
+    clear_labels: bool = False
+    labels: tuple[str, ...] | None = None
     body: str | None = None
 
 
-EDIT_FIELDS = ("title", "status", "kind", "assignee", "due", "depends_on", "body")
+EDIT_FIELDS = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "body")
 
 
 @dataclass(frozen=True)
@@ -547,6 +703,7 @@ _FIELD_LABELS = {
     "assignee": "担当",
     "due": "期限",
     "depends_on": "依存先",
+    "labels": "ラベル",
 }
 
 
@@ -594,18 +751,23 @@ def edit_task(
     Raises
     ------
     WorqueueError
-        If a value is invalid, a dependency to add is the task itself, does not
+        If a value or a label name is invalid, a label is both added and removed,
+        a dependency to add is the task itself, does not
         exist, or makes a cycle, the task does not exist, data/ is malformed, git is
         unusable, the lock is not acquired, or the commit fails.
         ``StaleError`` (a subclass) if a file of ``expected`` changed.
     ValueError
         If ``edit`` sets both ``due`` and ``clear_due``, both ``remove_depends_on``
-        and ``clear_depends_on``, or ``depends_on`` with another dependency option.
+        and ``clear_depends_on``, or ``depends_on`` with another dependency option,
+        or the same for the labels.
     """
     edit = replace(
         edit,
         title=_optional_one_line("タイトル", edit.title),
         assignee=_optional_one_line("担当", edit.assignee),
+        add_labels=checked_labels(edit.add_labels),
+        remove_labels=checked_labels(edit.remove_labels),
+        labels=None if edit.labels is None else checked_labels(edit.labels),
     )
     reason = _optional_one_line("理由", reason)
     edit = replace(edit, body=_checked_body(edit.body))
@@ -613,7 +775,7 @@ def edit_task(
 
     def prepare() -> tuple[EditResult, _Change | None]:
         task = _existing_task(data, task_id)
-        resolved = _resolved_dependencies(edit, task.depends_on)
+        resolved = _resolved(edit, task)
         _check_new_dependencies(data, task_id, resolved.add_depends_on)
         edited = _edited(task, resolved)
         changed = tuple(name for name in EDIT_FIELDS if _field_value(task, name) != _field_value(edited, name))
@@ -657,17 +819,63 @@ def _check_edit_options(edit: TaskEdit) -> None:
     """Raise if ``edit`` has an invalid status or kind, or contradicting options."""
     if edit.due is not None and edit.clear_due:
         raise ValueError("TaskEdit cannot set both due and clear_due")
-    if edit.remove_depends_on and edit.clear_depends_on:
-        raise ValueError("TaskEdit cannot set both remove_depends_on and clear_depends_on")
-    if edit.depends_on is not None and (edit.add_depends_on or edit.remove_depends_on or edit.clear_depends_on):
-        raise ValueError("TaskEdit cannot set depends_on with another dependency option")
+    _check_list_options(
+        "depends_on",
+        _dependency_change(edit),
+        lambda dependency: f"タスク {dependency} を依存先に足しつつ外すことはできません",
+    )
+    _check_list_options("labels", _label_change(edit), lambda label: f"ラベル {label} を足しつつ外すことはできません")
     if edit.status is not None and edit.status not in OPEN_STATUSES:
         raise WorqueueError(f"状態は {', '.join(OPEN_STATUSES)} のどれかにしてください: {edit.status}")
     if edit.kind is not None and edit.kind not in KINDS:
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {edit.kind}")
-    for dependency in edit.add_depends_on:
-        if dependency in edit.remove_depends_on:
-            raise WorqueueError(f"タスク {dependency} を依存先に足しつつ外すことはできません")
+
+
+@dataclass(frozen=True)
+class _ListEdit[T]:
+    """How ``TaskEdit`` changes one list field (``depends_on`` or ``labels``).
+
+    Attributes
+    ----------
+    add : tuple
+        Items to add to the end, in order, unless already there.
+    remove : tuple
+        Items to take out.
+    clear : bool
+        Start from an empty list.
+    whole : tuple or None
+        The whole new list, resolved against the file read under the lock.
+    """
+
+    add: tuple[T, ...]
+    remove: tuple[T, ...]
+    clear: bool
+    whole: tuple[T, ...] | None
+
+
+def _dependency_change(edit: TaskEdit) -> _ListEdit[int]:
+    """Return how ``edit`` changes ``depends_on``."""
+    return _ListEdit(edit.add_depends_on, edit.remove_depends_on, edit.clear_depends_on, edit.depends_on)
+
+
+def _label_change(edit: TaskEdit) -> _ListEdit[str]:
+    """Return how ``edit`` changes ``labels``."""
+    return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels)
+
+
+def _check_list_options[T](field: str, change: _ListEdit[T], conflict: Callable[[T], str]) -> None:
+    """Raise if ``change`` has contradicting options for ``field``.
+
+    ``ValueError`` for options a caller must not combine; ``WorqueueError`` with
+    ``conflict(item)`` for an item both added and removed.
+    """
+    if change.remove and change.clear:
+        raise ValueError(f"TaskEdit cannot set both remove_{field} and clear_{field}")
+    if change.whole is not None and (change.add or change.remove or change.clear):
+        raise ValueError(f"TaskEdit cannot set {field} with another {field} option")
+    for item in change.add:
+        if item in change.remove:
+            raise WorqueueError(conflict(item))
 
 
 def _check_new_dependencies(data: Path, task_id: int, dependencies: tuple[int, ...]) -> None:
@@ -711,29 +919,34 @@ def _edited(task: Task, edit: TaskEdit) -> Task:
         kind=task.kind if edit.kind is None else edit.kind,
         assignee=task.assignee if edit.assignee is None else edit.assignee,
         due=None if edit.clear_due else task.due if edit.due is None else edit.due,
-        depends_on=_edited_dependencies(task.depends_on, edit),
+        depends_on=_edited_list(task.depends_on, _dependency_change(edit)),
+        labels=_edited_list(task.labels, _label_change(edit)),
         markdown=markdown,
     )
 
 
-def _resolved_dependencies(edit: TaskEdit, current: tuple[int, ...]) -> TaskEdit:
-    """Return ``edit`` with ``depends_on`` turned into the IDs to remove from and add to ``current``."""
-    if edit.depends_on is None:
-        return edit
-    return replace(
-        edit,
-        depends_on=None,
-        add_depends_on=tuple(i for i in edit.depends_on if i not in current),
-        remove_depends_on=tuple(i for i in current if i not in edit.depends_on),
-    )
+def _resolved(edit: TaskEdit, task: Task) -> TaskEdit:
+    """Return ``edit`` with the whole ``depends_on`` and ``labels`` turned into the items to remove and add."""
+    if edit.depends_on is not None:
+        add, remove = _difference(edit.depends_on, task.depends_on)
+        edit = replace(edit, depends_on=None, add_depends_on=add, remove_depends_on=remove)
+    if edit.labels is not None:
+        add, remove = _difference(edit.labels, task.labels)
+        edit = replace(edit, labels=None, add_labels=add, remove_labels=remove)
+    return edit
 
 
-def _edited_dependencies(depends_on: tuple[int, ...], edit: TaskEdit) -> tuple[int, ...]:
-    """Return the dependencies after ``edit``: clear, remove, then add the missing ones in order."""
-    if not (edit.clear_depends_on or edit.remove_depends_on or edit.add_depends_on):
-        return depends_on
-    kept = () if edit.clear_depends_on else tuple(i for i in depends_on if i not in edit.remove_depends_on)
-    return kept + tuple(dict.fromkeys(i for i in edit.add_depends_on if i not in kept))
+def _difference[T](whole: tuple[T, ...], current: tuple[T, ...]) -> tuple[tuple[T, ...], tuple[T, ...]]:
+    """Return the items of ``whole`` not in ``current`` (to add) and of ``current`` not in ``whole`` (to remove)."""
+    return tuple(i for i in whole if i not in current), tuple(i for i in current if i not in whole)
+
+
+def _edited_list[T](current: tuple[T, ...], change: _ListEdit[T]) -> tuple[T, ...]:
+    """Return a list field after ``change``: clear, remove, then add the missing items in order."""
+    if not (change.clear or change.remove or change.add):
+        return current
+    kept = () if change.clear else tuple(i for i in current if i not in change.remove)
+    return kept + tuple(dict.fromkeys(i for i in change.add if i not in kept))
 
 
 def _field_value(task: Task, name: str) -> object:
@@ -749,7 +962,7 @@ def _describe_change(name: str, before: Task, after: Task) -> str:
 
 
 def _field_text(value: object) -> str:
-    """Return a field's value as text: ``なし`` for none, IDs joined by ``, ``."""
+    """Return a field's value as text: ``なし`` for none, IDs or label names joined by ``, ``."""
     if value is None or value == ():
         return "なし"
     if isinstance(value, tuple):
