@@ -22,13 +22,13 @@ from fastapi.staticfiles import StaticFiles
 from worqueue.store.errors import StaleError, WorqueueError
 from worqueue.store.labels import labels_path
 from worqueue.store.ops import (
-    LinkEdit,
     MoveTarget,
     add_task,
     checked_filter,
     close_task,
+    delete_label,
     dependency_tasks,
-    edit_label_links,
+    edit_label,
     edit_task,
     graph_tasks,
     list_closed,
@@ -36,6 +36,7 @@ from worqueue.store.ops import (
     list_queue,
     log_task,
     move_task,
+    rename_label,
     show_label,
     show_task,
     suggest_queue,
@@ -58,7 +59,9 @@ from worqueue.store.versions import (
 from worqueue.web.bodies import (
     CloseBody,
     EditBody,
-    LabelLinksBody,
+    LabelDeleteBody,
+    LabelEditBody,
+    LabelRenameBody,
     LogBody,
     MoveBody,
     NewTaskBody,
@@ -105,6 +108,7 @@ def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = 
 
     _add_read_routes(app, data, now)
     _add_write_routes(app, data, now)
+    _add_label_write_routes(app, data)
     _add_open_route(app, data, SystemOpener() if opener is None else opener)
     return app
 
@@ -195,7 +199,7 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
 
 
 def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
-    """Add the routes that write: add, edit, log, close, and move."""
+    """Add the routes that write a task: add, edit, log, close, and move."""
 
     def task_file(task_id: int, version: str) -> tuple[FileVersion, ...]:
         return (FileVersion(task_path(data, task_id), version),)
@@ -229,11 +233,28 @@ def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> 
         moved, start, end = move_task(data, task_id, target, None, now(), expected=expected)
         return {"task": moved.summary(end), "from": start}
 
+
+def _add_label_write_routes(app: FastAPI, data: Path) -> None:
+    """Add the routes that write a label: edit (its links and color), rename, and delete."""
+
+    def labels_file(version: str) -> tuple[FileVersion, ...]:
+        return (FileVersion(labels_path(data), version),)
+
     @app.patch("/api/labels/{name:path}")
-    def edit_label(name: str, body: LabelLinksBody) -> dict:
-        expected = (FileVersion(labels_path(data), body.version),)
-        links, _ = edit_label_links(data, name, LinkEdit(links=body.to_links()), expected=expected)
-        return {"name": name.strip(), "links": [link.summary() for link in links]}
+    def edit_one_label(name: str, body: LabelEditBody) -> dict:
+        settings, _ = edit_label(data, name, body.to_edit(), expected=labels_file(body.version))
+        return {"name": name.strip(), "links": [link.summary() for link in settings.links], "color": settings.color}
+
+    # The JSON of ``wq label rename --json`` and ``wq label delete --json``.
+    @app.post("/api/labels/{name:path}/rename")
+    def rename(name: str, body: LabelRenameBody) -> dict:
+        tasks, _ = rename_label(data, name, body.name, body.merge, expected=labels_file(body.version))
+        return {"label": show_label(data, body.name).summary(), "tasks": tasks}
+
+    @app.post("/api/labels/{name:path}/delete")
+    def delete(name: str, body: LabelDeleteBody) -> dict:
+        tasks = delete_label(data, name, expected=labels_file(body.version))
+        return {"name": name.strip(), "tasks": tasks}
 
 
 def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:

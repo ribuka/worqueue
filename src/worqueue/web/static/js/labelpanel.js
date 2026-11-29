@@ -1,7 +1,7 @@
 // The label panel that the label chips of the detail panel open: the label's links to open and the way to edit it.
 
 import { settingsHash } from "./filter.js";
-import { labelChip, labelColor } from "./labels.js";
+import { labelChip, paintChip, withLabelColors } from "./labels.js";
 import { showLinks } from "./links.js";
 
 // Wires the label panel (`<div id="label-panel" class="menu-body">`, made here) and returns {chips(names)}: the
@@ -33,7 +33,7 @@ export function createLabelPanel({ load, onOpen, onError }) {
     });
     panel.replaceChildren(head, list, edit);
     menu.append(panel);
-    const { labels, version } = await load();
+    const { labels, version } = await withLabelColors(load());
     if (mine !== opens) return;
     const links = labels.find((label) => label.name === name)?.links ?? [];
     showLinks(list, links, (index, action) => onOpen(name, version, index, action));
@@ -43,7 +43,7 @@ export function createLabelPanel({ load, onOpen, onError }) {
     const menu = document.createElement("details");
     menu.className = "menu label-menu";
     const summary = document.createElement("summary");
-    summary.className = `label label-${labelColor(name)}`;
+    paintChip(summary, name);
     summary.textContent = name;
     menu.append(summary);
     menu.addEventListener("toggle", () => {

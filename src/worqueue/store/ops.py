@@ -1,7 +1,8 @@
-"""Operations on data/: tasks (add, list, show, log, close, move, edit, ...) and labels (list, show, edit links).
+"""Operations on data/: tasks (add, list, show, log, close, move, edit, ...) and labels (list, show, edit, rename, delete).
 
 The task ones are add, list(_closed), show, dependency_tasks, suggest, graph, log,
-close, move, and edit; the label ones list_labels, show_label, and edit_label_links.
+close, move, and edit; the label ones list_labels, show_label, existing_label,
+edit_label (links and color), rename_label, and delete_label.
 Writing ones lock, read, write, and commit as one step. ``TaskFilter`` is the
 condition that ``wq list`` and the closed tasks of the Web UI narrow tasks by.
 """
@@ -14,9 +15,9 @@ from pathlib import Path
 from typing import Literal
 
 from worqueue.store.config import load_config
-from worqueue.store.errors import WorqueueError
+from worqueue.store.errors import LabelExistsError, WorqueueError
 from worqueue.store.ids import next_id, write_next_id
-from worqueue.store.labels import read_label_links, write_label_links
+from worqueue.store.labels import LabelSettings, check_color, read_labels, write_labels
 from worqueue.store.lock import LOCK_TIMEOUT_SECONDS, write_lock
 from worqueue.store.queue import read_queue, write_queue
 from worqueue.store.repo import check_git, commit, ensure_repo
@@ -208,7 +209,7 @@ def list_closed(data: Path) -> list[Task]:
 
 @dataclass(frozen=True)
 class Label:
-    """A label: how many tasks have it, and its links.
+    """A label: how many tasks have it, its links, and its color.
 
     Attributes
     ----------
@@ -218,11 +219,14 @@ class Label:
         The number of tasks in ``tasks/`` (closed ones too) with it.
     links : tuple of Link
         Its links in ``labels.yml``, in their order.
+    color : str or None
+        Its color in ``labels.yml`` (``#rrggbb``), or None.
     """
 
     name: str
     count: int
     links: tuple[Link, ...]
+    color: str | None
 
     def summary(self) -> dict[str, object]:
         """Return the label's JSON object.
@@ -230,13 +234,19 @@ class Label:
         Returns
         -------
         dict
-            ``{"name", "count", "links"}``, each link as ``Link.summary`` returns it.
+            ``{"name", "count", "links", "color"}``, each link as ``Link.summary``
+            returns it.
         """
-        return {"name": self.name, "count": self.count, "links": [link.summary() for link in self.links]}
+        return {
+            "name": self.name,
+            "count": self.count,
+            "links": [link.summary() for link in self.links],
+            "color": self.color,
+        }
 
 
 def list_labels(data: Path) -> list[Label]:
-    """Return the labels of all the tasks and of ``labels.yml``, with how many tasks have each and their links.
+    """Return the labels of all the tasks and of ``labels.yml``, with how many tasks have each, their links and color.
 
     Reads only: takes no lock and creates nothing.
 
@@ -248,8 +258,8 @@ def list_labels(data: Path) -> list[Label]:
     Returns
     -------
     list of Label
-        Each label of a task in ``tasks/`` (closed ones too) or with links in
-        ``labels.yml`` (a count of 0 when no task has it), in the order of the names.
+        Each label of a task in ``tasks/`` (closed ones too) or in ``labels.yml``
+        (a count of 0 when no task has it), in the order of the names.
 
     Raises
     ------
@@ -257,12 +267,12 @@ def list_labels(data: Path) -> list[Label]:
         If a task file or ``labels.yml`` is malformed.
     """
     counts = Counter(label for task in _all_tasks(data) for label in task.labels)
-    links = read_label_links(data)
-    return [Label(name, counts[name], links.get(name, ())) for name in sorted(counts.keys() | links.keys())]
+    labels = read_labels(data)
+    return [_label(name, counts[name], labels) for name in sorted(counts.keys() | labels.keys())]
 
 
 def show_label(data: Path, name: str) -> Label:
-    """Return one label, with how many tasks have it and its links.
+    """Return one label, with how many tasks have it, its links and color.
 
     Reads only: takes no lock and creates nothing.
 
@@ -272,7 +282,8 @@ def show_label(data: Path, name: str) -> Label:
         The data/ directory. It may not exist.
     name : str
         The label's name, checked as ``check_label`` does. A name that no task has
-        and ``labels.yml`` does not hold is a label with a count of 0 and no links.
+        and ``labels.yml`` does not hold is a label with a count of 0, no links,
+        and no color.
 
     Returns
     -------
@@ -285,8 +296,18 @@ def show_label(data: Path, name: str) -> Label:
         If the name is invalid, or a task file or ``labels.yml`` is malformed.
     """
     name = check_label(name)
-    count = sum(name in task.labels for task in _all_tasks(data))
-    return Label(name, count, read_label_links(data).get(name, ()))
+    return _label(name, _count(name, _all_tasks(data)), read_labels(data))
+
+
+def _count(name: str, tasks: list[Task]) -> int:
+    """Return how many of ``tasks`` have the label ``name``."""
+    return sum(name in task.labels for task in tasks)
+
+
+def _label(name: str, count: int, labels: dict[str, LabelSettings]) -> Label:
+    """Return the label ``name`` that ``count`` tasks have, with its links and color of ``labels.yml`` as read."""
+    settings = labels.get(name, LabelSettings())
+    return Label(name, count, settings.links, settings.color)
 
 
 def _all_tasks(data: Path) -> list[Task]:
@@ -1062,7 +1083,7 @@ def _label_change(edit: TaskEdit) -> _ListEdit[str, str]:
     return _ListEdit(edit.add_labels, edit.remove_labels, edit.clear_labels, edit.labels, _itself)
 
 
-def _link_change(edit: "TaskEdit | LinkEdit") -> _ListEdit[Link, str]:
+def _link_change(edit: "TaskEdit | LabelEdit") -> _ListEdit[Link, str]:
     """Return how ``edit`` changes ``links``."""
     return _ListEdit(edit.add_links, edit.remove_links, edit.clear_links, edit.links, _link_location)
 
@@ -1141,7 +1162,7 @@ def _resolved(edit: TaskEdit, task: Task) -> TaskEdit:
     return _resolved_links(edit, task.links)
 
 
-def _resolved_links[E: (TaskEdit, LinkEdit)](edit: E, current: tuple[Link, ...]) -> E:
+def _resolved_links[E: (TaskEdit, LabelEdit)](edit: E, current: tuple[Link, ...]) -> E:
     """Return ``edit`` with the whole ``links`` turned into what to remove from ``current`` and add."""
     if edit.links is None:
         return edit
@@ -1198,8 +1219,8 @@ def _field_text(value: object) -> str:
 
 
 @dataclass(frozen=True)
-class LinkEdit:
-    """How ``edit_label_links`` changes a label's links, as ``TaskEdit`` changes a task's.
+class LabelEdit:
+    """How ``edit_label`` changes a label's links (as ``TaskEdit`` changes a task's) and color.
 
     Attributes
     ----------
@@ -1213,23 +1234,34 @@ class LinkEdit:
     links : tuple of Link or None
         The whole new list of links, resolved against the file read under the lock
         as ``TaskEdit.links`` is. Not with the other three.
+    color : str or None
+        The new color, checked as ``check_color`` does; None keeps it.
+    clear_color : bool
+        Take the color out (back to the one the Web UI picks from the name). Not
+        with ``color``.
     """
 
     add_links: tuple[Link, ...] = ()
     remove_links: tuple[str, ...] = ()
     clear_links: bool = False
     links: tuple[Link, ...] | None = None
+    color: str | None = None
+    clear_color: bool = False
 
 
-def edit_label_links(
+# The text of each part of a label that ``edit_label`` changes, in the order they are joined.
+LABEL_CHANGES = {"links": "リンクを変更", "color": "色を変更"}
+
+
+def edit_label(
     data: Path,
     name: str,
-    change: LinkEdit,
+    change: LabelEdit,
     lock_timeout: float = LOCK_TIMEOUT_SECONDS,
     *,
     expected: tuple[FileVersion, ...] = (),
-) -> tuple[tuple[Link, ...], bool]:
-    """Change a label's links in ``labels.yml`` and commit it.
+) -> tuple[LabelSettings, tuple[str, ...]]:
+    """Change a label's links and color in ``labels.yml`` and commit it.
 
     Changing nothing writes and commits nothing. No task's history is written.
 
@@ -1239,9 +1271,9 @@ def edit_label_links(
         The data/ directory.
     name : str
         The label's name, checked as ``check_label`` does. No task needs to have it.
-    change : LinkEdit
-        How to change the links. Every link and location is checked as
-        ``check_link`` does.
+    change : LabelEdit
+        How to change the links and the color. Every link and location is checked
+        as ``check_link`` does.
     lock_timeout : float
         Seconds to wait for the write lock.
     expected : tuple of FileVersion
@@ -1249,35 +1281,45 @@ def edit_label_links(
 
     Returns
     -------
-    tuple of (tuple of Link, bool)
-        The label's links after the change, and whether they changed.
+    tuple of (LabelSettings, tuple of str)
+        The label's links and color after the change, and the keys of
+        ``LABEL_CHANGES`` that changed, in its order (none when nothing changed).
 
     Raises
     ------
     WorqueueError
-        If the name or a link is invalid, a location is both added and removed,
-        ``labels.yml`` is malformed, git is unusable, the lock is not acquired, or
-        the commit fails. ``StaleError`` (a subclass) if a file of ``expected`` changed.
+        If the name, a link, or the color is invalid, a location is both added and
+        removed, ``labels.yml`` is malformed, git is unusable, the lock is not
+        acquired, or the commit fails. ``StaleError`` (a subclass) if a file of
+        ``expected`` changed.
     ValueError
-        If ``change`` sets both ``remove_links`` and ``clear_links``, or ``links``
-        with another option.
+        If ``change`` sets both ``remove_links`` and ``clear_links``, ``links``
+        with another link option, or both ``color`` and ``clear_color``.
     """
     name = check_label(name)
+    if change.color is not None and change.clear_color:
+        raise ValueError("color and clear_color are exclusive")
     change = replace(
         change,
         add_links=checked_links(change.add_links),
         remove_links=tuple(dict.fromkeys(check_link(url).url for url in change.remove_links)),
         links=None if change.links is None else checked_links(change.links),
+        color=None if change.color is None else check_color(change.color),
     )
     _check_list_options("links", _link_change(change), _link_conflict)
 
-    def prepare() -> tuple[tuple[tuple[Link, ...], bool], _Change | None]:
-        labels = read_label_links(data)
-        current = labels.get(name, ())
-        links = _edited_list(current, _link_change(_resolved_links(change, current)))
-        if links == current:
-            return (current, False), None
-        return (links, True), _Change(lambda: [write_label_links(data, {**labels, name: links})], f"label {name}: リンクを変更")
+    def prepare() -> tuple[tuple[LabelSettings, tuple[str, ...]], _Change | None]:
+        labels = read_labels(data)
+        current = labels.get(name, LabelSettings())
+        after = LabelSettings(
+            _edited_list(current.links, _link_change(_resolved_links(change, current.links))),
+            None if change.clear_color else change.color or current.color,
+        )
+        changed = tuple(key for key in LABEL_CHANGES if getattr(after, key) != getattr(current, key))
+        if not changed:
+            return (current, ()), None
+        message = f"label {name}: {'、'.join(LABEL_CHANGES[key] for key in changed)}"
+        return (after, changed), _Change(lambda: [write_labels(data, {**labels, name: after})], message)
 
     return _write_locked(data, lock_timeout, prepare, expected)
 
@@ -1285,6 +1327,192 @@ def edit_label_links(
 def _link_conflict(url: str) -> str:
     """Return the error of a link's location both added and removed."""
     return f"リンク {url} を足しつつ外すことはできません"
+
+
+def rename_label(
+    data: Path,
+    old: str,
+    new: str,
+    merge: bool,
+    lock_timeout: float = LOCK_TIMEOUT_SECONDS,
+    *,
+    expected: tuple[FileVersion, ...] = (),
+) -> tuple[list[int], bool]:
+    """Rename a label on every task (closed ones too) and in ``labels.yml``, in one commit.
+
+    A task that has both names keeps ``new`` where it is and loses ``old``; the
+    others get ``new`` where ``old`` was. Merging into a label of ``labels.yml``
+    puts the links of ``old`` whose location ``new`` lacks after those of ``new``,
+    and keeps the color of ``new`` (that of ``old`` when ``new`` has none). No
+    task's history is written. The same name writes and commits nothing.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory.
+    old : str
+        The label's name, checked as ``check_label`` does.
+    new : str
+        Its new name, checked as ``check_label`` does.
+    merge : bool
+        Whether ``new`` may already be a label (then the two become one).
+    lock_timeout : float
+        Seconds to wait for the write lock.
+    expected : tuple of FileVersion
+        Versions of the files the caller read, checked under the lock first. The
+        task files are not checked: they are read again under the lock.
+
+    Returns
+    -------
+    tuple of (list of int, bool)
+        The IDs of the tasks changed, the smallest first, and whether ``new`` was
+        already a label (the two were merged).
+
+    Raises
+    ------
+    WorqueueError
+        If a name is invalid, ``old`` is not a label, a task file or ``labels.yml``
+        is malformed, git is unusable, the lock is not acquired, or the commit
+        fails. ``LabelExistsError`` (a subclass) if ``new`` is a label and ``merge``
+        is false; ``StaleError`` (a subclass) if a file of ``expected`` changed.
+    """
+    old = check_label(old)
+    new = check_label(new)
+    if new == old:
+        return [], False
+
+    def prepare() -> tuple[tuple[list[int], bool], _Change | None]:
+        tasks = _all_tasks(data)
+        labels = read_labels(data)
+        _check_label_exists(old, tasks, labels)
+        exists = new in labels or any(new in task.labels for task in tasks)
+        if exists and not merge:
+            raise LabelExistsError(f"ラベル {new} はもうあります")
+        changed = [replace(task, labels=_renamed(task.labels, old, new)) for task in tasks if old in task.labels]
+        kept = None
+        if old in labels:
+            kept = {label: settings for label, settings in labels.items() if label != old}
+            kept[new] = _merged(labels.get(new, LabelSettings()), labels[old])
+        ids, change = _label_tasks_change(data, changed, kept, f"label {'merge' if exists else 'rename'} {old} → {new}")
+        return (ids, exists), change
+
+    return _write_locked(data, lock_timeout, prepare, expected)
+
+
+def delete_label(
+    data: Path,
+    name: str,
+    lock_timeout: float = LOCK_TIMEOUT_SECONDS,
+    *,
+    expected: tuple[FileVersion, ...] = (),
+) -> list[int]:
+    """Take a label off every task (closed ones too) and out of ``labels.yml``, in one commit.
+
+    No task's history is written.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory.
+    name : str
+        The label's name, checked as ``check_label`` does.
+    lock_timeout : float
+        Seconds to wait for the write lock.
+    expected : tuple of FileVersion
+        Versions of the files the caller read, checked under the lock first.
+
+    Returns
+    -------
+    list of int
+        The IDs of the tasks changed, the smallest first.
+
+    Raises
+    ------
+    WorqueueError
+        If the name is invalid or not a label, a task file or ``labels.yml`` is
+        malformed, git is unusable, the lock is not acquired, or the commit fails.
+        ``StaleError`` (a subclass) if a file of ``expected`` changed.
+    """
+    name = check_label(name)
+
+    def prepare() -> tuple[list[int], _Change | None]:
+        tasks = _all_tasks(data)
+        labels = read_labels(data)
+        _check_label_exists(name, tasks, labels)
+        changed = [
+            replace(task, labels=tuple(label for label in task.labels if label != name))
+            for task in tasks
+            if name in task.labels
+        ]
+        kept = {label: settings for label, settings in labels.items() if label != name} if name in labels else None
+        return _label_tasks_change(data, changed, kept, f"label delete {name}")
+
+    return _write_locked(data, lock_timeout, prepare, expected)
+
+
+def existing_label(data: Path, name: str) -> Label:
+    """Return a label as ``show_label`` does, or raise if no task has it and ``labels.yml`` does not hold it.
+
+    Reads only: takes no lock and creates nothing.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory. It may not exist.
+    name : str
+        The label's name, checked as ``check_label`` does.
+
+    Returns
+    -------
+    Label
+        The label.
+
+    Raises
+    ------
+    WorqueueError
+        If the name is invalid or not a label (``ラベル <名前> がありません``), or a
+        task file or ``labels.yml`` is malformed.
+    """
+    name = check_label(name)
+    tasks = _all_tasks(data)
+    labels = read_labels(data)
+    _check_label_exists(name, tasks, labels)
+    return _label(name, _count(name, tasks), labels)
+
+
+def _check_label_exists(name: str, tasks: list[Task], labels: dict[str, LabelSettings]) -> None:
+    """Raise ``ラベル <名前> がありません`` unless a task has the label or ``labels.yml`` holds it."""
+    if name not in labels and _count(name, tasks) == 0:
+        raise WorqueueError(f"ラベル {name} がありません")
+
+
+def _renamed(labels: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:
+    """Return a task's labels with ``old`` renamed to ``new``: in its place, or taken out when ``new`` is there."""
+    if new in labels:
+        return tuple(label for label in labels if label != old)
+    return tuple(new if label == old else label for label in labels)
+
+
+def _merged(kept: LabelSettings, merged: LabelSettings) -> LabelSettings:
+    """Return ``kept`` with the links of ``merged`` whose location it lacks, and the color of ``merged`` if it has none."""
+    locations = {link.url for link in kept.links}
+    links = kept.links + tuple(link for link in merged.links if link.url not in locations)
+    return LabelSettings(links, merged.color if kept.color is None else kept.color)
+
+
+def _label_tasks_change(
+    data: Path, tasks: list[Task], labels: dict[str, LabelSettings] | None, message: str
+) -> tuple[list[int], "_Change"]:
+    """Return the IDs of ``tasks`` and the change that writes them and, unless None, ``labels.yml``."""
+    tasks = sorted(tasks, key=lambda task: task.id)
+
+    def write() -> list[Path]:
+        written = [write_task(data, task) for task in tasks]
+        if labels is not None:
+            written.append(write_labels(data, labels))
+        return written
+
+    return [task.id for task in tasks], _Change(write, message)
 
 
 def _optional_one_line(label: str, value: str | None) -> str | None:

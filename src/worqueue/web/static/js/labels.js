@@ -1,7 +1,9 @@
-// Draws label chips, colored from their names, and the checklist that picks labels (the filter bar's and the
-// detail panel's).
+// Draws label chips, colored as labels.yml says or else from their names, and the checklist that picks labels (the
+// filter bar's and the detail panel's).
 
 const COLORS = 8;
+// The color of each label that has one in labels.yml (#rrggbb), from the latest GET /api/labels read.
+let colors = new Map();
 
 // Returns the index (0 to 7) of a label's color: the 32-bit FNV-1a of the name over its UTF-16 code units, modulo 8.
 export function labelColor(name) {
@@ -12,11 +14,52 @@ export function labelColor(name) {
   return hash % COLORS;
 }
 
+// The lightness under which a chip's text is white, as GitHub's labels have it.
+const WHITE_TEXT_BELOW = 0.453;
+
+// Returns the text color of a chip on the background `color` (#rrggbb), as GitHub's labels pick it: white when the
+// lightness (0.2126 R + 0.7152 G + 0.0722 B, of the sRGB values as they are, over 255) is under 0.453, else black.
+export function chipTextColor(color) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const lightness = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return lightness < WHITE_TEXT_BELOW ? "#ffffff" : "#000000";
+}
+
+// Counts the reads of GET /api/labels passed to withLabelColors, and the latest one whose colors are kept.
+let readsStarted = 0;
+let readKept = 0;
+
+// Waits for `read` (a Promise of GET /api/labels, just started) and returns its answer. Its colors are kept for the
+// chips drawn from now on, and the chips already on the page (drawn before the labels were read) are painted again;
+// unless a read started later, by any caller, has already been kept: an older answer that arrives late never puts
+// back the colors from before a change.
+export async function withLabelColors(read) {
+  const mine = ++readsStarted;
+  const answer = await read;
+  if (mine > readKept) {
+    readKept = mine;
+    colors = new Map(answer.labels.filter((l) => l.color !== null).map((l) => [l.name, l.color]));
+    for (const chip of document.querySelectorAll("[data-chip]")) paintChip(chip, chip.dataset.chip);
+  }
+  return answer;
+}
+
+// Makes `element` the chip of the label `name`: with the label's color of labels.yml as its background and the text
+// color that reads on it, or else the class label-<n> of the color from its name.
+export function paintChip(element, name) {
+  const color = colors.get(name);
+  element.dataset.chip = name;
+  element.classList.add("label");
+  for (let i = 0; i < COLORS; i++) element.classList.toggle(`label-${i}`, color === undefined && i === labelColor(name));
+  element.style.backgroundColor = color ?? "";
+  element.style.color = color === undefined ? "" : chipTextColor(color);
+}
+
 // Returns one chip. With `onClick`, it is a button that runs `onClick(name)` and keeps the click from reaching
 // the row or card around it.
 export function labelChip(name, onClick = null) {
   const chip = document.createElement(onClick === null ? "span" : "button");
-  chip.className = `label label-${labelColor(name)}`;
+  paintChip(chip, name);
   chip.textContent = name;
   if (onClick !== null) {
     chip.type = "button";

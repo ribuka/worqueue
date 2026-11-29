@@ -531,13 +531,13 @@ details.task-menu > .menu-body {
   color: GrayText;
 }
 
-.unsaved-dialog {
+.confirm-dialog {
   max-width: 360px;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 
-.unsaved-dialog h2 {
+.confirm-dialog h2 {
   margin: 0;
   font-size: 16px;
 }
@@ -895,6 +895,24 @@ button.danger {
 
 .label-link-add input {
   min-width: 0;
+}
+
+/* The name and the color of the label editor: an input and its button in a row. */
+.label-name-field,
+.label-color-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.label-name-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.label-delete {
+  align-self: flex-start;
+  margin-top: 6px;
 }
 
 /* The label chips of the detail panel to read: each opens the label panel under it. */

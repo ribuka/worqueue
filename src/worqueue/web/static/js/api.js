@@ -42,16 +42,25 @@ export const getClosed = (filter, page) => request("GET", `/api/closed?${closedQ
 // out of it by ID, with a null position) and the IDs of the dependencies without a file.
 export const getGraph = () => request("GET", "/api/graph");
 
-// Returns {labels: [{name, count, links}], version}: every label of the tasks (closed ones too) and of labels.yml
-// (a count of 0 when no task has it), in the order of the names, with its links ([{url, title}]); and the version of
-// labels.yml.
+// Returns {labels: [{name, count, links, color}], version}: every label of the tasks (closed ones too) and of
+// labels.yml (a count of 0 when no task has it), in the order of the names, with its links ([{url, title}]) and color
+// (#rrggbb or null); and the version of labels.yml.
 export const getLabels = () => request("GET", "/api/labels");
 
 // The path of a label's routes: its name percent-encoded, "/" too (the server takes the name as a path).
 const labelPath = (name) => `/api/labels/${encodeURIComponent(name)}`;
 
-// Sets a label's whole links ([{url, title}]) in labels.yml read at `version`; returns {name, links}.
-export const editLabelLinks = (name, version, links) => request("PATCH", labelPath(name), { version, links });
+// Changes a label in labels.yml read at `version`: `fields` has its whole links ([{url, title}]), its color (#rrggbb,
+// or null for the one from its name), or both; returns {name, links, color}.
+export const editLabel = (name, version, fields) => request("PATCH", labelPath(name), { version, ...fields });
+
+// Renames a label on every task and in labels.yml read at `version`, merging it into `newName` when `merge` is true
+// and that is a label; returns {label, tasks}.
+export const renameLabel = (name, version, newName, merge) =>
+  request("POST", `${labelPath(name)}/rename`, { version, name: newName, merge });
+
+// Takes a label off every task and out of labels.yml read at `version`; returns {name, tasks}.
+export const deleteLabel = (name, version) => request("POST", `${labelPath(name)}/delete`, { version });
 
 // Asks the server to open a label's local link (its index in labels.yml, read at `version`), as openLink does a
 // task's; returns {opened}.

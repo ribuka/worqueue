@@ -193,13 +193,13 @@
     </aside>
   </main>
 
-  <dialog id="unsaved-dialog" class="unsaved-dialog" aria-labelledby="unsaved-title">
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
     <form method="dialog">
-      <h2 id="unsaved-title">保存していない変更があります</h2>
-      <p id="unsaved-fields"></p>
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
       <div class="form-actions">
-        <button id="unsaved-back" value="back" autofocus>編集に戻る</button>
-        <button id="unsaved-discard" value="discard" class="danger">破棄して移る</button>
+        <button id="confirm-back" value="back" autofocus></button>
+        <button id="confirm-proceed" value="proceed" class="danger"></button>
       </div>
     </form>
   </dialog>

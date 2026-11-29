@@ -7,3 +7,7 @@ class WorqueueError(Exception):
 
 class StaleError(WorqueueError):
     """A file changed after the caller read it, so the write was refused."""
+
+
+class LabelExistsError(WorqueueError):
+    """The new name of a label is already a label, and merging the two was not asked for."""

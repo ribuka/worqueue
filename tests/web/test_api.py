@@ -570,9 +570,9 @@ def test_the_labels_are_counted_over_all_tasks_in_the_order_of_the_names(client:
     client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
 
     assert client.get("/api/labels").json()["labels"] == [
-        {"name": "Bug", "count": 1, "links": []},
-        {"name": "バグ", "count": 2, "links": []},
-        {"name": "調査", "count": 1, "links": []},
+        {"name": "Bug", "count": 1, "links": [], "color": None},
+        {"name": "バグ", "count": 2, "links": [], "color": None},
+        {"name": "調査", "count": 1, "links": [], "color": None},
     ]
 
 
@@ -591,8 +591,8 @@ def test_the_labels_have_their_links_and_those_only_in_labels_yml(client: TestCl
 
     assert client.get("/api/labels").json() == {
         "labels": [
-            {"name": "バグ", "count": 1, "links": [{"url": "https://a", "title": "一覧"}]},
-            {"name": "設計", "count": 0, "links": [{"url": "C:\\design", "title": None}]},
+            {"name": "バグ", "count": 1, "links": [{"url": "https://a", "title": "一覧"}], "color": None},
+            {"name": "設計", "count": 0, "links": [{"url": "C:\\design", "title": None}], "color": None},
         ],
         "version": file_version(data / "labels.yml"),
     }
@@ -606,11 +606,11 @@ def test_patching_a_label_writes_its_whole_links_in_one_commit(client: TestClien
     )
 
     links = [{"url": "https://a", "title": "一覧"}, {"url": "C:\\x", "title": None}]
-    assert (response.status_code, response.json()) == (200, {"name": "バグ", "links": links})
+    assert (response.status_code, response.json()) == (200, {"name": "バグ", "links": links, "color": None})
     assert git(data, "log", "-1", "--format=%s") == "label バグ: リンクを変更\n"
     count = commit_count(git, data)
-    assert label_links(client, "バグ", [{"url": "C:\\x"}]) == (200, {"name": "バグ", "links": links[1:]})
-    assert label_links(client, "バグ", []) == (200, {"name": "バグ", "links": []})
+    assert label_links(client, "バグ", [{"url": "C:\\x"}]) == (200, {"name": "バグ", "links": links[1:], "color": None})
+    assert label_links(client, "バグ", []) == (200, {"name": "バグ", "links": [], "color": None})
     assert (data / "labels.yml").read_text(encoding="utf-8") == "{}\n"
     assert commit_count(git, data) == count + 2
 
@@ -664,11 +664,13 @@ def test_patching_a_label_with_an_invalid_name_or_link_is_400(
 @pytest.mark.parametrize(
     "body",
     [{"links": []}, {"version": "none"}, {"version": "none", "links": [{"title": "a"}]},
-     {"version": "none", "links": [], "x": 1}],
-    ids=["no-version", "no-links", "no-url", "unknown-key"],
+     {"version": "none", "links": [], "x": 1}, {"version": "none", "links": None},
+     {"version": "none", "links": None, "color": "#d73a4a"}, {"version": "none", "color": 1}],
+    ids=["no-version", "no-links-or-color", "no-url", "unknown-key", "null-links", "null-links-with-color",
+         "color-not-a-string"],
 )  # fmt: skip
 def test_patching_a_label_with_a_malformed_body_is_422(client: TestClient, data: Path, body: dict) -> None:
-    """A body without ``version`` or ``links``, a link without ``url``, or an unknown key is 422."""
+    """A body without ``version``, without both ``links`` and ``color``, or with null ``links`` is 422, as is a bad key."""
     assert client.patch("/api/labels/a", json=body).status_code == 422
     assert not data.exists()
 
@@ -925,3 +927,131 @@ def test_adding_a_task_based_on_a_missing_task_is_400(client: TestClient, data: 
 
     assert (response.status_code, response.json()) == (400, {"error": "タスク 99 がありません"})
     assert not (data / "tasks").exists()
+
+
+def label_write(client: TestClient, method: str, path: str, body: dict, version: str | None = None) -> tuple[int, dict]:
+    """Send a write of a label with the current version of ``labels.yml`` (or ``version``) in the body."""
+    current = client.get("/api/labels").json()["version"] if version is None else version
+    response = client.request(method, path, json={"version": current, **body})
+    return response.status_code, response.json()
+
+
+def test_patching_a_label_color_writes_it_in_lower_case_and_null_takes_it_out(
+    client: TestClient, data: Path, git: Git
+) -> None:
+    """``color`` is set without ``links`` (which keeps them); ``color: null`` goes back to the automatic one."""
+    label_links(client, "バグ", [{"url": "https://a"}])
+
+    assert label_write(client, "PATCH", "/api/labels/バグ", {"color": "#0E8A16"}) == (
+        200,
+        {"name": "バグ", "links": [{"url": "https://a", "title": None}], "color": "#0e8a16"},
+    )
+    assert git(data, "log", "-1", "--format=%s") == "label バグ: 色を変更\n"
+    assert client.get("/api/labels").json()["labels"][0]["color"] == "#0e8a16"
+    assert label_write(client, "PATCH", "/api/labels/バグ", {"color": None})[1]["color"] is None
+    assert (data / "labels.yml").read_text(encoding="utf-8") == "バグ:\n  links:\n  - {url: 'https://a'}\n"
+    assert label_write(client, "PATCH", "/api/labels/バグ", {"color": "red"}) == (
+        400,
+        {"error": "色は #rrggbb の形にしてください: red"},
+    )
+
+
+def test_patching_a_label_color_with_an_old_version_is_409(client: TestClient, data: Path, git: Git) -> None:
+    """The color is not written over a ``labels.yml`` changed after the page read it."""
+    old = client.get("/api/labels").json()["version"]
+    label_links(client, "設計", [{"url": "https://b"}])
+    count = commit_count(git, data)
+
+    assert label_write(client, "PATCH", "/api/labels/バグ", {"color": "#d73a4a"}, version=old)[0] == 409
+    assert commit_count(git, data) == count
+
+
+@pytest.fixture
+def bugs(client: TestClient) -> None:
+    """Make task 1 with ``Bug``, a closed task 2 with ``Bug`` and ``調査``, task 3 with ``バグ``, and a link of ``Bug``."""
+    add(client, "a", labels=["Bug"])
+    add(client, "b", labels=["Bug", "調査"])
+    add(client, "c", labels=["バグ"])
+    client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
+    label_links(client, "Bug", [{"url": "https://a"}])
+
+
+@pytest.mark.usefixtures("bugs")
+def test_renaming_a_label_answers_as_wq_label_rename_json(client: TestClient, data: Path, git: Git) -> None:
+    """``POST /api/labels/{name}/rename`` renames on every task and in ``labels.yml``, answering the label and tasks."""
+    assert label_write(client, "POST", "/api/labels/Bug/rename", {"name": " 不具合 "}) == (
+        200,
+        {"label": {"name": "不具合", "count": 2, "links": [{"url": "https://a", "title": None}], "color": None}, "tasks": [1, 2]},
+    )
+    assert [read_task(data, task_id).labels for task_id in (1, 2)] == [("不具合",), ("不具合", "調査")]
+    assert git(data, "log", "-1", "--format=%s") == "label rename Bug → 不具合\n"
+
+
+@pytest.mark.usefixtures("bugs")
+def test_renaming_a_label_to_an_existing_name_needs_merge(client: TestClient, data: Path, git: Git) -> None:
+    """A name that is a label is 400 without ``merge``; with it, the two become one."""
+    count = commit_count(git, data)
+
+    assert label_write(client, "POST", "/api/labels/Bug/rename", {"name": "バグ", "merge": False}) == (
+        400,
+        {"error": "ラベル バグ はもうあります"},
+    )
+    assert commit_count(git, data) == count
+
+    status, body = label_write(client, "POST", "/api/labels/Bug/rename", {"name": "バグ", "merge": True})
+
+    assert (status, body["tasks"], body["label"]["count"]) == (200, [1, 2], 3)
+    assert git(data, "log", "-1", "--format=%s") == "label merge Bug → バグ\n"
+
+
+@pytest.mark.usefixtures("bugs")
+def test_deleting_a_label_answers_as_wq_label_delete_json(client: TestClient, data: Path, git: Git) -> None:
+    """``POST /api/labels/{name}/delete`` takes the label off every task and out of ``labels.yml``."""
+    assert label_write(client, "POST", "/api/labels/Bug/delete", {}) == (200, {"name": "Bug", "tasks": [1, 2]})
+    assert [read_task(data, task_id).labels for task_id in (1, 2)] == [(), ("調査",)]
+    assert [label["name"] for label in client.get("/api/labels").json()["labels"]] == ["バグ", "調査"]
+    assert git(data, "log", "-1", "--format=%s") == "label delete Bug\n"
+    assert label_write(client, "POST", "/api/labels/Bug/delete", {}) == (400, {"error": "ラベル Bug がありません"})
+
+
+@pytest.mark.usefixtures("bugs")
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [("/api/labels/Bug/rename", {"name": "不具合"}), ("/api/labels/Bug/delete", {})],
+    ids=["rename", "delete"],
+)
+def test_renaming_or_deleting_a_label_with_an_old_version_is_409(
+    client: TestClient, data: Path, git: Git, path: str, body: dict
+) -> None:
+    """A ``labels.yml`` changed after the page read it is 409, and no task is written."""
+    old = client.get("/api/labels").json()["version"]
+    label_links(client, "設計", [{"url": "https://b"}])
+    count = commit_count(git, data)
+
+    assert label_write(client, "POST", path, body, version=old)[0] == 409
+    assert commit_count(git, data) == count
+    assert read_task(data, 1).labels == ("Bug",)
+
+
+@pytest.mark.parametrize("name", ["a/b", "a/rename", "a/delete", "a/links/0/open", "50%"])
+def test_a_label_name_with_url_characters_is_renamed_and_deleted(client: TestClient, name: str) -> None:
+    """A name with ``/`` (even one that ends as another route does) or ``%``, percent-encoded, names the label."""
+    add(client, "a", labels=[name])
+
+    assert label_write(client, "POST", f"/api/labels/{quote(name, safe='')}/rename", {"name": f"{name}2"})[0] == 200
+    assert label_write(client, "POST", f"/api/labels/{quote(name + '2', safe='')}/delete", {}) == (
+        200,
+        {"name": f"{name}2", "tasks": [1]},
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [("/api/labels/a/rename", {"version": "none"}), ("/api/labels/a/rename", {"version": "none", "name": "b", "x": 1}),
+     ("/api/labels/a/delete", {}), ("/api/labels/a/delete", {"version": "none", "x": 1})],
+    ids=["rename-no-name", "rename-unknown-key", "delete-no-version", "delete-unknown-key"],
+)  # fmt: skip
+def test_renaming_or_deleting_with_a_malformed_body_is_422(client: TestClient, data: Path, path: str, body: dict) -> None:
+    """A body without its required keys, or with an unknown key, is 422."""
+    assert client.post(path, json=body).status_code == 422
+    assert not data.exists()

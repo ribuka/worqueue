@@ -7,7 +7,7 @@ from urllib.parse import unquote
 import pytest
 from playwright.sync_api import Page, expect
 
-from worqueue.store.ops import LinkEdit, NewTask, add_task, edit_label_links
+from worqueue.store.ops import LabelEdit, NewTask, add_task, edit_label
 from worqueue.store.task import Link
 
 pytestmark = pytest.mark.e2e
@@ -27,7 +27,7 @@ def labels(data: Path, now: datetime, document: Path) -> None:
     add_task(data, NewTask(title="バグを直す", kind="implement", labels=("バグ", "調査")), now)
     add_task(data, NewTask(title="調べる", kind="implement", labels=("調査",)), now)
     links = (Link("https://example.com/bugs", "バグの一覧"), Link(str(document)))
-    edit_label_links(data, "バグ", LinkEdit(add_links=links))
+    edit_label(data, "バグ", LabelEdit(add_links=links))
 
 
 def open_task(page: Page, server: str, task_id: int) -> None:
