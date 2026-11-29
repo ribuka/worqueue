@@ -1,6 +1,8 @@
-// Shows one task in the side panel and sends its edits, history entries, and completion.
+// Shows one task in the side panel and sends its edits (its labels picked in a popup), history entries, and
+// completion.
 
-import { doneTask, editTask, getTask, logTask } from "./api.js";
+import { doneTask, editTask, getLabels, getTask, logTask } from "./api.js";
+import { createLabelPicker, labelChips } from "./labels.js";
 
 const HISTORY_HEADING = "## 履歴";
 
@@ -28,13 +30,14 @@ export function changedFields(initial, values) {
 }
 
 // Returns the panel's controller: open(id), reload(), close(), and the forms' handlers.
-// `run(action)` runs a write and refreshes the page; it is given by app.js.
-export function createDetail(run) {
+// `run(action)` runs a write and refreshes the page, `showError(message)` shows an error; app.js gives them.
+export function createDetail(run, showError) {
   const panel = document.getElementById("detail");
   const field = (id) => document.getElementById(id);
   let current = null; // {id, version, initial}
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
+  const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError);
 
   // Shows the task in the panel, keeping nothing typed before; does nothing if
   // another task was opened, or the panel closed, while it was being read.
@@ -53,6 +56,7 @@ export function createDetail(run) {
       assignee: task.assignee,
       due: task.due,
       depends_on: task.depends_on,
+      labels: task.labels,
       body,
     };
     current = { id, version, initial };
@@ -63,6 +67,7 @@ export function createDetail(run) {
     field("edit-assignee").value = task.assignee;
     field("edit-due").value = task.due ?? "";
     field("edit-depends-on").value = task.depends_on.join(", ");
+    labels.reset(task.labels);
     field("edit-body").value = body;
     field("edit-reason").value = "";
     field("history").textContent = historyOf(task.markdown);
@@ -89,6 +94,7 @@ export function createDetail(run) {
       assignee: field("edit-assignee").value,
       due: field("edit-due").value || null,
       depends_on: dependsOn,
+      labels: labels.selected(),
       body: field("edit-body").value,
     };
     const changed = changedFields(current.initial, values);
@@ -119,5 +125,43 @@ export function createDetail(run) {
     close,
     // Reads the open task again (discarding what was typed); does nothing when closed.
     reload: () => (current === null ? Promise.resolve() : open(current.id)),
+  };
+}
+
+// Wires the labels field: the chips of the labels picked (`chips`) and the popup that picks them (`menu`, a
+// `details.menu`), which reads GET /api/labels each time it opens. Returns {reset(names), selected()}: what is
+// picked is kept here until the form is saved. Labels already on the task keep their order; new ones follow in
+// the order picked.
+function createLabelField(menu, chips, showError) {
+  let picked = [];
+  let known = [];
+  const picker = createLabelPicker(menu.querySelector(".picker"), {
+    onToggle: (name, checked) => pick(checked ? [...picked, name] : picked.filter((l) => l !== name)),
+    onCreate: (name) => pick([...picked, name]),
+  });
+
+  function pick(names) {
+    picked = names;
+    chips.replaceChildren(labelChips(picked));
+    picker.render(known, picked);
+  }
+
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    getLabels()
+      .then((response) => {
+        known = response.labels;
+        picker.render(known, picked);
+      })
+      .catch((error) => showError(error.message));
+  });
+
+  return {
+    reset(names) {
+      menu.open = false;
+      picker.clear();
+      pick([...names]);
+    },
+    selected: () => picked,
   };
 }

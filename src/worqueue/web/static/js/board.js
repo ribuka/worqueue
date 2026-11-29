@@ -1,44 +1,35 @@
 // Draws the kanban board (one column per status) and turns drops of a card into a write:
 // a move in the queue within a column, a status change between columns, or done.
 
-import { kindLabel } from "./queue.js";
+import { keepDragsOffChips, labelChips } from "./labels.js";
+import { kindLabel, moveTarget } from "./queue.js";
 
 const DONE = "done";
 
-// Returns the ID to put the dragged task before (null for the bottom of the queue), or undefined when it would
-// not move. `tasks` is the queue from the top; `place` is the index in the column of `status` (the tasks of that
-// status, in queue order) before which the card was dropped (the column's length for after its last card).
-export function columnMoveTarget(tasks, status, draggedId, place) {
-  const column = tasks.filter((t) => t.status === status);
-  const from = column.findIndex((t) => t.id === draggedId);
-  if (from < 0 || place === from || place === from + 1) return undefined;
-  if (place < column.length) return column[place].id;
-  // After the column's last card: before the task that follows it in the queue without the dragged one.
-  const rest = tasks.filter((t) => t.id !== draggedId);
-  const next = rest[rest.findIndex((t) => t.id === column[column.length - 1].id) + 1];
-  return next === undefined ? null : next.id;
-}
-
 // Returns the write for a drop of task `draggedId` on the column of `status` at `place`, or null for none:
 // {kind: "move", before}, {kind: "status", status}, or {kind: "done"}.
-// `board` is {tasks, done}: the queue from the top, and the done tasks shown.
+// `board` is {tasks, shown, done}: the queue from the top, those of it shown, and the done tasks shown. Within a
+// column, the cards shown are the column's (see moveTarget).
 export function dropAction(board, draggedId, status, place) {
   const dragged = [...board.tasks, ...board.done].find((t) => t.id === draggedId);
   if (dragged === undefined) return null;
   if (dragged.status === status) {
     if (status === DONE) return null;
-    const before = columnMoveTarget(board.tasks, status, draggedId, place);
+    const column = board.shown.filter((t) => t.status === status);
+    const before = moveTarget(column, board.tasks, draggedId, place);
     return before === undefined ? null : { kind: "move", before };
   }
   return status === DONE ? { kind: "done" } : { kind: "status", status };
 }
 
 // Wires the board's columns once and returns {render(board)}. `board` is what was read for one drawing:
-// {tasks, done, doneTotal, queueVersion, taskVersions}. `onOpen(id)` runs on a click of a card not done,
-// `onDrop(id, action, board)` on a drop that writes (see dropAction), with the board drawn when it was dropped,
-// so the write carries the versions of the files as the cards show them.
-export function createBoard(root, { onOpen, onDrop }) {
-  let current = { tasks: [], done: [], doneTotal: 0, queueVersion: "none", taskVersions: {} };
+// {tasks, shown, status, done, doneTotal, queueVersion, taskVersions}: `shown` the tasks of the queue that match
+// the filter, `status` the filter's status (only its column is shown) or null. `onOpen(id)` runs on a click of
+// a card not done, `onDrop(id, action, board)` on a drop that writes (see dropAction), with the board drawn when
+// it was dropped, so the write carries the versions of the files as the cards show them. `onLabel(name)` runs on
+// a click of a chip.
+export function createBoard(root, { onOpen, onDrop, onLabel }) {
+  let current = { tasks: [], shown: [], status: null, done: [], doneTotal: 0, queueVersion: "none", taskVersions: {} };
   const columns = [...root.querySelectorAll(".column")];
 
   for (const column of columns) {
@@ -63,9 +54,10 @@ export function createBoard(root, { onOpen, onDrop }) {
     current = board;
     for (const column of columns) {
       const status = column.dataset.status;
-      const tasks = status === DONE ? board.done : board.tasks.filter((t) => t.status === status);
+      column.hidden = board.status !== null && status !== board.status;
+      const tasks = status === DONE ? board.done : board.shown.filter((t) => t.status === status);
       column.querySelector(".column-count").textContent = String(status === DONE ? board.doneTotal : tasks.length);
-      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, onOpen)));
+      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, onOpen, onLabel)));
       const more = column.querySelector(".more");
       if (more !== null) {
         const hidden = board.doneTotal - board.done.length;
@@ -78,8 +70,8 @@ export function createBoard(root, { onOpen, onDrop }) {
   return { render };
 }
 
-// Returns one card: its fields, its click (unless done), and its drag.
-function card(task, onOpen) {
+// Returns one card: its fields and label chips, its click (unless done), and its drag.
+function card(task, onOpen, onLabel) {
   const div = document.createElement("div");
   div.className = "card";
   div.dataset.id = String(task.id);
@@ -93,8 +85,9 @@ function card(task, onOpen) {
   const meta = document.createElement("div");
   meta.className = "card-meta muted";
   meta.textContent = [kindLabel(task.kind), task.assignee, task.due].filter((v) => v !== null).join(" · ");
-  div.append(head, title, meta);
+  div.append(head, title, labelChips(task.labels, onLabel), meta);
   if (task.status !== DONE) div.addEventListener("click", () => onOpen(task.id));
+  keepDragsOffChips(div);
   div.addEventListener("dragstart", (event) => {
     event.dataTransfer.setData("text/plain", String(task.id));
     event.dataTransfer.effectAllowed = "move";

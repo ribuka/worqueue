@@ -1,4 +1,7 @@
-// Draws the queue table and the count and ratio of the kinds, and reports drops of a row on another.
+// Draws the queue as a list of items (the title with its label chips, and a line of details), the ratio of the
+// kinds, and reports drops of an item on another.
+
+import { keepDragsOffChips, labelChips } from "./labels.js";
 
 const KIND_LABELS = { manage: "管理", implement: "実装" };
 
@@ -17,55 +20,84 @@ export function ratioText(tasks) {
   return `管理 ${manage}（${percent(manage)}%） / 実装 ${implement}（${percent(implement)}%）`;
 }
 
-// Returns the ID to put the dragged task before (null for the bottom), or undefined when it would not move.
-// `place` is the index in `tasks` before which the row was dropped (tasks.length for after the last).
-export function moveTarget(tasks, draggedId, place) {
-  const from = tasks.findIndex((t) => t.id === draggedId);
+// Returns the ID to put the dragged task before (null for the bottom of the queue), or undefined when it would
+// not move. `visible` is the tasks shown together (a column of the board), in queue order; `tasks` is the whole
+// queue from the top; `place` is the index in `visible` before which it was dropped (its length for after the last).
+export function moveTarget(visible, tasks, draggedId, place) {
+  const from = visible.findIndex((t) => t.id === draggedId);
   if (from < 0 || place === from || place === from + 1) return undefined;
-  return place < tasks.length ? tasks[place].id : null;
+  if (place < visible.length) return visible[place].id;
+  // After the last one shown: before the task that follows it in the queue without the dragged one.
+  const rest = tasks.filter((t) => t.id !== draggedId);
+  const next = rest[rest.findIndex((t) => t.id === visible[visible.length - 1].id) + 1];
+  return next === undefined ? null : next.id;
 }
 
-// Fills the table body with one row per task. `onOpen(id)` runs on a click, `onMove(id, before)` on a drop.
-export function renderQueue(tbody, tasks, { onOpen, onMove }) {
-  tbody.replaceChildren(...tasks.map((task, index) => row(task, index, tasks, { onOpen, onMove })));
-}
-
-// Returns one row: its cells, its click, and its drag and drop.
-function row(task, index, tasks, { onOpen, onMove }) {
-  const tr = document.createElement("tr");
-  tr.dataset.id = String(task.id);
-  tr.draggable = true;
-  const cells = [task.position, task.id, task.title, task.status, kindLabel(task.kind), task.assignee, task.due ?? "-"];
-  for (const value of cells) {
-    const td = document.createElement("td");
-    td.textContent = String(value);
-    tr.append(td);
+// Fills the list with one item per task of `visible` (the tasks that match the filter, in queue order; `tasks` is
+// the whole queue). `onOpen(id)` runs on a click, `onMove(id, before)` on a drop, `onLabel(name)` on a chip.
+export function renderQueue(list, visible, tasks, { onOpen, onMove, onLabel }) {
+  list.replaceChildren(...visible.map((task) => item(task, onOpen, onLabel)));
+  for (const [index, li] of [...list.children].entries()) {
+    wireDrop(li, (dragged, upper) => moveTarget(visible, tasks, dragged, upper ? index : index + 1), onMove);
   }
-  tr.querySelector("td:nth-child(4)").className = `status status-${task.status}`;
-  tr.addEventListener("click", () => onOpen(task.id));
-  tr.addEventListener("dragstart", (event) => {
+}
+
+// Returns one item: the title and its chips, the line of details below them, its click, and its drag.
+function item(task, onOpen, onLabel) {
+  const li = document.createElement("li");
+  li.className = "issue";
+  li.dataset.id = String(task.id);
+  li.draggable = true;
+  const head = document.createElement("div");
+  head.className = "issue-head";
+  const title = document.createElement("span");
+  title.className = "issue-title";
+  title.textContent = task.title;
+  head.append(title, labelChips(task.labels, onLabel));
+  li.append(head, detailsLine(task));
+  li.addEventListener("click", () => onOpen(task.id));
+  keepDragsOffChips(li);
+  li.addEventListener("dragstart", (event) => {
     event.dataTransfer.setData("text/plain", String(task.id));
     event.dataTransfer.effectAllowed = "move";
   });
-  tr.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    const upper = isUpperHalf(tr, event);
-    tr.classList.toggle("drop-before", upper);
-    tr.classList.toggle("drop-after", !upper);
-  });
-  tr.addEventListener("dragleave", () => tr.classList.remove("drop-before", "drop-after"));
-  tr.addEventListener("drop", (event) => {
-    event.preventDefault();
-    tr.classList.remove("drop-before", "drop-after");
-    const dragged = Number(event.dataTransfer.getData("text/plain"));
-    const before = moveTarget(tasks, dragged, isUpperHalf(tr, event) ? index : index + 1);
-    if (before !== undefined) onMove(dragged, before);
-  });
-  return tr;
+  return li;
 }
 
-// Returns whether the pointer of a drag event is in the upper half of the row.
-function isUpperHalf(tr, event) {
-  const rect = tr.getBoundingClientRect();
+// Returns the line `#<position> · ID <id> · <status> · <kind> · <assignee>`, with ` · 期限 <due>` if it has one.
+function detailsLine(task) {
+  const div = document.createElement("div");
+  div.className = "issue-meta muted";
+  const status = document.createElement("span");
+  status.className = `status status-${task.status}`;
+  status.textContent = task.status;
+  const parts = [`#${task.position}`, `ID ${task.id}`, status, kindLabel(task.kind), task.assignee];
+  if (task.due !== null) parts.push(`期限 ${task.due}`);
+  parts.forEach((part, i) => div.append(...(i === 0 ? [part] : [" · ", part])));
+  return div;
+}
+
+// Wires the drop on an item: before it on its upper half, before the next one on its lower half.
+// `target(draggedId, upper)` returns the move's `before`, or undefined for none.
+function wireDrop(li, target, onMove) {
+  li.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    const upper = isUpperHalf(li, event);
+    li.classList.toggle("drop-before", upper);
+    li.classList.toggle("drop-after", !upper);
+  });
+  li.addEventListener("dragleave", () => li.classList.remove("drop-before", "drop-after"));
+  li.addEventListener("drop", (event) => {
+    event.preventDefault();
+    li.classList.remove("drop-before", "drop-after");
+    const dragged = Number(event.dataTransfer.getData("text/plain"));
+    const before = target(dragged, isUpperHalf(li, event));
+    if (before !== undefined) onMove(dragged, before);
+  });
+}
+
+// Returns whether the pointer of a drag event is in the upper half of the item.
+function isUpperHalf(li, event) {
+  const rect = li.getBoundingClientRect();
   return event.clientY < rect.top + rect.height / 2;
 }

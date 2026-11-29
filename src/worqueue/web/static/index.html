@@ -18,6 +18,29 @@
     <button id="view-list" type="button" aria-pressed="true">一覧</button>
     <button id="view-board" type="button" aria-pressed="false">かんばん</button>
   </nav>
+  <div id="filters" class="filters">
+    <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
+    <details id="filter-label" class="menu">
+      <summary>ラベル</summary>
+      <div class="menu-body picker">
+        <input id="filter-label-input" placeholder="ラベルを絞り込む" aria-label="ラベルを絞り込む" autocomplete="off">
+        <ul class="picker-list"></ul>
+      </div>
+    </details>
+    <details id="filter-assignee" class="menu">
+      <summary>担当</summary>
+      <div class="menu-body"><ul class="menu-list"></ul></div>
+    </details>
+    <details id="filter-kind" class="menu">
+      <summary>種別</summary>
+      <div class="menu-body"><ul class="menu-list"></ul></div>
+    </details>
+    <details id="filter-status" class="menu">
+      <summary>状態</summary>
+      <div class="menu-body"><ul class="menu-list"></ul></div>
+    </details>
+    <button id="filter-clear" type="button" hidden>条件をクリア</button>
+  </div>
   <div id="error" class="error" role="alert" hidden></div>
 
   <form id="add-form" class="add-form">
@@ -33,12 +56,7 @@
 
   <main class="layout">
     <section id="list" class="queue-pane">
-      <table class="queue">
-        <thead>
-          <tr><th>#</th><th>ID</th><th>タイトル</th><th>状態</th><th>種別</th><th>担当</th><th>期限</th></tr>
-        </thead>
-        <tbody id="queue"></tbody>
-      </table>
+      <ul id="queue" class="issues"></ul>
       <p id="queue-empty" class="muted" hidden>キューは空です</p>
     </section>
 
@@ -72,6 +90,20 @@
         <label>担当 <input id="edit-assignee" required></label>
         <label>期限 <input id="edit-due" type="date"></label>
         <label>依存先 <input id="edit-depends-on" placeholder="例: 3, 5"></label>
+        <div class="wide label-field">
+          <span>ラベル</span>
+          <div class="label-row">
+            <span id="edit-labels-chips"></span>
+            <details id="edit-labels-menu" class="menu">
+              <summary id="edit-labels">ラベルを編集</summary>
+              <div class="menu-body picker">
+                <input id="edit-labels-input" placeholder="ラベルを絞り込む・作る" aria-label="ラベルを絞り込む・作る" autocomplete="off">
+                <p class="picker-message" hidden>「,」は使えません</p>
+                <ul class="picker-list"></ul>
+              </div>
+            </details>
+          </div>
+        </div>
         <label class="wide">本文 <textarea id="edit-body" rows="6"></textarea></label>
         <label class="wide">理由（任意） <input id="edit-reason"></label>
         <button id="edit-save" type="submit">保存</button>

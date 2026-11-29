@@ -1,12 +1,12 @@
 """E2E tests of the queue page: add, drag to reorder, edit, log, done, and a stale save."""
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
-from worqueue.store.ops import TaskEdit, edit_task
+from worqueue.store.ops import NewTask, TaskEdit, add_task, edit_task
 from worqueue.store.queue import read_queue
 from worqueue.store.task import read_task
 
@@ -18,12 +18,12 @@ def add_on_page(page: Page, title: str, kind: str = "implement") -> None:
     page.fill("#add-title", title)
     page.select_option("#add-kind", kind)
     page.click("#add-submit")
-    expect(page.locator("#queue tr", has_text=title)).to_have_count(1)
+    expect(page.locator("#queue li", has_text=title)).to_have_count(1)
 
 
 def row(page: Page, task_id: int) -> Locator:
     """Return the locator of a task's row."""
-    return page.locator(f'#queue tr[data-id="{task_id}"]')
+    return page.locator(f'#queue li[data-id="{task_id}"]')
 
 
 def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, server: str, data: Path) -> None:
@@ -36,7 +36,7 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, serve
     expect(page.locator("#ratio")).to_have_text("管理 1（50%） / 実装 1（50%）")
 
     row(page, 2).drag_to(row(page, 1), target_position={"x": 20, "y": 2})
-    expect(page.locator("#queue tr").first).to_have_attribute("data-id", "2")
+    expect(page.locator("#queue li").first).to_have_attribute("data-id", "2")
     assert read_queue(data) == [2, 1]
 
     row(page, 1).click()
@@ -128,3 +128,17 @@ def test_a_late_read_does_not_reopen_a_closed_panel(page: Page, server: str) -> 
     page.wait_for_load_state("networkidle")
 
     expect(page.locator("#detail")).to_be_hidden()
+
+
+def test_a_row_shows_the_title_and_its_chips_over_a_line_of_details(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Like a list of GitHub issues: the title and the chips in the order added, then the position, ID, and fields."""
+    add_task(data, NewTask(title="ログイン", kind="implement", due=date(2026, 12, 1), labels=("バグ", "画面")), now)
+    page.goto(server)
+
+    item = row(page, 1)
+    expect(item.locator(".issue-title")).to_have_text("ログイン")
+    expect(item.locator(".issue-head .label")).to_have_text(["バグ", "画面"])
+    expect(item.locator(".issue-meta")).to_have_text("#1 · ID 1 · todo · 実装 · me · 期限 2026-12-01")
+    expect(item.locator(".issue-meta .status-todo")).to_have_text("todo")
