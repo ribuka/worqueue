@@ -2,8 +2,12 @@
 
 Every write goes through ``worqueue.store.ops`` (one operation, one commit), with the
 version of the file the page read, so a file changed after the page read it is not
-overwritten (409). Opening a task's local link checks the version the same way, so
-that its index names the link the page showed.
+overwritten (409). Opening a task's or a label's local link checks the version the
+same way, so that its index names the link the page showed.
+
+A label's name is a path parameter that may hold ``/`` (``check_label`` allows it):
+its routes take it with Starlette's ``path`` convertor, because the server decodes
+``%2F`` before routing and a plain parameter matches no ``/``.
 """
 
 from collections.abc import Callable
@@ -16,12 +20,15 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from worqueue.store.errors import StaleError, WorqueueError
+from worqueue.store.labels import labels_path
 from worqueue.store.ops import (
+    LinkEdit,
     MoveTarget,
     add_task,
     checked_filter,
     close_task,
     dependency_tasks,
+    edit_label_links,
     edit_task,
     graph_tasks,
     list_closed,
@@ -29,12 +36,14 @@ from worqueue.store.ops import (
     list_queue,
     log_task,
     move_task,
+    show_label,
     show_task,
     suggest_queue,
 )
 from worqueue.store.queue import QUEUE_FILE, read_queue
 from worqueue.store.task import (
     CLOSED_STATUSES,
+    Link,
     body_of,
     history_of,
     task_ids,
@@ -49,6 +58,7 @@ from worqueue.store.versions import (
 from worqueue.web.bodies import (
     CloseBody,
     EditBody,
+    LabelLinksBody,
     LogBody,
     MoveBody,
     NewTaskBody,
@@ -163,7 +173,8 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
 
     @app.get("/api/labels")
     def labels() -> dict:
-        return {"labels": [{"name": name, "count": count} for name, count in list_labels(data)]}
+        version = file_version(labels_path(data))
+        return {"labels": [label.summary() for label in list_labels(data)], "version": version}
 
     @app.get("/api/tasks/{task_id}")
     def task(task_id: int) -> dict:
@@ -218,21 +229,35 @@ def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> 
         moved, start, end = move_task(data, task_id, target, None, now(), expected=expected)
         return {"task": moved.summary(end), "from": start}
 
+    @app.patch("/api/labels/{name:path}")
+    def edit_label(name: str, body: LabelLinksBody) -> dict:
+        expected = (FileVersion(labels_path(data), body.version),)
+        links, _ = edit_label_links(data, name, LinkEdit(links=body.to_links()), expected=expected)
+        return {"name": name.strip(), "links": [link.summary() for link in links]}
+
 
 def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:
-    """Add the route that opens a task's local link, named by its index in the task's file."""
+    """Add the routes that open a task's or a label's local link, named by its index in the file."""
+    # Not a write: no lock. The version, checked after the read (a change in between
+    # makes it stale), keeps the index on the link the page showed.
+
+    def open_nth(links: tuple[Link, ...], index: int, body: OpenLinkBody) -> dict:
+        if not 0 <= index < len(links):
+            raise WorqueueError(f"リンク {index} がありません")
+        open_link(links[index], body.action, opener)
+        return {"opened": links[index].url}
 
     @app.post("/api/tasks/{task_id}/links/{index}/open")
     def open_task_link(task_id: int, index: int, body: OpenLinkBody) -> dict:
-        # Not a write: no lock. The version, checked after the read (a change in between
-        # makes it stale), keeps the index on the link the page showed.
         found, _ = show_task(data, task_id)
         check_versions(data, (FileVersion(task_path(data, task_id), body.version),))
-        if not 0 <= index < len(found.links):
-            raise WorqueueError(f"リンク {index} がありません")
-        link = found.links[index]
-        open_link(link, body.action, opener)
-        return {"opened": link.url}
+        return open_nth(found.links, index, body)
+
+    @app.post("/api/labels/{name:path}/links/{index}/open")
+    def open_label_link(name: str, index: int, body: OpenLinkBody) -> dict:
+        label = show_label(data, name)
+        check_versions(data, (FileVersion(labels_path(data), body.version),))
+        return open_nth(label.links, index, body)
 
 
 def _task_versions(data: Path, ids: list[int]) -> dict[int, str]:

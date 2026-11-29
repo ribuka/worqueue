@@ -128,8 +128,32 @@ class EditBody(_Body):
         )
 
 
+class LabelLinksBody(_Body):
+    """``PATCH /api/labels/{name}``: the whole new list of a label's links.
+
+    ``version`` is the version of ``labels.yml`` from ``GET /api/labels``.
+    """
+
+    version: str
+    links: list[LinkBody]
+
+    def to_links(self) -> tuple[Link, ...]:
+        """Return the links, unchecked (the data layer checks them).
+
+        Returns
+        -------
+        tuple of Link
+            The same values, in order.
+        """
+        return _links(self.links)
+
+
 class OpenLinkBody(_Body):
-    """``POST /api/tasks/{id}/links/{index}/open``: the version of the task file read, and how to open the link."""
+    """How to open a task's or a label's link, and the version of the file read.
+
+    ``POST /api/tasks/{id}/links/{index}/open`` takes the version of the task file,
+    ``POST /api/labels/{name}/links/{index}/open`` that of ``labels.yml``.
+    """
 
     version: str
     action: OpenAction
