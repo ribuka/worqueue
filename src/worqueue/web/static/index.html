@@ -192,5 +192,16 @@
       </div>
     </aside>
   </main>
+
+  <dialog id="unsaved-dialog" class="unsaved-dialog" aria-labelledby="unsaved-title">
+    <form method="dialog">
+      <h2 id="unsaved-title">保存していない変更があります</h2>
+      <p id="unsaved-fields"></p>
+      <div class="form-actions">
+        <button id="unsaved-back" value="back" autofocus>編集に戻る</button>
+        <button id="unsaved-discard" value="discard" class="danger">破棄して移る</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

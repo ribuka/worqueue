@@ -223,29 +223,33 @@ async function loadView() {
   if (view === "board") drawBoard();
 }
 
-// Reads the current view (and the settings when they are shown), the labels, and the open task again.
-async function refresh() {
-  await Promise.all([loadView(), loadLabels(), detail.reload(), view === "settings" ? settings.reload() : null]);
+// Reads the current view (and the settings when they are shown) and the labels again, and the open task by
+// `reloadDetail`.
+async function refresh(reloadDetail) {
+  await Promise.all([loadView(), loadLabels(), reloadDetail(), view === "settings" ? settings.reload() : null]);
 }
 
 // Runs a write; on success hides the error and refreshes, on failure shows it (and refreshes after a 409).
-async function run(action) {
+// `reloadDetail` reads the detail panel in the refresh: by default not while it has something typed and unsaved, so
+// that a write from outside the panel does not lose it; the panel's own writes give theirs.
+async function run(action, reloadDetail = detail.reloadUnlessUnsaved) {
   try {
     await action();
     showError(null);
-    await refresh();
+    await refresh(reloadDetail);
   } catch (error) {
     showError(error.message);
-    if (error.status === 409) await refresh().catch(() => {});
+    if (error.status === 409) await refresh(reloadDetail).catch(() => {});
   }
 }
 
-// Opens a task in the detail panel.
+// Opens a task in the detail panel, after asking when something typed there and unsaved would be lost.
 function openDetail(id) {
   detail.open(id).catch((error) => showError(error.message));
 }
 
-// Opens, in the detail panel, the draft of a new task made from a task (on このタスクをもとに作る of its ⋯ menu).
+// Opens, in the detail panel, the draft of a new task made from a task (on このタスクをもとに作る of its ⋯ menu), after
+// asking as openDetail does.
 function openDraft(id) {
   detail.openDraft(id).catch((error) => showError(error.message));
 }

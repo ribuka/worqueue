@@ -78,6 +78,5 @@ def test_a_name_with_a_comma_cannot_be_created(page: Page, server: str, data: Pa
 
     expect(page.locator("#edit-labels-chips .label")).to_have_count(0)
     page.keyboard.press("Escape")
-    page.click("#edit-save")
-    page.wait_for_load_state("networkidle")
+    expect(page.locator("#edit-save")).to_be_disabled()
     assert read_task(data, 1).labels == ()

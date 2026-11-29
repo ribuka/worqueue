@@ -7,6 +7,10 @@
   --suggest: light-dark(#b42318, #ff8a80);
   /* The back edges of a cycle in the dependency graph. */
   --cycle: light-dark(#cf222e, #ff7b72);
+  /* 保存 of the detail panel while its edit form has unsaved changes. */
+  --dirty: light-dark(#fff3b0, #5c4b00);
+  /* A button that discards what was typed: read in white. */
+  --danger: #cf222e;
   /* Label chips: a background per color (light and dark schemes), all read with --label-text. */
   --label-text: light-dark(#1f2328, #f0f6fc);
   --label-0: light-dark(#cfe5ff, #1d3f73);
@@ -515,6 +519,33 @@ details.task-menu > .menu-body {
 .form-actions {
   display: flex;
   gap: 8px;
+}
+
+#edit-save.dirty {
+  background: var(--dirty);
+  border: 1px solid var(--border);
+  color: CanvasText;
+}
+
+#edit-save:disabled {
+  color: GrayText;
+}
+
+.unsaved-dialog {
+  max-width: 360px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.unsaved-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+button.danger {
+  background: var(--danger);
+  border: 1px solid var(--danger);
+  color: #fff;
 }
 
 .detail-fields {

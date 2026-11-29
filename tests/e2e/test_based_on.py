@@ -87,12 +87,15 @@ def test_the_draft_from_a_row_is_created_at_the_bottom_and_opened_to_read(
 
 
 def test_cancel_discards_the_draft_and_creates_nothing(page: Page, server: str, data: Path, source: int) -> None:
-    """キャンセル closes the panel, and no file is added."""
+    """キャンセル asks, as a draft is always unsaved; 破棄する closes the panel, and no file is added."""
     page.goto(server)
     base_on(row(page, source))
     expect(page.locator("#edit-save")).to_have_text("作成")
 
     page.locator("#edit-cancel").click()
+    expect(page.locator("#unsaved-fields")).to_have_text("新しいタスク")
+    expect(page.locator("#unsaved-discard")).to_have_text("破棄する")
+    page.locator("#unsaved-discard").click()
 
     expect(page.locator("#detail")).to_be_hidden()
     assert task_ids(data) == [1, 2]
@@ -127,6 +130,7 @@ def test_the_draft_opens_from_a_card_and_from_the_detail_panel(page: Page, serve
     expect(page.locator("#detail-title")).to_have_text(f"新しいタスク（{source} をもとに）")
 
     card(page, "todo", 2).locator(".card-title").click()
+    page.locator("#unsaved-discard").click()  # the draft is discarded
     expect(page.locator("#detail-title")).to_have_text("2 ほかのタスク")
     base_on(page.locator("#detail-menu"))
 
@@ -190,6 +194,7 @@ def test_a_late_creation_does_not_replace_a_draft_opened_after_it(page: Page, se
     held = create_held(page, server, source)
 
     base_on(row(page, 2))
+    page.locator("#unsaved-discard").click()  # the draft being created is still unsaved
     expect(page.locator("#detail-title")).to_have_text("新しいタスク（2 をもとに）")
     page.locator("#edit-body").fill("入力中")
     held[0].continue_()
@@ -205,6 +210,7 @@ def test_a_late_creation_does_not_reopen_a_closed_panel(page: Page, server: str,
     held = create_held(page, server, source)
 
     page.locator("#detail-close").click()
+    page.locator("#unsaved-discard").click()
     held[0].continue_()
     page.wait_for_load_state("networkidle")
 

@@ -85,6 +85,7 @@ def test_edit_cancel_and_save_switch_between_the_modes(page: Page, server: str, 
 
     page.fill("#edit-title", "変えたタイトル")
     page.click("#edit-cancel")
+    page.click("#unsaved-discard")
     expect(page.locator("#detail-view")).to_be_visible()
     expect(page.locator("#edit-form")).to_be_hidden()
     assert (data / "tasks" / "1.md").read_bytes() == before
