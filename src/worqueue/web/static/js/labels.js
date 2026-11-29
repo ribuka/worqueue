@@ -25,11 +25,23 @@ export function chipTextColor(color) {
   return lightness < WHITE_TEXT_BELOW ? "#ffffff" : "#000000";
 }
 
-// Keeps the colors of `labels` ([{name, color}] from GET /api/labels) for the chips drawn from now on, and paints
-// again the chips already on the page: those drawn before the labels were read.
-export function rememberLabelColors(labels) {
-  colors = new Map(labels.filter((label) => label.color !== null).map((label) => [label.name, label.color]));
-  for (const chip of document.querySelectorAll("[data-chip]")) paintChip(chip, chip.dataset.chip);
+// Counts the reads of GET /api/labels passed to withLabelColors, and the latest one whose colors are kept.
+let readsStarted = 0;
+let readKept = 0;
+
+// Waits for `read` (a Promise of GET /api/labels, just started) and returns its answer. Its colors are kept for the
+// chips drawn from now on, and the chips already on the page (drawn before the labels were read) are painted again;
+// unless a read started later, by any caller, has already been kept: an older answer that arrives late never puts
+// back the colors from before a change.
+export async function withLabelColors(read) {
+  const mine = ++readsStarted;
+  const answer = await read;
+  if (mine > readKept) {
+    readKept = mine;
+    colors = new Map(answer.labels.filter((l) => l.color !== null).map((l) => [l.name, l.color]));
+    for (const chip of document.querySelectorAll("[data-chip]")) paintChip(chip, chip.dataset.chip);
+  }
+  return answer;
 }
 
 // Makes `element` the chip of the label `name`: with the label's color of labels.yml as its background and the text

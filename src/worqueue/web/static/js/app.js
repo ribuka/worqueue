@@ -29,7 +29,7 @@ import {
   withLabel,
 } from "./filter.js";
 import { createGraph } from "./graph.js";
-import { rememberLabelColors } from "./labels.js";
+import { withLabelColors } from "./labels.js";
 import { closeMenusOutside } from "./menu.js";
 import { ratioText, renderQueue } from "./queue.js";
 import { createSettings } from "./settings.js";
@@ -192,10 +192,9 @@ function drawBoard() {
 // kept.
 async function loadLabels() {
   const mine = ++labelReads;
-  const answer = await getLabels();
+  const answer = await withLabelColors(getLabels());
   if (mine !== labelReads) return;
   ({ labels, version: labelsVersion } = answer);
-  rememberLabelColors(labels);
   drawFilters();
 }
 

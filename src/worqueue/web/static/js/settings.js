@@ -4,7 +4,7 @@
 import { deleteLabel, editLabel, getLabels, openLabelLink, renameLabel } from "./api.js";
 import { confirmAction } from "./confirm.js";
 import { settingsHash } from "./filter.js";
-import { labelChip, rememberLabelColors } from "./labels.js";
+import { labelChip, withLabelColors } from "./labels.js";
 import { showLinks } from "./links.js";
 
 // Wires the settings inside `root` and returns {show(edit), reload()}: show reads GET /api/labels and draws the
@@ -23,10 +23,9 @@ export function createSettings(root, { run, showError }) {
   async function show(edit) {
     editing = edit;
     const mine = ++reads;
-    const answer = await getLabels();
+    const answer = await withLabelColors(getLabels());
     if (mine !== reads) return;
     ({ labels, version } = answer);
-    rememberLabelColors(labels);
     draw();
   }
 

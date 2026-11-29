@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import APIResponse, Locator, Page, Route, expect
 
 from worqueue.store.labels import read_labels
 from worqueue.store.ops import LabelEdit, NewTask, add_task, edit_label
@@ -308,3 +308,40 @@ def test_deleting_asks_with_the_count_and_closes_the_editor(page: Page, server: 
     page.goto(f"{server}#settings?edit=設計")
     editor(page).get_by_role("button", name="削除").click()
     expect(page.locator("#confirm-message")).to_have_text("ラベル「設計」のリンクと色を消します")
+
+
+@pytest.mark.usefixtures("colored")
+def test_an_older_read_of_the_labels_answered_late_keeps_the_new_color(page: Page, server: str, data: Path) -> None:
+    """An older read of the labels answered after a color change's refresh does not put the old color back.
+
+    The older read is the detail panel's picker, opened before the change.
+    """
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.click("#detail-edit")
+    held: list[tuple[Route, APIResponse]] = []
+
+    def hold_first(route: Route) -> None:
+        if held:
+            route.continue_()
+        else:
+            held.append((route, route.fetch()))
+
+    page.route("**/api/labels", hold_first)
+    page.click("#edit-labels")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the picker's read of the labels was not held"
+    page.evaluate("location.hash = '#settings?edit=薄い'")
+    with page.expect_response(lambda r: r.request.method == "PATCH"):
+        editor(page).locator(".label-color").fill("#0e8a16")
+    expect_colors(label_row(page, "薄い").locator(".label"), "rgb(14, 138, 22)", WHITE)
+
+    route, old = held[0]
+    route.fulfill(response=old)
+
+    expect(page.locator("#edit-labels-menu .picker-item")).to_have_count(3)
+    expect_colors(label_row(page, "薄い").locator(".label"), "rgb(14, 138, 22)", WHITE)
+    expect_colors(page.locator("#edit-labels-chips .label", has_text="薄い"), "rgb(14, 138, 22)", WHITE)
