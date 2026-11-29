@@ -164,9 +164,10 @@ def test_add_rejects_an_invalid_link_without_writing(wq: Callable, data: Path) -
 
 @pytest.mark.parametrize(
     ("label", "message"),
-    [(" ", "ラベルが空です"), ("a\nb", "ラベルに改行は入れられません"), ("a,b", "ラベルに「,」は入れられません: a,b")],
-    ids=["empty", "newline", "comma"],
-)
+    [(" ", "ラベルが空です"), ("a\nb", "ラベルに改行は入れられません"), ("a,b", "ラベルに「,」は入れられません: a,b"),
+     (".", "ラベルを「.」や「..」だけにはできません: .")],
+    ids=["empty", "newline", "comma", "dot"],
+)  # fmt: skip
 def test_add_rejects_an_invalid_label_without_writing(wq: Callable, data: Path, label: str, message: str) -> None:
     """An invalid label is exit code 1, and nothing is created."""
     result = wq("add", "a", "--kind", "manage", "--label", "バグ", "--label", label)

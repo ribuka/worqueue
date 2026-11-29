@@ -229,6 +229,18 @@ def test_rename_json_has_the_new_label_and_the_tasks(wq: Callable) -> None:
     }
 
 
+@pytest.mark.usefixtures("bugs")
+def test_rename_to_a_name_of_only_dots_exits_with_1(wq: Callable, data: Path, git: Git) -> None:
+    """A new name that is exactly ``..`` is an error, writing nothing."""
+    count = commit_count(git, data)
+
+    result = wq("label", "rename", "Bug", "..")
+
+    assert (result.code, result.err) == (1, "ラベルを「.」や「..」だけにはできません: ..\n")
+    assert commit_count(git, data) == count
+    assert task_labels(wq, 1) == ["調査", "Bug"]
+
+
 @pytest.fixture
 def two_bugs(wq: Callable) -> None:
     """Make ``bug`` (link A, no color) and ``バグ`` (link B, ``#d73a4a``), and task 1 with both."""

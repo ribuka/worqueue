@@ -209,6 +209,14 @@ def test_adding_a_task_with_an_invalid_label_is_400(client: TestClient, data: Pa
     assert not data.exists()
 
 
+def test_adding_a_task_with_a_label_of_only_a_dot_is_400(client: TestClient, data: Path) -> None:
+    """A label that is exactly ``.`` is answered with 400 and its message, and nothing is created."""
+    response = client.post("/api/tasks", json={"title": "a", "kind": "manage", "labels": ["."]})
+
+    assert (response.status_code, response.json()) == (400, {"error": "ラベルを「.」や「..」だけにはできません: ."})
+    assert not data.exists()
+
+
 def test_a_task_has_its_markdown_body_and_version(client: TestClient, data: Path) -> None:
     """``GET /api/tasks/{id}`` gives the task as ``wq show --json``, its body, and its file's version."""
     add(client, "タスク", body="本文の行")

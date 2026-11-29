@@ -134,7 +134,7 @@ def _label_settings(name: object, fields: object) -> LabelSettings:
     """Return one label of ``labels.yml``, or raise naming the file and the label."""
     if not is_label_as_written(name):
         raise WorqueueError(
-            f"{LABELS_FILE}: ラベルの名前は前後に空白が無く「,」と改行を含まない空でない文字列にしてください: {name!r}"
+            f"{LABELS_FILE}: ラベルの名前は前後に空白が無く「,」と改行を含まず「.」「..」でない空でない文字列にしてください: {name!r}"
         )
     if not isinstance(fields, dict) or not set(fields) <= set(_LABEL_KEYS):
         raise WorqueueError(f"{LABELS_FILE}: {name}: {', '.join(_LABEL_KEYS)} だけを持つマッピングにしてください: {fields!r}")
