@@ -1,7 +1,8 @@
-// Draws the queue as a list of items (the title with its label chips, and a line of details), the ratio of the
-// kinds, and reports drops of an item on another.
+// Draws the queue as a list of items (the title with its label chips, a line of details, and a line of its
+// suggestions if any), the ratio of the kinds, and reports drops of an item on another.
 
 import { keepDragsOffChips, labelChips } from "./labels.js";
+import { suggestLine, suggestText } from "./suggest.js";
 
 const KIND_LABELS = { manage: "管理", implement: "実装" };
 
@@ -34,16 +35,18 @@ export function moveTarget(visible, tasks, draggedId, place) {
 }
 
 // Fills the list with one item per task of `visible` (the tasks that match the filter, in queue order; `tasks` is
-// the whole queue). `onOpen(id)` runs on a click, `onMove(id, before)` on a drop, `onLabel(name)` on a chip.
-export function renderQueue(list, visible, tasks, { onOpen, onMove, onLabel }) {
-  list.replaceChildren(...visible.map((task) => item(task, onOpen, onLabel)));
+// the whole queue), with the suggestions of `reasons` (a Map of reasonsById). `onOpen(id)` runs on a click,
+// `onMove(id, before)` on a drop, `onLabel(name)` on a chip.
+export function renderQueue(list, visible, tasks, reasons, { onOpen, onMove, onLabel }) {
+  list.replaceChildren(...visible.map((task) => item(task, suggestText(task, reasons), onOpen, onLabel)));
   for (const [index, li] of [...list.children].entries()) {
     wireDrop(li, (dragged, upper) => moveTarget(visible, tasks, dragged, upper ? index : index + 1), onMove);
   }
 }
 
-// Returns one item: the title and its chips, the line of details below them, its click, and its drag.
-function item(task, onOpen, onLabel) {
+// Returns one item: the title and its chips, the line of details below them, the line of `suggestion` below that
+// (none for null), its click, and its drag.
+function item(task, suggestion, onOpen, onLabel) {
   const li = document.createElement("li");
   li.className = "issue";
   li.dataset.id = String(task.id);
@@ -55,6 +58,7 @@ function item(task, onOpen, onLabel) {
   title.textContent = task.title;
   head.append(title, labelChips(task.labels, onLabel));
   li.append(head, detailsLine(task));
+  if (suggestion !== null) li.append(suggestLine("issue-suggest", suggestion));
   li.addEventListener("click", () => onOpen(task.id));
   keepDragsOffChips(li);
   li.addEventListener("dragstart", (event) => {

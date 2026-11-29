@@ -29,6 +29,10 @@ async function request(method, path, body) {
 // Returns {tasks, version, task_versions}: the queue from the top, the version of queue.md, and of each task file.
 export const getQueue = () => request("GET", "/api/queue");
 
+// Returns {suggestions: [{task, reasons}]}: the tasks of the queue with reorder suggestions, in queue order, each
+// with its reasons (the JSON of `wq suggest --json`).
+export const getSuggest = () => request("GET", "/api/suggest");
+
 // Returns {tasks, total, task_versions}: up to 20 done tasks that match the filter (the largest ID first), how many
 // match, and their versions.
 export function getDone(filter) {

@@ -3,6 +3,7 @@
 
 import { keepDragsOffChips, labelChips } from "./labels.js";
 import { kindLabel, moveTarget } from "./queue.js";
+import { suggestLine, suggestText } from "./suggest.js";
 
 const DONE = "done";
 
@@ -23,13 +24,23 @@ export function dropAction(board, draggedId, status, place) {
 }
 
 // Wires the board's columns once and returns {render(board)}. `board` is what was read for one drawing:
-// {tasks, shown, status, done, doneTotal, queueVersion, taskVersions}: `shown` the tasks of the queue that match
-// the filter, `status` the filter's status (only its column is shown) or null. `onOpen(id)` runs on a click of
+// {tasks, shown, status, done, doneTotal, queueVersion, taskVersions, reasons}: `shown` the tasks of the queue that
+// match the filter, `status` the filter's status (only its column is shown) or null, `reasons` the suggestions (a
+// Map of reasonsById), shown on the cards of the columns but done. `onOpen(id)` runs on a click of
 // a card not done, `onDrop(id, action, board)` on a drop that writes (see dropAction), with the board drawn when
 // it was dropped, so the write carries the versions of the files as the cards show them. `onLabel(name)` runs on
 // a click of a chip.
 export function createBoard(root, { onOpen, onDrop, onLabel }) {
-  let current = { tasks: [], shown: [], status: null, done: [], doneTotal: 0, queueVersion: "none", taskVersions: {} };
+  let current = {
+    tasks: [],
+    shown: [],
+    status: null,
+    done: [],
+    doneTotal: 0,
+    queueVersion: "none",
+    taskVersions: {},
+    reasons: new Map(),
+  };
   const columns = [...root.querySelectorAll(".column")];
 
   for (const column of columns) {
@@ -57,7 +68,8 @@ export function createBoard(root, { onOpen, onDrop, onLabel }) {
       column.hidden = board.status !== null && status !== board.status;
       const tasks = status === DONE ? board.done : board.shown.filter((t) => t.status === status);
       column.querySelector(".column-count").textContent = String(status === DONE ? board.doneTotal : tasks.length);
-      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, onOpen, onLabel)));
+      const suggestion = (task) => (status === DONE ? null : suggestText(task, board.reasons));
+      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, suggestion(task), onOpen, onLabel)));
       const more = column.querySelector(".more");
       if (more !== null) {
         const hidden = board.doneTotal - board.done.length;
@@ -70,8 +82,9 @@ export function createBoard(root, { onOpen, onDrop, onLabel }) {
   return { render };
 }
 
-// Returns one card: its fields and label chips, its click (unless done), and its drag.
-function card(task, onOpen, onLabel) {
+// Returns one card: its fields and label chips, the line of `suggestion` (none for null), its click (unless done),
+// and its drag.
+function card(task, suggestion, onOpen, onLabel) {
   const div = document.createElement("div");
   div.className = "card";
   div.dataset.id = String(task.id);
@@ -86,6 +99,7 @@ function card(task, onOpen, onLabel) {
   meta.className = "card-meta muted";
   meta.textContent = [kindLabel(task.kind), task.assignee, task.due].filter((v) => v !== null).join(" · ");
   div.append(head, title, labelChips(task.labels, onLabel), meta);
+  if (suggestion !== null) div.append(suggestLine("card-suggest", suggestion));
   if (task.status !== DONE) div.addEventListener("click", () => onOpen(task.id));
   keepDragsOffChips(div);
   div.addEventListener("dragstart", (event) => {

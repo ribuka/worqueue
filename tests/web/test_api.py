@@ -2,13 +2,20 @@
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from worqueue.store.ops import NewTask, TaskEdit, add_task, done_task, edit_task
+from worqueue.store.ops import (
+    NewTask,
+    TaskEdit,
+    add_task,
+    done_task,
+    edit_task,
+    suggest_queue,
+)
 from worqueue.store.queue import read_queue, write_queue
 from worqueue.store.task import Task, initial_markdown, read_task, write_task
 from worqueue.store.versions import file_version
@@ -519,3 +526,66 @@ def test_the_done_tasks_with_a_bad_condition_are_400(client: TestClient, query: 
     response = client.get(f"/api/done?{query}")
 
     assert (response.status_code, response.json()) == (400, {"error": message})
+
+
+def make_suggested_queue(data: Path, now: datetime) -> None:
+    """Create, 9 days before ``now``, a queue with each kind of suggestion (with ``top_n = 1``).
+
+    From the top: task 2 (waits for 3, so 3 is ``blocking``), task 3, and task 4 (a member's, due 2 days after
+    ``now``, waiting for the ``done`` task 1: ``due_soon``, ``unblocked``, and ``stale``).
+    """
+    earlier = now - timedelta(days=9)
+    add_task(data, NewTask(title="終わった仕事", kind="implement"), earlier)
+    add_task(data, NewTask(title="API を作る", kind="implement"), earlier)
+    add_task(data, NewTask(title="仕様を書く", kind="implement"), earlier)
+    due = (now + timedelta(days=2)).date()
+    add_task(data, NewTask(title="レビューする", kind="manage", assignee="佐藤", due=due, depends_on=(1,)), earlier)
+    edit_task(data, 2, TaskEdit(add_depends_on=(3,)), None, earlier)
+    done_task(data, 1, None, earlier)
+    (data / "config.toml").write_text("[suggest]\ntop_n = 1\n", encoding="utf-8")
+
+
+def test_the_suggestions_are_those_of_wq_suggest_json(client: TestClient, data: Path, now: datetime) -> None:
+    """``GET /api/suggest`` answers the JSON of ``wq suggest --json`` for the same data and time."""
+    make_suggested_queue(data, now)
+    expected = {
+        "suggestions": [
+            {"task": s.task.summary(s.position), "reasons": [reason.summary() for reason in s.reasons]}
+            for s in suggest_queue(data, now)
+        ]
+    }
+
+    response = client.get("/api/suggest")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+    kinds = {s["task"]["id"]: [r["kind"] for r in s["reasons"]] for s in response.json()["suggestions"]}
+    assert kinds == {3: ["blocking"], 4: ["due_soon", "unblocked", "stale"]}
+
+
+def test_a_queue_without_suggestions_has_none(client: TestClient) -> None:
+    """A queue whose tasks have no reason answers no suggestions."""
+    add(client, "a")
+
+    assert client.get("/api/suggest").json() == {"suggestions": []}
+
+
+def test_the_suggestions_of_a_new_data_are_none(client: TestClient, data: Path) -> None:
+    """Without data/, there are no suggestions, and nothing is created."""
+    response = client.get("/api/suggest")
+
+    assert response.status_code == 200
+    assert response.json() == {"suggestions": []}
+    assert not data.exists()
+
+
+def test_a_bad_config_is_400_for_the_suggestions_but_not_for_the_queue(client: TestClient, data: Path) -> None:
+    """A ``config.toml`` that cannot be read fails ``GET /api/suggest`` only; the queue is still read."""
+    add(client, "a")
+    (data / "config.toml").write_text("[suggest\n", encoding="utf-8")
+
+    suggest = client.get("/api/suggest")
+
+    assert suggest.status_code == 400
+    assert "config.toml" in suggest.json()["error"]
+    assert client.get("/api/queue").status_code == 200
