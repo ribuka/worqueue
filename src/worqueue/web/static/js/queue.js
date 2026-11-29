@@ -17,12 +17,17 @@ export function ratioText(tasks) {
   return `管理 ${manage}（${percent(manage)}%） / 実装 ${implement}（${percent(implement)}%）`;
 }
 
-// Returns the ID to put the dragged task before (null for the bottom), or undefined when it would not move.
-// `place` is the index in `tasks` before which the row was dropped (tasks.length for after the last).
-export function moveTarget(tasks, draggedId, place) {
-  const from = tasks.findIndex((t) => t.id === draggedId);
+// Returns the ID to put the dragged task before (null for the bottom of the queue), or undefined when it would
+// not move. `visible` is the tasks shown together (a column of the board), in queue order; `tasks` is the whole
+// queue from the top; `place` is the index in `visible` before which it was dropped (its length for after the last).
+export function moveTarget(visible, tasks, draggedId, place) {
+  const from = visible.findIndex((t) => t.id === draggedId);
   if (from < 0 || place === from || place === from + 1) return undefined;
-  return place < tasks.length ? tasks[place].id : null;
+  if (place < visible.length) return visible[place].id;
+  // After the last one shown: before the task that follows it in the queue without the dragged one.
+  const rest = tasks.filter((t) => t.id !== draggedId);
+  const next = rest[rest.findIndex((t) => t.id === visible[visible.length - 1].id) + 1];
+  return next === undefined ? null : next.id;
 }
 
 // Fills the table body with one row per task. `onOpen(id)` runs on a click, `onMove(id, before)` on a drop.
@@ -58,7 +63,7 @@ function row(task, index, tasks, { onOpen, onMove }) {
     event.preventDefault();
     tr.classList.remove("drop-before", "drop-after");
     const dragged = Number(event.dataTransfer.getData("text/plain"));
-    const before = moveTarget(tasks, dragged, isUpperHalf(tr, event) ? index : index + 1);
+    const before = moveTarget(tasks, tasks, dragged, isUpperHalf(tr, event) ? index : index + 1);
     if (before !== undefined) onMove(dragged, before);
   });
   return tr;

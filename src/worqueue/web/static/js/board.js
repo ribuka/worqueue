@@ -1,23 +1,9 @@
 // Draws the kanban board (one column per status) and turns drops of a card into a write:
 // a move in the queue within a column, a status change between columns, or done.
 
-import { kindLabel } from "./queue.js";
+import { kindLabel, moveTarget } from "./queue.js";
 
 const DONE = "done";
-
-// Returns the ID to put the dragged task before (null for the bottom of the queue), or undefined when it would
-// not move. `tasks` is the queue from the top; `place` is the index in the column of `status` (the tasks of that
-// status, in queue order) before which the card was dropped (the column's length for after its last card).
-export function columnMoveTarget(tasks, status, draggedId, place) {
-  const column = tasks.filter((t) => t.status === status);
-  const from = column.findIndex((t) => t.id === draggedId);
-  if (from < 0 || place === from || place === from + 1) return undefined;
-  if (place < column.length) return column[place].id;
-  // After the column's last card: before the task that follows it in the queue without the dragged one.
-  const rest = tasks.filter((t) => t.id !== draggedId);
-  const next = rest[rest.findIndex((t) => t.id === column[column.length - 1].id) + 1];
-  return next === undefined ? null : next.id;
-}
 
 // Returns the write for a drop of task `draggedId` on the column of `status` at `place`, or null for none:
 // {kind: "move", before}, {kind: "status", status}, or {kind: "done"}.
@@ -27,7 +13,8 @@ export function dropAction(board, draggedId, status, place) {
   if (dragged === undefined) return null;
   if (dragged.status === status) {
     if (status === DONE) return null;
-    const before = columnMoveTarget(board.tasks, status, draggedId, place);
+    const column = board.tasks.filter((t) => t.status === status);
+    const before = moveTarget(column, board.tasks, draggedId, place);
     return before === undefined ? null : { kind: "move", before };
   }
   return status === DONE ? { kind: "done" } : { kind: "status", status };
