@@ -97,16 +97,24 @@ def find_running(port: int) -> Path | None:
         The data/ that ``GET /api/server`` answers. None when nothing answers within
         ``PROBE_TIMEOUT`` seconds, or the answer is not 200 with the JSON of a Worqueue.
     """
-    # No proxy: the server to ask is on this machine.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # Not ``build_opener``: it adds a proxy from the environment and follows redirects.
+    # No proxy, as the server to ask is on this machine. No redirect, as only the first
+    # answer of the port counts: a 3xx is not 200 even when it leads to a Worqueue.
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        urllib.request.HTTPDefaultErrorHandler(),
+    ):
+        opener.add_handler(handler)
     try:
         with opener.open(f"http://{HOST}:{port}/api/server", timeout=PROBE_TIMEOUT) as response:
             if response.status != 200:
                 return None
             body = json.loads(response.read())
     except (OSError, http.client.HTTPException, ValueError):
-        # OSError covers a refused connection, a timeout, and an HTTP error status;
-        # ValueError covers a body that is not UTF-8 JSON.
+        # OSError covers a refused connection, a timeout, and an HTTP error status
+        # (a 3xx too, as it is not followed); ValueError covers a body that is not UTF-8 JSON.
         return None
     if not isinstance(body, dict) or body.get("app") != SERVER_APP or not isinstance(body.get("data"), str):
         return None

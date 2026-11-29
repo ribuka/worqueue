@@ -94,15 +94,45 @@ class NotFound(http.server.BaseHTTPRequestHandler):
         """Print nothing."""
 
 
-@pytest.fixture
-def not_worqueue() -> Iterator[int]:
-    """Serve a program that answers 404 on a free port, and return the port."""
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NotFound)
+def serve_http(handler: type[http.server.BaseHTTPRequestHandler]) -> Iterator[int]:
+    """Serve ``handler`` in a thread on a free port until the generator closes, and yield the port."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server.server_address[1]
     server.shutdown()
     server.server_close()
+
+
+@pytest.fixture
+def not_worqueue() -> Iterator[int]:
+    """Serve a program that answers 404 on a free port, and return the port."""
+    yield from serve_http(NotFound)
+
+
+@pytest.fixture
+def redirecting(data: Path) -> Iterator[int]:
+    """Serve a program whose ``/api/server`` redirects to the JSON of a Worqueue of the test's data/."""
+    body = json.dumps({"app": "worqueue", "data": str(data.resolve())}).encode("utf-8")
+
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/api/server":
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    yield from serve_http(Redirect)
 
 
 def test_serve_listens_on_localhost_and_opens_the_browser(
@@ -175,11 +205,11 @@ def test_serve_already_running_can_leave_the_browser_closed_and_print_json(
     assert recorded["run"] == []
 
 
-@pytest.mark.parametrize("port_fixture", ["free_port", "not_worqueue"])
+@pytest.mark.parametrize("port_fixture", ["free_port", "not_worqueue", "redirecting"])
 def test_serve_listens_when_no_worqueue_answers_on_the_port(
     wq: Callable, recorded: dict[str, list], request: pytest.FixtureRequest, port_fixture: str
 ) -> None:
-    """Nothing on the port, or a program answering 404: ``wq serve`` serves there itself."""
+    """Nothing on the port, a program answering 404, or one redirecting to a Worqueue's JSON: ``wq serve`` serves there itself."""
     port = request.getfixturevalue(port_fixture)
 
     result = wq("serve", "--port", str(port), "--json", "--no-browser")
