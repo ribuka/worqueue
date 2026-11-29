@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.queue import read_queue
@@ -163,3 +163,50 @@ def test_a_refused_draft_keeps_what_was_typed(page: Page, server: str, source: i
     expect(page.locator("#error")).to_have_text("担当が空です")
     expect(page.locator("#edit-save")).to_have_text("作成")
     expect(page.locator("#edit-body")).to_have_value("書きかけ")
+
+
+def hold_creations(page: Page) -> list[Route]:
+    """Hold the page's ``POST /api/tasks`` until the test continues them; return the held requests."""
+    held: list[Route] = []
+    page.route("**/api/tasks", lambda route: held.append(route))
+    return held
+
+
+def create_held(page: Page, server: str, source: int) -> list[Route]:
+    """Open the draft from the source's row and press 作成, its creation held; return the held request."""
+    page.goto(server)
+    held = hold_creations(page)
+    base_on(row(page, source))
+    page.locator("#edit-save").click()
+    for _ in range(100):
+        if held:
+            return held
+        page.wait_for_timeout(50)
+    raise AssertionError("no creation was held")
+
+
+def test_a_late_creation_does_not_replace_a_draft_opened_after_it(page: Page, server: str, source: int) -> None:
+    """Opening another draft while the first is being created keeps the second and what was typed in it."""
+    held = create_held(page, server, source)
+
+    base_on(row(page, 2))
+    expect(page.locator("#detail-title")).to_have_text("新しいタスク（2 をもとに）")
+    page.locator("#edit-body").fill("入力中")
+    held[0].continue_()
+    page.wait_for_load_state("networkidle")
+
+    expect(page.locator("#detail-title")).to_have_text("新しいタスク（2 をもとに）")
+    expect(page.locator("#edit-body")).to_have_value("入力中")
+    expect(row(page, 3)).to_be_visible()
+
+
+def test_a_late_creation_does_not_reopen_a_closed_panel(page: Page, server: str, source: int) -> None:
+    """Closing the panel while the draft is being created keeps it closed."""
+    held = create_held(page, server, source)
+
+    page.locator("#detail-close").click()
+    held[0].continue_()
+    page.wait_for_load_state("networkidle")
+
+    expect(page.locator("#detail")).to_be_hidden()
+    expect(row(page, 3)).to_be_visible()

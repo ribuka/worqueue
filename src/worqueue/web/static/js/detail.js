@@ -189,11 +189,12 @@ export function createDetail(run, showError) {
     return editTask(current.id, { version: current.version, ...changed, ...(reason ? { reason } : {}) });
   }
 
-  // Creates the task of the draft from all the fields of the form, and shows it to read. A refused one (400) leaves
-  // the draft as typed.
+  // Creates the task of the draft from all the fields of the form, and shows it to read unless another task or draft
+  // was opened, or the panel closed, while it was being created. A refused one (400) leaves the draft as typed.
   async function create() {
+    const mine = generation;
     const { task } = await addTask({ ...formValues(), based_on: draft.basedOn });
-    await open(task.id);
+    if (mine === generation) await open(task.id);
   }
 
   field("edit-form").addEventListener("submit", (event) => {
