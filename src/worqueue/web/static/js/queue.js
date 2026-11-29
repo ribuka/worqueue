@@ -44,13 +44,12 @@ export function renderQueue(list, visible, tasks, reasons, { onOpen, onMove, onL
   }
 }
 
-// Returns one item: the title and its chips, the line of details below them, the line of `suggestion` below that
-// (none for null), its click, and its drag.
-function item(task, suggestion, onOpen, onLabel) {
+// Returns one row of the list: the title and its chips, the line of details below them, and its click.
+// `onOpen(id)` runs on a click, `onLabel(name)` on a chip.
+export function taskRow(task, onOpen, onLabel) {
   const li = document.createElement("li");
   li.className = "issue";
   li.dataset.id = String(task.id);
-  li.draggable = true;
   const head = document.createElement("div");
   head.className = "issue-head";
   const title = document.createElement("span");
@@ -58,8 +57,16 @@ function item(task, suggestion, onOpen, onLabel) {
   title.textContent = task.title;
   head.append(title, labelChips(task.labels, onLabel));
   li.append(head, detailsLine(task));
-  if (suggestion !== null) li.append(suggestLine("issue-suggest", suggestion));
   li.addEventListener("click", () => onOpen(task.id));
+  return li;
+}
+
+// Returns one item of the queue: its row (see taskRow), the line of `suggestion` below it (none for null), and its
+// drag.
+function item(task, suggestion, onOpen, onLabel) {
+  const li = taskRow(task, onOpen, onLabel);
+  li.draggable = true;
+  if (suggestion !== null) li.append(suggestLine("issue-suggest", suggestion));
   keepDragsOffChips(li);
   li.addEventListener("dragstart", (event) => {
     event.dataTransfer.setData("text/plain", String(task.id));
