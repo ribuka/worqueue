@@ -10,7 +10,7 @@ export function reasonText(reason, due) {
       if (reason.days_left === 0) return `期限は今日（${due}）`;
       return `期限を ${-reason.days_left} 日過ぎた（${due}）`;
     case "unblocked":
-      return "着手できる（依存先がすべて done）";
+      return "着手できる（依存先がすべて閉じた）";
     case "stale":
       return `追記が ${reason.days} 日ない（${reason.since} から）`;
     case "blocking":

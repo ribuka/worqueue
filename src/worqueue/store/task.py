@@ -11,8 +11,10 @@ from worqueue.store.atomic import write_text_atomic
 from worqueue.store.errors import WorqueueError
 
 TASKS_DIR = "tasks"
-STATUSES = ("todo", "doing", "waiting", "done")
+STATUSES = ("todo", "doing", "waiting", "done", "canceled")
+# The statuses of a task in the queue, and of one closed (done or given up).
 OPEN_STATUSES = ("todo", "doing", "waiting")
+CLOSED_STATUSES = ("done", "canceled")
 KINDS = ("manage", "implement")
 # The assignee of a task that is my own, not handed to a member.
 MY_ASSIGNEE = "me"
@@ -71,7 +73,7 @@ class Task:
         ----------
         position : int or None
             1-based position among the tasks ``wq list`` shows, or None for a task
-            it does not show (``done``, or not in the queue).
+            it does not show (closed, or not in the queue).
 
         Returns
         -------

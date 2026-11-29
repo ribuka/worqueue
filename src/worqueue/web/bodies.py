@@ -105,10 +105,11 @@ class LogBody(_Body):
     content: str
 
 
-class DoneBody(_Body):
-    """``POST /api/tasks/{id}/done``: why the task is done, if given."""
+class CloseBody(_Body):
+    """``POST /api/tasks/{id}/close``: the status to close the task as, and why, if given."""
 
     version: str
+    status: str = "done"
     reason: str | None = None
 
 

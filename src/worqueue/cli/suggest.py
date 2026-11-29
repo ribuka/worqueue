@@ -82,7 +82,7 @@ def reason_text(reason: Reason, due: date | None) -> str:
                 return f"期限は今日（{due}）"
             return f"期限を {-days_left} 日過ぎた（{due}）"
         case Unblocked():
-            return "着手できる（依存先がすべて done）"
+            return "着手できる（依存先がすべて閉じた）"
         case Stale(days=days, since=since):
             return f"追記が {days} 日ない（{since} から）"
         case Blocking(blocked_ids=blocked_ids):

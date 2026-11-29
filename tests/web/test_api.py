@@ -12,7 +12,7 @@ from worqueue.store.ops import (
     NewTask,
     TaskEdit,
     add_task,
-    done_task,
+    close_task,
     edit_task,
     suggest_queue,
 )
@@ -64,26 +64,71 @@ def test_the_queue_has_the_version_of_each_task_file(client: TestClient, data: P
     assert versions == {"1": file_version(data / "tasks" / "1.md"), "2": file_version(data / "tasks" / "2.md")}
 
 
-def test_the_done_tasks_of_a_new_data_are_none(client: TestClient, data: Path) -> None:
-    """Without data/, there are no done tasks, and nothing is created."""
-    assert client.get("/api/done").json() == {"tasks": [], "total": 0, "task_versions": {}}
+def test_the_closed_tasks_of_a_new_data_are_none(client: TestClient, data: Path) -> None:
+    """Without data/, there are no closed tasks, and nothing is created."""
+    assert client.get("/api/closed").json() == {
+        "tasks": [],
+        "total": 0,
+        "counts": {"done": 0, "canceled": 0},
+        "page": 1,
+        "per_page": 100,
+        "task_versions": {},
+    }
     assert not data.exists()
 
 
-def test_the_done_tasks_are_the_20_largest_ids_with_the_total(client: TestClient, data: Path, now: datetime) -> None:
-    """``GET /api/done`` answers 20 done tasks, the largest ID first, with their total and versions."""
-    for number in range(1, 23):
+def test_the_closed_tasks_are_the_largest_ids_first_with_the_total(client: TestClient, data: Path, now: datetime) -> None:
+    """``GET /api/closed`` answers the done and canceled tasks, the largest ID first, with their total and versions."""
+    for number in range(1, 5):
         add_task(data, NewTask(title=f"タスク {number}", kind="implement"), now)
-    for task_id in range(2, 23):
-        done_task(data, task_id, None, now)
+    close_task(data, 2, "done", None, now)
+    close_task(data, 3, "canceled", None, now)
+    close_task(data, 4, "done", None, now)
 
-    response = client.get("/api/done").json()
+    response = client.get("/api/closed").json()
 
     ids = [task["id"] for task in response["tasks"]]
-    assert ids == list(range(22, 2, -1))
-    assert all(task["position"] is None and task["status"] == "done" for task in response["tasks"])
-    assert response["total"] == 21
+    assert ids == [4, 3, 2]
+    assert [task["status"] for task in response["tasks"]] == ["done", "canceled", "done"]
+    assert all(task["position"] is None for task in response["tasks"])
+    assert (response["total"], response["counts"]) == (3, {"done": 2, "canceled": 1})
     assert response["task_versions"] == {str(i): file_version(data / "tasks" / f"{i}.md") for i in ids}
+
+
+@pytest.fixture
+def many_closed(data: Path, now: datetime) -> None:
+    """Write 101 closed tasks (100 done, 50 canceled) and an open one, 102."""
+    for task_id in range(1, 102):
+        write_done(data, now, task_id, f"Task {task_id}", (), status="canceled" if task_id == 50 else "done")
+    write_done(data, now, 102, "Task 102", (), status="todo")
+
+
+@pytest.mark.parametrize(
+    ("query", "ids", "total"),
+    [
+        ("", list(range(101, 1, -1)), 101),
+        ("page=1", list(range(101, 1, -1)), 101),
+        ("page=2", [1], 101),
+        ("page=3", [], 101),
+        ("status=canceled", [50], 1),
+        ("status=done", [i for i in range(101, 0, -1) if i != 50], 100),
+        ("status=done&page=2", [], 100),
+        ("status=canceled&page=2", [], 1),
+    ],
+    ids=["first", "page-1", "page-2", "after-the-last", "canceled", "done", "done-page-2", "canceled-page-2"],
+)
+def test_the_closed_tasks_come_in_pages_of_100(
+    client: TestClient, data: Path, many_closed: None, query: str, ids: list[int], total: int
+) -> None:
+    """``GET /api/closed`` answers 100 tasks a page; ``counts`` leaves out the status condition."""
+    response = client.get(f"/api/closed?{query}")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [task["id"] for task in body["tasks"]] == ids
+    assert (body["total"], body["counts"], body["per_page"]) == (total, {"done": 100, "canceled": 1}, 100)
+    assert body["page"] == (int(query.rsplit("page=", 1)[1]) if "page=" in query else 1)
+    assert body["task_versions"] == {str(i): file_version(data / "tasks" / f"{i}.md") for i in ids}
 
 
 def test_adding_a_task_commits_it_and_shows_it_in_the_queue(client: TestClient, data: Path, git: Git) -> None:
@@ -304,11 +349,12 @@ def test_editing_with_a_malformed_body_is_422(client: TestClient, data: Path, bo
     assert (data / "tasks" / "1.md").read_bytes() == before
 
 
-def test_editing_to_done_is_400(client: TestClient) -> None:
-    """``done`` is not a status to edit to (``done`` has its own route)."""
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_editing_to_a_closed_status_is_400(client: TestClient, status: str) -> None:
+    """A closed status is not one to edit to (closing has its own route)."""
     add(client, "タスク")
 
-    response = client.patch("/api/tasks/1", json={"version": version_of(client, 1), "status": "done"})
+    response = client.patch("/api/tasks/1", json={"version": version_of(client, 1), "status": status})
 
     assert response.status_code == 400
     assert "状態は todo, doing, waiting のどれか" in response.json()["error"]
@@ -349,11 +395,13 @@ def test_editing_a_file_deleted_or_broken_after_reading_is_409(
     assert response.json()["error"].startswith("tasks/2.md は画面を読み込んだ後に変わりました")
 
 
-@pytest.mark.parametrize(("path", "body"), [("log", {"content": "内容"}), ("done", {})])
-def test_log_and_done_refuse_a_stale_version(
+@pytest.mark.parametrize(
+    ("path", "body"), [("log", {"content": "内容"}), ("close", {}), ("close", {"status": "canceled"})]
+)
+def test_log_and_close_refuse_a_stale_version(
     client: TestClient, data: Path, now: datetime, path: str, body: dict
 ) -> None:
-    """``log`` and ``done`` check the task file's version too."""
+    """``log`` and ``close`` check the task file's version too."""
     add(client, "タスク")
     version = version_of(client, 1)
     edit_task(data, 1, TaskEdit(title="CLI で変えた"), None, now)
@@ -372,18 +420,37 @@ def test_logging_adds_a_history_entry(client: TestClient, data: Path) -> None:
     assert read_task(data, 1).markdown.endswith("- 2026-11-24 09:10 佐藤さんに確認\n")
 
 
-def test_done_takes_the_task_out_of_the_queue(client: TestClient, data: Path) -> None:
-    """``done`` marks the task done with the reason and answers it without a position."""
+@pytest.mark.parametrize(
+    ("status", "entry"), [(None, "完了: 理由を書いた"), ("done", "完了: 理由を書いた"), ("canceled", "中止: 理由を書いた")]
+)
+def test_close_takes_the_task_out_of_the_queue(client: TestClient, data: Path, status: str | None, entry: str) -> None:
+    """``close`` closes the task as ``status`` (``done`` when left out) and answers it without a position."""
     add(client, "a")
     add(client, "b")
+    body = {"version": version_of(client, 1), "reason": "理由を書いた"}
 
-    response = client.post("/api/tasks/1/done", json={"version": version_of(client, 1), "reason": "不要になった"})
+    response = client.post("/api/tasks/1/close", json=body if status is None else {**body, "status": status})
 
     assert response.status_code == 200
-    assert response.json()["task"]["status"] == "done"
+    assert response.json()["task"]["status"] == (status or "done")
     assert response.json()["task"]["position"] is None
     assert read_queue(data) == [2]
-    assert read_task(data, 1).markdown.endswith("- 2026-11-24 09:10 完了: 不要になった\n")
+    assert read_task(data, 1).status == (status or "done")
+    assert read_task(data, 1).markdown.endswith(f"- 2026-11-24 09:10 {entry}\n")
+
+
+def test_close_with_a_status_that_is_not_closed_is_400(client: TestClient, data: Path) -> None:
+    """``close`` refuses a status other than ``done`` and ``canceled`` and writes nothing."""
+    add(client, "a")
+    before = (data / "tasks" / "1.md").read_bytes()
+
+    response = client.post("/api/tasks/1/close", json={"version": version_of(client, 1), "status": "todo"})
+
+    assert (response.status_code, response.json()) == (
+        400,
+        {"error": "閉じる状態は done, canceled のどれかにしてください: todo"},
+    )
+    assert (data / "tasks" / "1.md").read_bytes() == before
 
 
 @pytest.mark.parametrize(
@@ -462,12 +529,12 @@ def test_the_labels_of_a_new_data_are_none(client: TestClient, data: Path) -> No
 
 
 def test_the_labels_are_counted_over_all_tasks_in_the_order_of_the_names(client: TestClient, data: Path) -> None:
-    """``GET /api/labels`` counts the labels of every task, done ones too, sorted by name."""
+    """``GET /api/labels`` counts the labels of every task, closed ones too, sorted by name."""
     add(client, "a", labels=["調査", "バグ"])
     add(client, "b", labels=["バグ"])
     add(client, "c")
     add(client, "d", labels=["Bug"])
-    client.post("/api/tasks/2/done", json={"version": version_of(client, 2)})
+    client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
 
     assert client.get("/api/labels").json() == {
         "labels": [{"name": "Bug", "count": 1}, {"name": "バグ", "count": 2}, {"name": "調査", "count": 1}]
@@ -475,7 +542,7 @@ def test_the_labels_are_counted_over_all_tasks_in_the_order_of_the_names(client:
 
 
 def test_the_labels_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:
-    """A task file that cannot be read makes the labels 400, as the done tasks."""
+    """A task file that cannot be read makes the labels 400, as the closed tasks."""
     add(client, "a")
     (data / "tasks" / "1.md").write_text("broken", encoding="utf-8")
 
@@ -488,9 +555,9 @@ def test_the_labels_with_a_broken_task_file_are_400(client: TestClient, data: Pa
 @pytest.mark.parametrize(
     ("query", "ids", "total"),
     [
-        ("label=バグ&label=調査", list(range(25, 5, -1)), 25),
-        ("label=調査", list(range(25, 5, -1)), 25),
-        ("label=%20バグ%20", list(range(30, 10, -1)), 30),
+        ("label=バグ&label=調査", list(range(25, 0, -1)), 25),
+        ("label=調査", list(range(25, 0, -1)), 25),
+        ("label=%20バグ%20", list(range(30, 0, -1)), 30),
         ("assignee=佐藤", [30, 25, 20, 15, 10, 5], 6),
         ("kind=manage", [7], 1),
         ("q=TASK%201", [19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 1], 11),
@@ -498,10 +565,10 @@ def test_the_labels_with_a_broken_task_file_are_400(client: TestClient, data: Pa
     ],
     ids=["two-labels", "label", "stripped-label", "assignee", "kind", "search", "and"],
 )
-def test_the_done_tasks_are_narrowed_before_the_20_largest_ids(
+def test_the_closed_tasks_are_narrowed_by_the_conditions(
     client: TestClient, data: Path, now: datetime, query: str, ids: list[int], total: int
 ) -> None:
-    """``GET /api/done`` answers the 20 largest IDs among the matching done tasks, and how many match."""
+    """``GET /api/closed`` answers the matching closed tasks, the largest ID first, and how many match."""
     for task_id in range(1, 31):
         write_done(
             data,
@@ -513,11 +580,12 @@ def test_the_done_tasks_are_narrowed_before_the_20_largest_ids(
             kind="manage" if task_id == 7 else "implement",
         )
 
-    response = client.get(f"/api/done?{query}")
+    response = client.get(f"/api/closed?{query}")
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert ([task["id"] for task in body["tasks"]], body["total"]) == (ids, total)
+    assert body["counts"] == {"done": total, "canceled": 0}
     assert body["task_versions"] == {str(i): file_version(data / "tasks" / f"{i}.md") for i in ids}
 
 
@@ -528,14 +596,34 @@ def test_the_done_tasks_are_narrowed_before_the_20_largest_ids(
         ("label=%20", "ラベルが空です"),
         ("assignee=", "担当が空です"),
         ("q=%20", "検索の文字が空です"),
+        ("status=todo", "状態は done, canceled のどれかにしてください: todo"),
+        ("status=x", "状態は done, canceled のどれかにしてください: x"),
+        ("page=0", "ページは 1 以上にしてください: 0"),
+        ("page=-1", "ページは 1 以上にしてください: -1"),
     ],
-    ids=["kind", "label", "assignee", "search"],
+    ids=["kind", "label", "assignee", "search", "open-status", "status", "page-0", "page-negative"],
 )
-def test_the_done_tasks_with_a_bad_condition_are_400(client: TestClient, query: str, message: str) -> None:
-    """A kind out of its values, or an empty label, assignee, or search text, is 400 with the message."""
-    response = client.get(f"/api/done?{query}")
+def test_the_closed_tasks_with_a_bad_condition_are_400(client: TestClient, query: str, message: str) -> None:
+    """A kind or status out of its values, an empty label, assignee, or search text, or a page below 1 is 400."""
+    response = client.get(f"/api/closed?{query}")
 
     assert (response.status_code, response.json()) == (400, {"error": message})
+
+
+def test_the_closed_tasks_with_a_page_that_is_not_an_integer_are_422(client: TestClient) -> None:
+    """A page that is not an integer is refused by FastAPI (422)."""
+    assert client.get("/api/closed?page=x").status_code == 422
+
+
+def test_the_closed_tasks_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:
+    """A task file that cannot be read makes the closed tasks 400."""
+    add(client, "a")
+    (data / "tasks" / "1.md").write_text("broken", encoding="utf-8")
+
+    response = client.get("/api/closed")
+
+    assert response.status_code == 400
+    assert response.json()["error"].startswith("tasks/1.md: ")
 
 
 def make_suggested_queue(data: Path, now: datetime) -> None:
@@ -551,7 +639,7 @@ def make_suggested_queue(data: Path, now: datetime) -> None:
     due = (now + timedelta(days=2)).date()
     add_task(data, NewTask(title="レビューする", kind="manage", assignee="佐藤", due=due, depends_on=(1,)), earlier)
     edit_task(data, 2, TaskEdit(add_depends_on=(3,)), None, earlier)
-    done_task(data, 1, None, earlier)
+    close_task(data, 1, "done", None, earlier)
     (data / "config.toml").write_text("[suggest]\ntop_n = 1\n", encoding="utf-8")
 
 
@@ -620,7 +708,7 @@ def test_the_graph_has_the_queue_then_its_direct_dependencies_out_of_it(client: 
     """``GET /api/graph`` answers the queue, then each direct dependency out of it once, and the missing IDs."""
     for title in ["一", "二", "三", "四", "五", "六"]:
         add(client, title)
-    client.post("/api/tasks/1/done", json={"version": version_of(client, 1)})
+    client.post("/api/tasks/1/close", json={"version": version_of(client, 1)})
     # 6 and 4 share the dependencies 1 (done) and 3 (todo, out of queue.md); 3 depends on 5 (out of queue.md).
     set_dependencies(data, {6: (3, 1, 9), 4: (3, 1), 3: (5,)})
     write_queue(data, [6, 4, 2])

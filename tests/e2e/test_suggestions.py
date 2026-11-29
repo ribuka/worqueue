@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-from worqueue.store.ops import NewTask, TaskEdit, add_task, done_task, edit_task
+from worqueue.store.ops import NewTask, TaskEdit, add_task, close_task, edit_task
 
 pytestmark = pytest.mark.e2e
 
@@ -42,7 +42,7 @@ def expected(data: Path, now: datetime) -> dict[int, str]:
     make(NewTask(title="二つの指摘", kind="implement", due=due(3), depends_on=(1,), labels=(LABEL,)))
     make(NewTask(title="指摘なし", kind="implement", labels=(LABEL,)))
     edit_task(data, 2, TaskEdit(add_depends_on=(3,)), None, earlier)
-    done_task(data, 1, None, earlier)
+    close_task(data, 1, "done", None, earlier)
     (data / "config.toml").write_text("[suggest]\ntop_n = 1\n", encoding="utf-8")
     since = (now - EARLIER).date().isoformat()
     return {
@@ -50,9 +50,9 @@ def expected(data: Path, now: datetime) -> dict[int, str]:
         4: f"指摘: 期限まで 2 日（{due(2)}）",
         5: f"指摘: 期限は今日（{due(0)}）",
         6: f"指摘: 期限を 1 日過ぎた（{due(-1)}）",
-        7: "指摘: 着手できる（依存先がすべて done）",
+        7: "指摘: 着手できる（依存先がすべて閉じた）",
         8: f"指摘: 追記が 9 日ない（{since} から）",
-        9: f"指摘: 期限まで 3 日（{due(3)}） · 着手できる（依存先がすべて done）",
+        9: f"指摘: 期限まで 3 日（{due(3)}） · 着手できる（依存先がすべて閉じた）",
     }
 
 

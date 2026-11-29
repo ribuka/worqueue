@@ -48,9 +48,9 @@ def entry(days_ago: int) -> str:
     return f"- {TODAY - timedelta(days=days_ago)} 09:00 連絡した"
 
 
-def reasons_of(queue: list[Task], task_id: int, done_ids: tuple[int, ...] = ()) -> tuple[Reason, ...]:
+def reasons_of(queue: list[Task], task_id: int, closed_ids: tuple[int, ...] = ()) -> tuple[Reason, ...]:
     """Return the reasons ``judge_queue`` gives the task ``task_id``, or none."""
-    suggestions = judge_queue(queue, done_ids, CONFIG, TODAY)
+    suggestions = judge_queue(queue, closed_ids, CONFIG, TODAY)
     return next((s.reasons for s in suggestions if s.task.id == task_id), ())
 
 
@@ -85,8 +85,8 @@ def test_a_task_in_the_top_is_not_due_soon() -> None:
     ("assignee", "status"),
     [("me", "todo"), ("me", "waiting"), ("佐藤", "doing"), ("佐藤", "waiting")],
 )
-def test_a_task_whose_dependencies_are_all_done_is_unblocked(assignee: str, status: str) -> None:
-    """A task whose dependencies are all ``done`` is unblocked, unless I am doing it."""
+def test_a_task_whose_dependencies_are_all_closed_is_unblocked(assignee: str, status: str) -> None:
+    """A task whose dependencies are all closed (``done`` or ``canceled``) is unblocked, unless I am doing it."""
     target = task(1, assignee=assignee, status=status, depends_on=(8, 9), markdown=history(entry(0)))
 
     assert reasons_of([target], 1, (8, 9)) == (Unblocked(),)
@@ -97,9 +97,9 @@ def test_a_task_i_am_doing_is_not_unblocked() -> None:
     assert reasons_of([task(1, status="doing", depends_on=(8,))], 1, (8,)) == ()
 
 
-@pytest.mark.parametrize("depends_on", [(), (8, 9)], ids=["no-dependencies", "one-not-done"])
-def test_a_task_without_all_dependencies_done_is_not_unblocked(depends_on: tuple[int, ...]) -> None:
-    """A task without dependencies, or with one that is not ``done``, is not unblocked."""
+@pytest.mark.parametrize("depends_on", [(), (8, 9)], ids=["no-dependencies", "one-not-closed"])
+def test_a_task_without_all_dependencies_closed_is_not_unblocked(depends_on: tuple[int, ...]) -> None:
+    """A task without dependencies, or with one that is not closed, is not unblocked."""
     assert reasons_of([task(1, depends_on=depends_on)], 1, (8,)) == ()
 
 

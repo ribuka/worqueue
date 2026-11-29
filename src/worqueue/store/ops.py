@@ -1,7 +1,7 @@
-"""Operations on data/ (add, list, list_done, list_labels, show, suggest, graph, log, done, move, edit).
+"""Operations on data/ (add, list, list_closed, list_labels, show, suggest, graph, log, close, move, edit).
 
 Writing ones lock, read, write, and commit as one step. ``TaskFilter`` is the
-condition that ``wq list`` and the done tasks of the Web UI narrow tasks by.
+condition that ``wq list`` and the closed tasks of the Web UI narrow tasks by.
 """
 
 from collections import Counter
@@ -19,10 +19,12 @@ from worqueue.store.queue import read_queue, write_queue
 from worqueue.store.repo import check_git, commit, ensure_repo
 from worqueue.store.suggest import Suggestion, judge_queue
 from worqueue.store.task import (
+    CLOSED_STATUSES,
     HISTORY_HEADING,
     KINDS,
     MY_ASSIGNEE,
     OPEN_STATUSES,
+    STATUSES,
     Task,
     append_history,
     body_of,
@@ -57,7 +59,7 @@ class NewTask:
     labels : tuple of str
         Label names, checked as ``check_label`` does. Duplicates keep the first.
     status : str
-        Initial status (``done`` is not allowed: it would not be in the queue).
+        Initial status, one of ``OPEN_STATUSES`` (a closed one would not be in the queue).
     body : str
         Description. Empty for none.
     """
@@ -139,7 +141,7 @@ def add_task(
 
 
 def list_queue(data: Path) -> list[Task]:
-    """Return the tasks in the queue from the top, leaving out ``done`` ones.
+    """Return the tasks in the queue from the top, leaving out closed ones.
 
     Reads only: takes no lock and creates nothing.
 
@@ -161,8 +163,8 @@ def list_queue(data: Path) -> list[Task]:
     return _shown_tasks(data, read_queue(data))
 
 
-def list_done(data: Path) -> list[Task]:
-    """Return the ``done`` tasks, the largest ID first.
+def list_closed(data: Path) -> list[Task]:
+    """Return the closed tasks (``done`` and ``canceled``), the largest ID first.
 
     Reads only: takes no lock and creates nothing.
 
@@ -174,14 +176,15 @@ def list_done(data: Path) -> list[Task]:
     Returns
     -------
     list of Task
-        Every task in ``tasks/`` whose status is ``done``, in or out of the queue.
+        Every task in ``tasks/`` whose status is one of ``CLOSED_STATUSES``, in or out of
+        the queue.
 
     Raises
     ------
     WorqueueError
         If a task file (of any status) is malformed.
     """
-    return [task for task in _all_tasks(data) if task.status == "done"]
+    return [task for task in _all_tasks(data) if task.status in CLOSED_STATUSES]
 
 
 def list_labels(data: Path) -> list[tuple[str, int]]:
@@ -197,7 +200,7 @@ def list_labels(data: Path) -> list[tuple[str, int]]:
     Returns
     -------
     list of (str, int)
-        Each label of a task in ``tasks/`` (``done`` ones too) and the number of
+        Each label of a task in ``tasks/`` (closed ones too) and the number of
         tasks with it, in the order of the names.
 
     Raises
@@ -282,7 +285,7 @@ def checked_filter(
     kind : str or None
         One of ``KINDS``.
     status : str or None
-        One of ``OPEN_STATUSES``.
+        One of ``STATUSES``.
     search : str or None
         Text of the title. Surrounding whitespace is removed.
 
@@ -299,8 +302,8 @@ def checked_filter(
     """
     if kind is not None and kind not in KINDS:
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {kind}")
-    if status is not None and status not in OPEN_STATUSES:
-        raise WorqueueError(f"状態は {', '.join(OPEN_STATUSES)} のどれかにしてください: {status}")
+    if status is not None and status not in STATUSES:
+        raise WorqueueError(f"状態は {', '.join(STATUSES)} のどれかにしてください: {status}")
     return TaskFilter(
         labels=tuple(_filled("ラベル", label) for label in labels),
         assignee=None if assignee is None else _filled("担当", assignee),
@@ -334,7 +337,7 @@ def show_task(data: Path, task_id: int) -> tuple[Task, int | None]:
     -------
     tuple of (Task, int or None)
         The task, and its position among the tasks ``list_queue`` returns, or None
-        if it is not among them (``done``, or not in the queue).
+        if it is not among them (closed, or not in the queue).
 
     Raises
     ------
@@ -371,7 +374,7 @@ def suggest_queue(data: Path, now: datetime) -> list[Suggestion]:
     """
     config = load_config(data).suggest
     tasks = list_queue(data)
-    return judge_queue(tasks, _done_dependencies(data, tasks), config, now.astimezone().date())
+    return judge_queue(tasks, _closed_dependencies(data, tasks), config, now.astimezone().date())
 
 
 def graph_tasks(data: Path) -> tuple[list[Task], list[Task], list[int]]:
@@ -388,7 +391,7 @@ def graph_tasks(data: Path) -> tuple[list[Task], list[Task], list[int]]:
     -------
     tuple of (list of Task, list of Task, list of int)
         The tasks ``list_queue`` returns (in queue order); the dependencies of those
-        tasks that are not among them (``done`` ones, or ones not in ``queue.md``),
+        tasks that are not among them (closed ones, or ones not in ``queue.md``),
         the smallest ID first, each once; and the IDs of the dependencies without a
         file, the smallest first, each once. The dependencies of those dependencies
         are not followed.
@@ -404,14 +407,14 @@ def graph_tasks(data: Path) -> tuple[list[Task], list[Task], list[int]]:
     return tasks, outside, missing
 
 
-def _done_dependencies(data: Path, tasks: list[Task]) -> set[int]:
-    """Return the IDs of the ``done`` tasks that ``tasks`` depend on.
+def _closed_dependencies(data: Path, tasks: list[Task]) -> set[int]:
+    """Return the IDs of the closed tasks that ``tasks`` depend on.
 
-    ``tasks`` hold no ``done`` task, so their own files are not read again. A
-    dependency without a file is not known to be ``done``.
+    ``tasks`` hold no closed task, so their own files are not read again. A
+    dependency without a file is not known to be closed.
     """
     found, _ = _outside_dependencies(data, tasks)
-    return {task.id for task in found if task.status == "done"}
+    return {task.id for task in found if task.status in CLOSED_STATUSES}
 
 
 def _outside_dependencies(data: Path, tasks: list[Task]) -> tuple[list[Task], list[int]]:
@@ -441,7 +444,7 @@ def log_task(
     data : Path
         The data/ directory.
     task_id : int
-        Task ID. A ``done`` task is accepted.
+        Task ID. A closed task is accepted.
     content : str
         The entry. Surrounding whitespace is removed.
     now : datetime
@@ -474,16 +477,21 @@ def log_task(
     return _write_locked(data, lock_timeout, prepare, expected)
 
 
-def done_task(
+# The history entry of closing a task, by the status it is closed as.
+_CLOSE_ENTRIES = {"done": "完了", "canceled": "中止"}
+
+
+def close_task(
     data: Path,
     task_id: int,
+    status: str,
     reason: str | None,
     now: datetime,
     lock_timeout: float = LOCK_TIMEOUT_SECONDS,
     *,
     expected: tuple[FileVersion, ...] = (),
 ) -> Task:
-    """Mark a task ``done``, take it out of the queue, and commit it.
+    """Close a task as ``done`` or ``canceled``, take it out of the queue, and commit it.
 
     Parameters
     ----------
@@ -491,6 +499,8 @@ def done_task(
         The data/ directory.
     task_id : int
         Task ID.
+    status : str
+        The status to close it as, one of ``CLOSED_STATUSES``.
     reason : str or None
         Why, written in the history. Surrounding whitespace is removed.
     now : datetime
@@ -509,19 +519,23 @@ def done_task(
     Raises
     ------
     WorqueueError
-        If the reason is empty or spans lines, the task does not exist or is already
-        ``done``, data/ is malformed, git is unusable, the lock is not acquired, or
+        If the status is not one of ``CLOSED_STATUSES``, the reason is empty or
+        spans lines, the task does not exist or is already closed (as either
+        status), data/ is malformed, git is unusable, the lock is not acquired, or
         the commit fails.
         ``StaleError`` (a subclass) if a file of ``expected`` changed.
     """
+    if status not in CLOSED_STATUSES:
+        raise WorqueueError(f"閉じる状態は {', '.join(CLOSED_STATUSES)} のどれかにしてください: {status}")
     reason = None if reason is None else _one_line("理由", reason)
+    entry = _CLOSE_ENTRIES[status]
 
     def prepare() -> tuple[Task, _Change]:
         task = _existing_task(data, task_id)
-        if task.status == "done":
-            raise WorqueueError(f"タスク {task_id} はもう done です")
+        if task.status in CLOSED_STATUSES:
+            raise WorqueueError(f"タスク {task_id} はもう閉じています（{task.status}）")
         queue = read_queue(data)
-        task = _with_history(replace(task, status="done"), now, "完了" if reason is None else f"完了: {reason}")
+        task = _with_history(replace(task, status=status), now, entry if reason is None else f"{entry}: {reason}")
 
         def write() -> list[Path]:
             written = [write_task(data, task)]
@@ -529,7 +543,7 @@ def done_task(
                 written.append(write_queue(data, [i for i in queue if i != task_id]))
             return written
 
-        return task, _Change(write, f"done {task_id}: {task.title}")
+        return task, _Change(write, f"close {task_id} ({status}): {task.title}")
 
     return _write_locked(data, lock_timeout, prepare, expected)
 
@@ -563,7 +577,7 @@ def move_task(
 ) -> tuple[Task, int, int]:
     """Move a task within the queue and commit it.
 
-    Positions count the tasks ``list_queue`` returns. Lines of ``done`` tasks left in
+    Positions count the tasks ``list_queue`` returns. Lines of closed tasks left in
     ``queue.md`` keep their order relative to the other lines. Moving a task to where
     it is writes and commits nothing.
 
@@ -659,7 +673,7 @@ class TaskEdit:
     title : str or None
         New title. Surrounding whitespace is removed.
     status : str or None
-        New status, one of ``OPEN_STATUSES`` (``wq done`` makes a task ``done``).
+        New status, one of ``OPEN_STATUSES`` (``close_task`` closes a task).
     kind : str or None
         New kind, one of ``KINDS``.
     assignee : str or None
@@ -761,7 +775,7 @@ def edit_task(
     """Change a task's fields or body, write what changed in its history, and commit it.
 
     Changing nothing (every new value equals the current one) writes and commits
-    nothing. Changing a ``done`` task to another status appends it to the queue
+    nothing. Changing a closed task to an open status appends it to the queue
     unless ``queue.md`` already has it.
 
     Parameters
@@ -769,7 +783,7 @@ def edit_task(
     data : Path
         The data/ directory.
     task_id : int
-        Task ID. A ``done`` task, or one out of the queue, is accepted.
+        Task ID. A closed task, or one out of the queue, is accepted.
     edit : TaskEdit
         What to change.
     reason : str or None
@@ -825,7 +839,7 @@ def edit_task(
             return EditResult(task, _position(_shown_ids(data, queue, task), task_id), (), ""), None
         description = "、".join(_describe_change(name, task, edited) for name in changed)
         edited = _with_history(edited, now, description if reason is None else f"{description}: {reason}")
-        reopened = task.status == "done" and edited.status != "done" and task_id not in queue
+        reopened = task.status in CLOSED_STATUSES and edited.status not in CLOSED_STATUSES and task_id not in queue
         new_queue = [*queue, task_id] if reopened else queue
         position = _position(_shown_ids(data, new_queue, edited), task_id)
 
@@ -1034,7 +1048,7 @@ def _position(shown: list[int], task_id: int) -> int | None:
 
 
 def _shown_ids(data: Path, queue: list[int], replacing: Task | None = None) -> list[int]:
-    """Return the IDs of the tasks of ``queue`` that are not ``done``, as ``_shown_tasks`` reads them."""
+    """Return the IDs of the tasks of ``queue`` that are not closed, as ``_shown_tasks`` reads them."""
     return [task.id for task in _shown_tasks(data, queue, replacing)]
 
 
@@ -1090,7 +1104,7 @@ def _one_line(label: str, value: str) -> str:
 
 
 def _shown_tasks(data: Path, queue: list[int], replacing: Task | None = None) -> list[Task]:
-    """Read the tasks of ``queue`` and keep those that are not ``done``.
+    """Read the tasks of ``queue`` and keep those that are not closed.
 
     ``replacing``, when given, is used in place of the file of the task with its ID
     (a task about to be written).
@@ -1099,4 +1113,4 @@ def _shown_tasks(data: Path, queue: list[int], replacing: Task | None = None) ->
         replacing if replacing is not None and task_id == replacing.id else read_task(data, task_id)
         for task_id in queue
     ]
-    return [task for task in tasks if task.status != "done"]
+    return [task for task in tasks if task.status not in CLOSED_STATUSES]

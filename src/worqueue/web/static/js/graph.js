@@ -11,7 +11,7 @@ const ROW_GAP = 24;
 const MARGIN = 8;
 // The space between a node's border and its text.
 const TEXT_INSET = 10;
-const DONE = "done";
+const CLOSED_STATUSES = ["done", "canceled"];
 
 // Returns the graph to draw from the answer of GET /api/graph ({tasks, missing}):
 // {nodes: [{id, task, column, row, waits, waitedBy}], edges: [{from, to, back}], cycles: [[id, ...]]}.
@@ -21,8 +21,8 @@ const DONE = "done";
 // nodes' order (and to the next nodes in that order), finds the back edges (to a node still being walked); each
 // gives a cycle: the IDs from its target along the walk to its source, and its target again. A node's column is
 // the longest chain of the other edges that ends at it (0 when none does); its row counts the nodes before it in
-// its column. `waits` counts its dependencies in the graph that are not done (those without a file too),
-// `waitedBy` the tasks of the graph not done that depend on it.
+// its column. `waits` counts its dependencies in the graph that are not closed (those without a file too),
+// `waitedBy` the tasks of the graph not closed that depend on it.
 export function layoutGraph({ tasks, missing }) {
   const others = [
     ...tasks.filter((task) => task.position === null).map((task) => ({ id: task.id, task })),
@@ -41,7 +41,7 @@ export function layoutGraph({ tasks, missing }) {
     for (const to of next[from]) if (!back.has(edgeKey(from, to))) column[to] = Math.max(column[to], column[from] + 1);
   }
   const rows = new Map();
-  const notDone = (i) => nodes[i].task?.status !== DONE;
+  const notClosed = (i) => !CLOSED_STATUSES.includes(nodes[i].task?.status);
   const laidOut = nodes.map((node, i) => {
     const row = rows.get(column[i]) ?? 0;
     rows.set(column[i], row + 1);
@@ -50,8 +50,8 @@ export function layoutGraph({ tasks, missing }) {
       ...node,
       column: column[i],
       row,
-      waits: dependencies.filter((id) => notDone(index.get(id))).length,
-      waitedBy: next[i].filter(notDone).length,
+      waits: dependencies.filter((id) => notClosed(index.get(id))).length,
+      waitedBy: next[i].filter(notClosed).length,
     };
   });
   const edges = next.flatMap((targets, from) =>
@@ -114,7 +114,7 @@ function waitsText(node) {
 export const cycleText = (cycle) => `循環があります: ${cycle.join(" → ")}`;
 
 // Wires the graph inside `root` once and returns {render(answer)}: `answer` is that of GET /api/graph.
-// `onOpen(id)` runs on a click of a node of a task that is not done.
+// `onOpen(id)` runs on a click of a node of a task that is not closed.
 export function createGraph(root, { onOpen }) {
   const cycles = root.querySelector(".graph-cycles");
   const scroll = root.querySelector(".graph-scroll");
@@ -201,7 +201,7 @@ function drawEdge(edge, byId) {
 }
 
 // Returns one node: a rounded box in the color of its status (dashed and faint out of the queue), its lines of
-// text (see nodeLines) with the whole of them in its <title>, and its click (none for a done task or one without
+// text (see nodeLines) with the whole of them in its <title>, and its click (none for a closed task or one without
 // a file).
 function drawNode(node, onOpen) {
   const { x, y } = cornerOf(node);
@@ -224,7 +224,7 @@ function drawNode(node, onOpen) {
     return text;
   });
   g.append(title, box, ...texts);
-  if (node.task !== null && node.task.status !== DONE) {
+  if (node.task !== null && !CLOSED_STATUSES.includes(node.task.status)) {
     g.classList.add("graph-open");
     g.addEventListener("click", () => onOpen(node.id));
   }

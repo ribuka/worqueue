@@ -1,9 +1,12 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
 // a form; sends its edits (its labels picked in a popup), history entries, and completion.
 
-import { doneTask, editTask, getLabels, getTask, logTask } from "./api.js";
+import { closeTask, editTask, getLabels, getTask, logTask } from "./api.js";
 import { createLabelPicker, labelChips } from "./labels.js";
 import { kindLabel } from "./queue.js";
+
+// The panel does not open a closed task: it is out of the queue.
+const CLOSED_STATUSES = ["done", "canceled"];
 
 // Returns the IDs written in the dependencies field ("3, 5"), or null if a part is not an ID.
 export function parseDependencies(text) {
@@ -37,7 +40,7 @@ export function createDetail(run, showError) {
     const mine = ++generation;
     const { task, body, version, body_html: bodyHtml, history_html: historyHtml } = await getTask(id);
     if (mine !== generation) return;
-    if (task.status === "done") {
+    if (CLOSED_STATUSES.includes(task.status)) {
       close();
       return;
     }
@@ -141,7 +144,7 @@ export function createDetail(run, showError) {
   field("done-form").addEventListener("submit", (event) => {
     event.preventDefault();
     run(async () => {
-      await doneTask(current.id, current.version, field("done-reason").value.trim());
+      await closeTask(current.id, current.version, "done", field("done-reason").value.trim());
       close();
     });
   });

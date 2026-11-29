@@ -38,7 +38,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser("edit", help="項目を変える", description="タスクの項目や本文を変える")
     parser.add_argument("id", type=int, metavar="<ID>", help="タスクの ID")
     parser.add_argument("--title", metavar="<タイトル>", help="タイトル")
-    parser.add_argument("--status", choices=OPEN_STATUSES, help="状態（done にするのは wq done）")
+    parser.add_argument("--status", choices=OPEN_STATUSES, help="状態（閉じるのは wq close）")
     parser.add_argument("--kind", choices=KINDS, help="manage（管理）か implement（実装）")
     parser.add_argument("--assignee", metavar="<名前>", help="担当")
     due = parser.add_mutually_exclusive_group()
