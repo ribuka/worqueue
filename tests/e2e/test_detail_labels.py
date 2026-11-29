@@ -80,3 +80,21 @@ def test_a_name_with_a_comma_cannot_be_created(page: Page, server: str, data: Pa
     page.keyboard.press("Escape")
     expect(page.locator("#edit-save")).to_be_disabled()
     assert read_task(data, 1).labels == ()
+
+
+@pytest.mark.parametrize("name", [" . ", ".."])
+def test_a_name_of_only_dots_cannot_be_created(page: Page, server: str, data: Path, now: datetime, name: str) -> None:
+    """A name that is exactly "." or ".." (after trimming) is not offered and adds nothing, with Enter or otherwise."""
+    add_task(data, NewTask(title="ログイン", kind="implement"), now)
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.click("#detail-edit")
+    page.click("#edit-labels")
+
+    page.fill("#edit-labels-input", name)
+    expect(page.locator("#edit-labels-menu .picker-create")).to_have_count(0)
+    page.press("#edit-labels-input", "Enter")
+
+    expect(page.locator("#edit-labels-chips .label")).to_have_count(0)
+    page.fill("#edit-labels-input", "...")
+    expect(page.locator("#edit-labels-menu .picker-create")).to_have_text("「...」を作る")

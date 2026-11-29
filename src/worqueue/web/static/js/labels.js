@@ -80,9 +80,10 @@ export function labelChips(names, onClick = null) {
 }
 
 // Returns whether `typed` (already trimmed) can be made a new label: not empty, without "," or a line break,
-// and not one of `names`.
+// not exactly "." or ".." (the server refuses them: a URL would collapse them as dot segments), and not one of
+// `names`.
 export function canCreate(typed, names) {
-  return typed !== "" && !/[,\r\n]/.test(typed) && !names.includes(typed);
+  return typed !== "" && !/[,\r\n]/.test(typed) && typed !== "." && typed !== ".." && !names.includes(typed);
 }
 
 // Wires a checklist of labels inside `root` (an input that narrows it, a `.picker-list`, and for creating, a

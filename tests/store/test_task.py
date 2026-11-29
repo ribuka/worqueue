@@ -107,9 +107,10 @@ def test_read_task_takes_a_file_without_labels_as_none(data: Path, now: datetime
 
 @pytest.mark.parametrize(
     "labels",
-    ["バグ", "null", "[1]", "['']", "[' ']", "[' バグ']", "['バグ ']", "['a,b']", '["a\\nb"]', '["a\\rb"]', "[バグ, バグ]"],
+    ["バグ", "null", "[1]", "['']", "[' ']", "[' バグ']", "['バグ ']", "['a,b']", '["a\\nb"]', '["a\\rb"]', "[バグ, バグ]",
+     "['.']", "['..']"],
     ids=["not-a-list", "null", "not-a-string", "empty", "blank", "leading-space", "trailing-space", "comma", "newline",
-         "carriage-return", "duplicate"],
+         "carriage-return", "duplicate", "dot", "dot-dot"],
 )  # fmt: skip
 def test_read_task_rejects_invalid_labels(data: Path, now: datetime, labels: str) -> None:
     """Labels that are not distinct names as ``check_label`` returns them are an error naming the file."""
@@ -119,20 +120,28 @@ def test_read_task_rejects_invalid_labels(data: Path, now: datetime, labels: str
 
     with pytest.raises(WorqueueError, match=r"^tasks/42\.md: labels は") as excinfo:
         read_task(data, 42)
-    assert "「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください" in str(excinfo.value)
+    assert "「,」と改行を含まず「.」「..」でない空でない文字列のリスト（重複なし）にしてください" in str(excinfo.value)
 
 
 @pytest.mark.parametrize(
     ("name", "message"),
     [("", "ラベルが空です"), (" \t", "ラベルが空です"), ("a\nb", "ラベルに改行は入れられません"),
-     ("a\rb", "ラベルに改行は入れられません"), (" a,b ", "ラベルに「,」は入れられません: a,b")],
-    ids=["empty", "blank", "newline", "carriage-return", "comma"],
+     ("a\rb", "ラベルに改行は入れられません"), (" a,b ", "ラベルに「,」は入れられません: a,b"),
+     (" .., ", "ラベルに「,」は入れられません: ..,"), (".", "ラベルを「.」や「..」だけにはできません: ."),
+     ("..", "ラベルを「.」や「..」だけにはできません: .."), (" . ", "ラベルを「.」や「..」だけにはできません: .")],
+    ids=["empty", "blank", "newline", "carriage-return", "comma", "comma-before-dots", "dot", "dot-dot", "spaced-dot"],
 )  # fmt: skip
 def test_check_label_rejects_an_invalid_name(name: str, message: str) -> None:
-    """``check_label`` refuses an empty name, a line break, and a comma."""
+    """``check_label`` refuses an empty name, a line break, a comma, and a name that is exactly ``.`` or ``..``."""
     with pytest.raises(WorqueueError) as excinfo:
         check_label(name)
     assert str(excinfo.value) == message
+
+
+@pytest.mark.parametrize("name", ["...", ".a", "a.", "a/..", "../a", "a.b"])
+def test_check_label_accepts_a_name_with_dots_that_is_not_only_dots(name: str) -> None:
+    """Only a name that is exactly ``.`` or ``..`` is refused; other names with ``.`` pass unchanged."""
+    assert check_label(name) == name
 
 
 def test_check_label_strips_the_name_and_keeps_case_and_inner_spaces() -> None:

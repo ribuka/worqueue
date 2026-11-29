@@ -152,7 +152,7 @@ def check_label(name: str) -> str:
     Raises
     ------
     WorqueueError
-        If the stripped name is empty, or holds a line break or ``,``.
+        If the stripped name is empty, holds a line break or ``,``, or is exactly ``.`` or ``..``.
     """
     stripped = name.strip()
     if not stripped:
@@ -161,6 +161,8 @@ def check_label(name: str) -> str:
         raise WorqueueError("ラベルに改行は入れられません")
     if "," in stripped:
         raise WorqueueError(f"ラベルに「,」は入れられません: {stripped}")
+    if stripped in (".", ".."):
+        raise WorqueueError(f"ラベルを「.」や「..」だけにはできません: {stripped}")
     return stripped
 
 
@@ -642,7 +644,7 @@ def _depends_on(value: object) -> tuple[int, ...]:
 def _labels(value: object) -> tuple[str, ...]:
     """Return the ``labels`` field: a list of distinct names that ``check_label`` keeps as they are."""
     if not isinstance(value, list) or not all(is_label_as_written(v) for v in value) or len(set(value)) != len(value):
-        raise _InvalidTaskError(f"labels は「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください: {value!r}")
+        raise _InvalidTaskError(f"labels は「,」と改行を含まず「.」「..」でない空でない文字列のリスト（重複なし）にしてください: {value!r}")
     return tuple(value)
 
 
