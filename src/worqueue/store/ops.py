@@ -18,9 +18,8 @@ from worqueue.store.config import load_config
 from worqueue.store.errors import LabelExistsError, WorqueueError
 from worqueue.store.ids import next_id, write_next_id
 from worqueue.store.labels import LabelSettings, check_color, read_labels, write_labels
-from worqueue.store.lock import LOCK_TIMEOUT_SECONDS, write_lock
+from worqueue.store.lock import LOCK_TIMEOUT_SECONDS
 from worqueue.store.queue import read_queue, write_queue
-from worqueue.store.repo import check_git, commit, ensure_repo
 from worqueue.store.suggest import Suggestion, judge_queue
 from worqueue.store.task import (
     CLOSED_STATUSES,
@@ -45,7 +44,8 @@ from worqueue.store.task import (
     task_path,
     write_task,
 )
-from worqueue.store.versions import FileVersion, check_versions
+from worqueue.store.versions import FileVersion
+from worqueue.store.writing import Change, write_locked
 
 
 @dataclass(frozen=True)
@@ -125,7 +125,7 @@ def add_task(
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {new.kind}")
     if new.status not in OPEN_STATUSES:
         raise WorqueueError(f"作るタスクの状態は todo, doing, waiting のどれかにしてください: {new.status}")
-    def prepare() -> tuple[tuple[Task, int], _Change]:
+    def prepare() -> tuple[tuple[Task, int], Change]:
         depends_on = tuple(dict.fromkeys(new.depends_on))
         for dependency in depends_on:
             if not task_path(data, dependency).is_file():
@@ -155,9 +155,9 @@ def add_task(
                 write_queue(data, [*queue, task.id]),
             ]
 
-        return (task, position), _Change(write, f"add {task.id}: {task.title}")
+        return (task, position), Change(write, f"add {task.id}: {task.title}")
 
-    return _write_locked(data, lock_timeout, prepare)
+    return write_locked(data, lock_timeout, prepare)
 
 
 def list_queue(data: Path) -> list[Task]:
@@ -588,12 +588,12 @@ def log_task(
     """
     content = _one_line("内容", content)
 
-    def prepare() -> tuple[tuple[Task, int | None], _Change]:
+    def prepare() -> tuple[tuple[Task, int | None], Change]:
         task = _with_history(_existing_task(data, task_id), now, content)
         position = _position(_shown_ids(data, read_queue(data)), task_id)
-        return (task, position), _Change(lambda: [write_task(data, task)], f"log {task_id}: {content}")
+        return (task, position), Change(lambda: [write_task(data, task)], f"log {task_id}: {content}")
 
-    return _write_locked(data, lock_timeout, prepare, expected)
+    return write_locked(data, lock_timeout, prepare, expected)
 
 
 # The history entry of closing a task, by the status it is closed as.
@@ -649,7 +649,7 @@ def close_task(
     reason = None if reason is None else _one_line("理由", reason)
     entry = _CLOSE_ENTRIES[status]
 
-    def prepare() -> tuple[Task, _Change]:
+    def prepare() -> tuple[Task, Change]:
         task = _existing_task(data, task_id)
         if task.status in CLOSED_STATUSES:
             raise WorqueueError(f"タスク {task_id} はもう閉じています（{task.status}）")
@@ -662,9 +662,9 @@ def close_task(
                 written.append(write_queue(data, [i for i in queue if i != task_id]))
             return written
 
-        return task, _Change(write, f"close {task_id} ({status}): {task.title}")
+        return task, Change(write, f"close {task_id} ({status}): {task.title}")
 
-    return _write_locked(data, lock_timeout, prepare, expected)
+    return write_locked(data, lock_timeout, prepare, expected)
 
 
 @dataclass(frozen=True)
@@ -734,7 +734,7 @@ def move_task(
     """
     reason = None if reason is None else _one_line("理由", reason)
 
-    def prepare() -> tuple[tuple[Task, int, int], _Change | None]:
+    def prepare() -> tuple[tuple[Task, int, int], Change | None]:
         task = _existing_task(data, task_id)
         queue = read_queue(data)
         shown = _shown_ids(data, queue)
@@ -756,9 +756,9 @@ def move_task(
             written.append(write_queue(data, new_queue))
             return written
 
-        return (task, start, end), _Change(write, f"move {task_id}: {start} → {end}")
+        return (task, start, end), Change(write, f"move {task_id}: {start} → {end}")
 
-    return _write_locked(data, lock_timeout, prepare, expected)
+    return write_locked(data, lock_timeout, prepare, expected)
 
 
 def _target_index(data: Path, task_id: int, target: MoveTarget, shown: list[int], others: list[int]) -> int:
@@ -971,7 +971,7 @@ def edit_task(
     edit = replace(edit, body=_checked_body(edit.body))
     _check_edit_options(edit)
 
-    def prepare() -> tuple[EditResult, _Change | None]:
+    def prepare() -> tuple[EditResult, Change | None]:
         task = _existing_task(data, task_id)
         resolved = _resolved(edit, task)
         _check_new_dependencies(data, task_id, resolved.add_depends_on)
@@ -993,9 +993,9 @@ def edit_task(
             return written
 
         result = EditResult(edited, position, changed, description)
-        return result, _Change(write, f"edit {task_id}: {description}")
+        return result, Change(write, f"edit {task_id}: {description}")
 
-    return _write_locked(data, lock_timeout, prepare, expected)
+    return write_locked(data, lock_timeout, prepare, expected)
 
 
 def _checked_body(body: str | None) -> str | None:
@@ -1303,7 +1303,7 @@ def edit_label(
     )
     _check_list_options("links", _link_change(change), _link_conflict)
 
-    def prepare() -> tuple[tuple[LabelSettings, tuple[str, ...]], _Change | None]:
+    def prepare() -> tuple[tuple[LabelSettings, tuple[str, ...]], Change | None]:
         labels = read_labels(data)
         current = labels.get(name, LabelSettings())
         after = LabelSettings(
@@ -1314,9 +1314,9 @@ def edit_label(
         if not changed:
             return (current, ()), None
         message = f"label {name}: {'、'.join(LABEL_CHANGES[key] for key in changed)}"
-        return (after, changed), _Change(lambda: [write_labels(data, {**labels, name: after})], message)
+        return (after, changed), Change(lambda: [write_labels(data, {**labels, name: after})], message)
 
-    return _write_locked(data, lock_timeout, prepare, expected)
+    return write_locked(data, lock_timeout, prepare, expected)
 
 
 def _link_conflict(url: str) -> str:
@@ -1376,7 +1376,7 @@ def rename_label(
     if new == old:
         return [], False
 
-    def prepare() -> tuple[tuple[list[int], bool], _Change | None]:
+    def prepare() -> tuple[tuple[list[int], bool], Change | None]:
         tasks = all_tasks(data)
         labels = read_labels(data)
         _check_label_exists(old, tasks, labels)
@@ -1391,7 +1391,7 @@ def rename_label(
         ids, change = _label_tasks_change(data, changed, kept, f"label {'merge' if exists else 'rename'} {old} → {new}")
         return (ids, exists), change
 
-    return _write_locked(data, lock_timeout, prepare, expected)
+    return write_locked(data, lock_timeout, prepare, expected)
 
 
 def delete_label(
@@ -1430,7 +1430,7 @@ def delete_label(
     """
     name = check_label(name)
 
-    def prepare() -> tuple[list[int], _Change | None]:
+    def prepare() -> tuple[list[int], Change | None]:
         tasks = all_tasks(data)
         labels = read_labels(data)
         _check_label_exists(name, tasks, labels)
@@ -1442,7 +1442,7 @@ def delete_label(
         kept = {label: settings for label, settings in labels.items() if label != name} if name in labels else None
         return _label_tasks_change(data, changed, kept, f"label delete {name}")
 
-    return _write_locked(data, lock_timeout, prepare, expected)
+    return write_locked(data, lock_timeout, prepare, expected)
 
 
 def existing_label(data: Path, name: str) -> Label:
@@ -1497,7 +1497,7 @@ def _merged(kept: LabelSettings, merged: LabelSettings) -> LabelSettings:
 
 def _label_tasks_change(
     data: Path, tasks: list[Task], labels: dict[str, LabelSettings] | None, message: str
-) -> tuple[list[int], "_Change"]:
+) -> tuple[list[int], "Change"]:
     """Return the IDs of ``tasks`` and the change that writes them and, unless None, ``labels.yml``."""
     tasks = sorted(tasks, key=lambda task: task.id)
 
@@ -1507,7 +1507,7 @@ def _label_tasks_change(
             written.append(write_labels(data, labels))
         return written
 
-    return [task.id for task in tasks], _Change(write, message)
+    return [task.id for task in tasks], Change(write, message)
 
 
 def _optional_one_line(label: str, value: str | None) -> str | None:
@@ -1535,47 +1535,6 @@ def _position(shown: list[int], task_id: int) -> int | None:
 def _shown_ids(data: Path, queue: list[int], replacing: Task | None = None) -> list[int]:
     """Return the IDs of the tasks of ``queue`` that are not closed, as ``_shown_tasks`` reads them."""
     return [task.id for task in _shown_tasks(data, queue, replacing)]
-
-
-@dataclass(frozen=True)
-class _Change:
-    """The files an operation writes and the message of its commit.
-
-    Attributes
-    ----------
-    write : Callable[[], list[Path]]
-        Writes the files, in order, and returns their paths.
-    message : str
-        Commit message.
-    """
-
-    write: Callable[[], list[Path]]
-    message: str
-
-
-def _write_locked[T](
-    data: Path,
-    lock_timeout: float,
-    prepare: Callable[[], tuple[T, _Change | None]],
-    expected: tuple[FileVersion, ...] = (),
-) -> T:
-    """Run one write operation: check git, lock, check the versions, prepare, write, and commit.
-
-    ``expected`` is checked first under the lock, raising ``StaleError`` before
-    anything is written. ``prepare`` runs under the lock after it. It reads the files
-    again and checks the input, raising before anything is written, and returns the
-    operation's result with the change to make, or ``None`` to write and commit nothing.
-    """
-    check_git(data)
-    data.mkdir(parents=True, exist_ok=True)
-    with write_lock(data, lock_timeout):
-        check_versions(data, expected)
-        result, change = prepare()
-        if change is not None:
-            written = ensure_repo(data)
-            written.extend(change.write())
-            commit(data, written, change.message)
-    return result
 
 
 def _creation(based_on: int | None) -> str:
