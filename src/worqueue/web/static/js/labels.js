@@ -14,15 +14,15 @@ export function labelColor(name) {
   return hash % COLORS;
 }
 
-// Returns the text color of a chip on the background `color` (#rrggbb): black or white, whichever has the larger
-// contrast ratio with it (WCAG 2's relative luminance).
+// The lightness under which a chip's text is white, as GitHub's labels have it.
+const WHITE_TEXT_BELOW = 0.453;
+
+// Returns the text color of a chip on the background `color` (#rrggbb), as GitHub's labels pick it: white when the
+// lightness (0.2126 R + 0.7152 G + 0.0722 B, of the sRGB values as they are, over 255) is under 0.453, else black.
 export function chipTextColor(color) {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(color.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? "#000000" : "#ffffff";
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const lightness = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return lightness < WHITE_TEXT_BELOW ? "#ffffff" : "#000000";
 }
 
 // Keeps the colors of `labels` ([{name, color}] from GET /api/labels) for the chips drawn from now on, and paints

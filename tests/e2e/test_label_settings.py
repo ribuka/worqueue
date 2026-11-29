@@ -168,8 +168,8 @@ def test_adding_an_invalid_link_shows_the_error_and_keeps_what_was_typed(
     assert "バグ" not in read_labels(data)
 
 
-# A dark color, whose chips read in white, and a light one, whose chips read in black.
-DARK, DARK_RGB = "#b60205", "rgb(182, 2, 5)"
+# A dark color (GitHub's bug), whose chips read in white, and a light one, whose chips read in black.
+DARK, DARK_RGB = "#d73a4a", "rgb(215, 58, 74)"
 LIGHT, LIGHT_RGB = "#f9f9a0", "rgb(249, 249, 160)"
 WHITE, BLACK = "rgb(255, 255, 255)", "rgb(0, 0, 0)"
 
@@ -276,7 +276,7 @@ def test_choosing_a_color_paints_the_chip_and_auto_takes_it_out(page: Page, serv
     expect(editor(page).locator(".label-color")).to_have_value(f"#{red:02x}{green:02x}{blue:02x}")
 
     with page.expect_response(lambda r: r.request.method == "PATCH"):
-        editor(page).locator(".label-color").fill("#B60205")
+        editor(page).locator(".label-color").fill("#D73A4A")
     page.wait_for_load_state("networkidle")
 
     expect_colors(label_row(page, "バグ").locator(".label"), DARK_RGB, WHITE)
