@@ -1,13 +1,22 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
-// completion, and asks the server to open its local links.
+// its closing (done or canceled) and reopening, and asks the server to open its local links.
 
 import { closeTask, editTask, getLabels, getQueue, getTask, logTask, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { createLabelPicker, labelChips } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
-import { isClosed } from "./status.js";
+import { closedName, isClosed, statusText } from "./status.js";
+
+// The status a reopened task gets (the server puts it at the bottom of the queue).
+const REOPENED = "todo";
+
+// Returns the text of a status in the panel: an open one as it is, a closed one with its mark and its word, e.g.
+// "✓ done（完了）".
+export function detailStatusText(status) {
+  return isClosed(status) ? `${statusText(status)}（${closedName(status)}）` : status;
+}
 
 // Returns the fields of `values` that differ from `initial`, comparing lists by their items.
 export function changedFields(initial, values) {
@@ -37,10 +46,6 @@ export function createDetail(run, showError) {
     const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
       await getTask(id);
     if (mine !== generation) return;
-    if (isClosed(task.status)) {
-      close();
-      return;
-    }
     const initial = {
       title: task.title,
       status: task.status,
@@ -66,7 +71,10 @@ export function createDetail(run, showError) {
     field("history").innerHTML = historyHtml;
     fillForm();
     field("log-content").value = "";
-    field("done-reason").value = "";
+    field("close-reason").value = "";
+    const closed = isClosed(task.status);
+    field("close-form").hidden = closed;
+    field("reopen").hidden = !closed;
     setEditing(false);
     panel.hidden = false;
   }
@@ -75,7 +83,7 @@ export function createDetail(run, showError) {
   function showFields(values, dependsOn) {
     const status = field("detail-status");
     status.className = `status-${values.status}`;
-    status.textContent = values.status;
+    status.textContent = detailStatusText(values.status);
     field("detail-kind").textContent = kindLabel(values.kind);
     field("detail-assignee").textContent = values.assignee;
     field("detail-due").textContent = values.due ?? "なし";
@@ -87,11 +95,16 @@ export function createDetail(run, showError) {
     );
   }
 
-  // Puts the task as opened in the edit form, with no reason.
+  // Puts the task as opened in the edit form, with no reason. A closed task's status is shown as text instead of
+  // the choice of the open statuses: it changes only by 開き直す.
   function fillForm() {
     const values = current.initial;
     field("edit-title").value = values.title;
-    field("edit-status").value = values.status;
+    const closed = isClosed(values.status);
+    field("edit-status").hidden = closed;
+    field("edit-status").value = closed ? "" : values.status;
+    field("edit-status-closed").hidden = !closed;
+    field("edit-status-closed").textContent = closed ? detailStatusText(values.status) : "";
     field("edit-kind").value = values.kind;
     field("edit-assignee").value = values.assignee;
     field("edit-due").value = values.due ?? "";
@@ -116,11 +129,12 @@ export function createDetail(run, showError) {
     panel.hidden = true;
   }
 
-  // Sends the fields changed from when the task was opened; sends nothing if none changed.
+  // Sends the fields changed from when the task was opened (never the status of a closed task); sends nothing if none
+  // changed.
   function save() {
     const values = {
       title: field("edit-title").value,
-      status: field("edit-status").value,
+      ...(isClosed(current.initial.status) ? {} : { status: field("edit-status").value }),
       kind: field("edit-kind").value,
       assignee: field("edit-assignee").value,
       due: field("edit-due").value || null,
@@ -143,13 +157,15 @@ export function createDetail(run, showError) {
     event.preventDefault();
     run(() => logTask(current.id, current.version, field("log-content").value));
   });
-  field("done-form").addEventListener("submit", (event) => {
+  // Closes the task as done (完了にする, and Enter in the reason) or canceled (中止にする); the panel stays open.
+  field("close-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    run(async () => {
-      await closeTask(current.id, current.version, "done", field("done-reason").value.trim());
-      close();
-    });
+    const status = event.submitter?.id === "close-cancel" ? "canceled" : "done";
+    run(() => closeTask(current.id, current.version, status, field("close-reason").value.trim()));
   });
+  field("reopen").addEventListener("click", () =>
+    run(() => editTask(current.id, { version: current.version, status: REOPENED })),
+  );
   field("detail-close").addEventListener("click", close);
   field("detail-edit").addEventListener("click", () => setEditing(true));
   // Sends nothing: puts back the values of the task as opened and shows it to read.

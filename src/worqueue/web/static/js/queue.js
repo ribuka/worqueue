@@ -2,6 +2,7 @@
 // suggestions if any), the ratio of the kinds, and reports drops of an item on another.
 
 import { keepDragsOffChips, labelChips } from "./labels.js";
+import { statusText } from "./status.js";
 import { suggestLine, suggestText } from "./suggest.js";
 
 const KIND_LABELS = { manage: "管理", implement: "実装" };
@@ -75,14 +76,16 @@ function item(task, suggestion, onOpen, onLabel) {
   return li;
 }
 
-// Returns the line `#<position> · ID <id> · <status> · <kind> · <assignee>`, with ` · 期限 <due>` if it has one.
+// Returns the line `#<position> · ID <id> · <status> · <kind> · <assignee>` (without the position out of the queue,
+// a closed status with its mark), with ` · 期限 <due>` if it has one.
 function detailsLine(task) {
   const div = document.createElement("div");
   div.className = "issue-meta muted";
   const status = document.createElement("span");
   status.className = `status status-${task.status}`;
-  status.textContent = task.status;
-  const parts = [`#${task.position}`, `ID ${task.id}`, status, kindLabel(task.kind), task.assignee];
+  status.textContent = statusText(task.status);
+  const place = task.position === null ? [] : [`#${task.position}`];
+  const parts = [...place, `ID ${task.id}`, status, kindLabel(task.kind), task.assignee];
   if (task.due !== null) parts.push(`期限 ${task.due}`);
   parts.forEach((part, i) => div.append(...(i === 0 ? [part] : [" · ", part])));
   return div;

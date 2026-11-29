@@ -60,13 +60,18 @@
     <section id="list" class="queue-pane">
       <ul id="queue" class="issues"></ul>
       <p id="queue-empty" class="muted" hidden>キューは空です</p>
+      <nav id="closed-pager" class="pager" aria-label="閉じたタスクのページ" hidden>
+        <button id="closed-prev" type="button">前へ</button>
+        <span id="closed-range"></span>
+        <button id="closed-next" type="button">次へ</button>
+      </nav>
     </section>
 
     <section id="board" class="board" hidden>
       <div class="column" data-status="todo"><h2>todo <span class="column-count"></span></h2><div class="cards"></div></div>
       <div class="column" data-status="doing"><h2>doing <span class="column-count"></span></h2><div class="cards"></div></div>
       <div class="column" data-status="waiting"><h2>waiting <span class="column-count"></span></h2><div class="cards"></div></div>
-      <div class="column" data-status="done"><h2>done <span class="column-count"></span></h2><div class="cards"></div><p class="more muted" hidden></p></div>
+      <div class="column" data-status="closed"><h2>closed <span class="column-count"></span></h2><div class="cards"></div><p class="more muted" hidden></p></div>
     </section>
 
     <section id="graph" class="graph" hidden>
@@ -103,6 +108,7 @@
             <option value="doing">doing</option>
             <option value="waiting">waiting</option>
           </select>
+          <span id="edit-status-closed" hidden></span>
         </label>
         <label>種別
           <select id="edit-kind">
@@ -159,10 +165,12 @@
         <button id="log-submit" type="submit">追記</button>
       </form>
 
-      <form id="done-form" class="inline">
-        <input id="done-reason" placeholder="完了の理由（任意）">
-        <button id="done-submit" type="submit">完了にする</button>
+      <form id="close-form" class="inline">
+        <input id="close-reason" placeholder="理由（任意）" aria-label="理由（任意）">
+        <button id="close-done" type="submit">完了にする</button>
+        <button id="close-cancel" type="submit">中止にする</button>
       </form>
+      <button id="reopen" type="button" hidden>開き直す</button>
     </aside>
   </main>
 </body>

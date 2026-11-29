@@ -4,16 +4,23 @@
 
 import { createLabelPicker } from "./labels.js";
 import { kindLabel } from "./queue.js";
+import { CLOSED_STATUSES, OPEN_STATUSES, statusText } from "./status.js";
 
 // The view of each name in the hash other than the list's (the list for any other name).
 const HASH_VIEWS = { kanban: "board", graph: "graph" };
 const KINDS = ["manage", "implement"];
-const STATUSES = ["todo", "doing", "waiting"];
+// The filter's status for all the closed tasks (null is all the open ones).
+const CLOSED = "closed";
+const STATUSES = [CLOSED, ...OPEN_STATUSES, ...CLOSED_STATUSES];
+// The keys of the conditions other than `label`, in their order in the hash.
+const CONDITION_KEYS = ["assignee", "kind", "status", "q"];
 // The keys of the hash's query other than `label`, in their order.
-const HASH_KEYS = ["assignee", "kind", "status", "q"];
+const HASH_KEYS = [...CONDITION_KEYS, "page"];
 
-// The filter: labels a task must all have, and the assignee, kind, status, and title text (null for any).
-export const NO_FILTER = Object.freeze({ labels: [], assignee: null, kind: null, status: null, q: null });
+// The filter: labels a task must all have, and the assignee, kind, status, and title text (null for any; the
+// status null for the open tasks, "closed" for the closed ones), and the page of the closed tasks the list shows
+// (null for the first). The page is not a condition: changing a condition goes back to the first page.
+export const NO_FILTER = Object.freeze({ labels: [], assignee: null, kind: null, status: null, q: null, page: null });
 
 // Returns a value trimmed, or null when it is missing or blank (the server refuses a blank one).
 function filled(value) {
@@ -21,8 +28,14 @@ function filled(value) {
   return text === "" ? null : text;
 }
 
+// Returns whether the filter's status is one of the closed tasks' ("closed", "done", or "canceled").
+export function isClosedFilter(filter) {
+  return filter.status === CLOSED || CLOSED_STATUSES.includes(filter.status);
+}
+
 // Returns {view, filter} from a hash: "board" for `#kanban`, "graph" for `#graph`, "list" otherwise. Unknown keys,
-// a kind or status not among its values, and blank values are ignored.
+// a kind or status not among its values, blank values, and a page that is not an integer of 2 or more (or that is
+// given with the open tasks) are ignored.
 export function parseHash(hash) {
   const text = hash.startsWith("#") ? hash.slice(1) : hash;
   const at = text.indexOf("?");
@@ -30,16 +43,25 @@ export function parseHash(hash) {
   const name = at < 0 ? text : text.slice(0, at);
   const kind = params.get("kind");
   const status = params.get("status");
+  const filter = {
+    labels: [...new Set(params.getAll("label").map(filled).filter((label) => label !== null))],
+    assignee: filled(params.get("assignee")),
+    kind: KINDS.includes(kind) ? kind : null,
+    status: STATUSES.includes(status) ? status : null,
+    q: filled(params.get("q")),
+    page: null,
+  };
   return {
     view: Object.hasOwn(HASH_VIEWS, name) ? HASH_VIEWS[name] : "list",
-    filter: {
-      labels: [...new Set(params.getAll("label").map(filled).filter((label) => label !== null))],
-      assignee: filled(params.get("assignee")),
-      kind: KINDS.includes(kind) ? kind : null,
-      status: STATUSES.includes(status) ? status : null,
-      q: filled(params.get("q")),
-    },
+    filter: { ...filter, page: isClosedFilter(filter) ? pageOf(params.get("page")) : null },
   };
+}
+
+// Returns the page of a hash's `page`: an integer of 2 or more, or null.
+function pageOf(value) {
+  if (value === null || !/^\d+$/.test(value)) return null;
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page >= 2 ? page : null;
 }
 
 // Returns the query of the filter's labels and of the given keys that are set.
@@ -58,15 +80,17 @@ export function hashOf(view, filter) {
   return `#${name}${query === "" ? "" : `?${query}`}`;
 }
 
-// Returns the query of GET /api/closed for a filter (its status one of the closed ones, or null) and a page.
+// Returns the query of GET /api/closed for the conditions of a filter and a page: its status only when it is done or
+// canceled (both closed statuses otherwise).
 export function closedQuery(filter, page) {
-  const query = queryOf(filter, HASH_KEYS);
+  const status = CLOSED_STATUSES.includes(filter.status) ? filter.status : null;
+  const query = queryOf({ ...filter, status }, CONDITION_KEYS);
   return `${query === "" ? "" : `${query}&`}page=${page}`;
 }
 
-// Returns whether the filter has any condition.
+// Returns whether the filter has any condition (a status other than the open tasks' is one).
 export function isFiltered(filter) {
-  return filter.labels.length > 0 || HASH_KEYS.some((key) => filter[key] !== null);
+  return filter.labels.length > 0 || CONDITION_KEYS.some((key) => filter[key] !== null);
 }
 
 // Returns whether a task meets every condition of the filter (the title text compared after toLowerCase()).
@@ -81,26 +105,33 @@ export function matches(task, filter) {
   );
 }
 
-// Returns the filter with a label added (the same filter if it has it).
-export function withLabel(filter, name) {
-  return filter.labels.includes(name) ? filter : { ...filter, labels: [...filter.labels, name] };
+// Returns the filter with the conditions of `changes` set, on the first page (see NO_FILTER).
+export function withConditions(filter, changes) {
+  return { ...filter, ...changes, page: null };
 }
 
-// Wires the filter bar inside `root` once and returns {render(filter, {labels, assignees})}: `labels` from
-// GET /api/labels, `assignees` the names to choose from. `onChange(filter)` runs with the filter a control sets.
+// Returns the filter with a label added (the same filter if it has it).
+export function withLabel(filter, name) {
+  return filter.labels.includes(name) ? filter : withConditions(filter, { labels: [...filter.labels, name] });
+}
+
+// Wires the filter bar inside `root` once and returns {render(filter, {labels, assignees, counts})}: `labels` from
+// GET /api/labels, `assignees` the names to choose from, `counts` how many tasks of each status match the filter but
+// its status. `onChange(filter)` runs with the filter a control sets.
 export function createFilterBar(root, onChange) {
   let filter = NO_FILTER;
   const search = root.querySelector("#filter-search");
   const clear = root.querySelector("#filter-clear");
   const labelMenu = root.querySelector("#filter-label");
+  const change = (changes) => onChange(withConditions(filter, changes));
   const picker = createLabelPicker(labelMenu.querySelector(".picker"), {
     onToggle: (name, checked) =>
-      onChange({ ...filter, labels: checked ? [...filter.labels, name] : filter.labels.filter((l) => l !== name) }),
+      change({ labels: checked ? [...filter.labels, name] : filter.labels.filter((l) => l !== name) }),
   });
-  search.addEventListener("change", () => onChange({ ...filter, q: filled(search.value) }));
+  search.addEventListener("change", () => change({ q: filled(search.value) }));
   clear.addEventListener("click", () => onChange(NO_FILTER));
 
-  function render(next, { labels, assignees }) {
+  function render(next, { labels, assignees, counts }) {
     filter = next;
     search.value = filter.q ?? "";
     clear.hidden = !isFiltered(filter);
@@ -108,10 +139,10 @@ export function createFilterBar(root, onChange) {
     labelMenu.querySelector("summary").textContent = count === 0 ? "ラベル" : `ラベル (${count})`;
     picker.render(labels, filter.labels);
     const names = [...new Set([...assignees, ...(filter.assignee === null ? [] : [filter.assignee])])].sort();
-    const pick = (key) => (value) => onChange({ ...filter, [key]: value });
+    const pick = (key) => (value) => change({ [key]: value });
     drawChoice(root.querySelector("#filter-assignee"), "担当", options(names, String), filter.assignee, pick("assignee"));
     drawChoice(root.querySelector("#filter-kind"), "種別", options(KINDS, kindLabel), filter.kind, pick("kind"));
-    drawChoice(root.querySelector("#filter-status"), "状態", options(STATUSES, String), filter.status, pick("status"));
+    drawStatusChoice(root.querySelector("#filter-status"), filter.status, counts, pick("status"));
   }
 
   return { render };
@@ -127,19 +158,49 @@ function options(values, text) {
 function drawChoice(menu, name, choices, selected, onPick) {
   const chosen = choices.find((choice) => choice.value !== null && choice.value === selected);
   menu.querySelector("summary").textContent = chosen === undefined ? name : `${name}: ${chosen.text}`;
-  const items = choices.map((choice) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "menu-item";
-    button.setAttribute("aria-pressed", String(choice.value === selected));
-    button.textContent = choice.text;
-    button.addEventListener("click", () => {
-      menu.open = false;
-      onPick(choice.value);
-    });
-    const li = document.createElement("li");
-    li.append(button);
-    return li;
-  });
+  const items = choices.map((choice) =>
+    menuItem(menu, choice.value === selected, [choice.text], "menu-item", () => onPick(choice.value)),
+  );
   menu.querySelector(".menu-list").replaceChildren(...items);
+}
+
+// Draws the menu of the status: the heading of the open tasks (null) and their statuses, then the heading of the
+// closed tasks ("closed") and their statuses, each with how many of `counts` (by status) it has on its right. Its
+// summary is `状態: <value>` (`open` for null). `onPick(value)` runs on a click of a row, after the menu closes.
+function drawStatusChoice(menu, selected, counts, onPick) {
+  menu.querySelector("summary").textContent = `状態: ${selected ?? "open"}`;
+  const row = (value, text, count, className) =>
+    menuItem(menu, value === selected, [text, countOf(count)], `menu-item ${className}`, () => onPick(value));
+  const group = (value, text, statuses) => [
+    row(value, text, statuses.reduce((total, status) => total + counts[status], 0), "menu-group"),
+    ...statuses.map((status) => row(status, statusText(status), counts[status], "menu-sub")),
+  ];
+  menu
+    .querySelector(".menu-list")
+    .replaceChildren(...group(null, "● open", OPEN_STATUSES), ...group(CLOSED, "○ closed", CLOSED_STATUSES));
+}
+
+// Returns the count on the right of a row of a menu.
+function countOf(count) {
+  const span = document.createElement("span");
+  span.className = "menu-count";
+  span.textContent = String(count);
+  return span;
+}
+
+// Returns one item of a menu: a button of `className` showing `contents`, pressed when `pressed`, whose click closes
+// the menu and runs `onClick()`.
+function menuItem(menu, pressed, contents, className, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.setAttribute("aria-pressed", String(pressed));
+  button.append(...contents);
+  button.addEventListener("click", () => {
+    menu.open = false;
+    onClick();
+  });
+  const li = document.createElement("li");
+  li.append(button);
+  return li;
 }

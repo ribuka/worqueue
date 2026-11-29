@@ -278,6 +278,38 @@ details.menu > summary::after {
   content: "✓ ";
 }
 
+/* The rows of the status menu: the headings of open and closed, their statuses indented, and the counts on the
+   right. The row chosen is marked by its background: a "✓ " before it would read as the mark of done. */
+.menu-group,
+.menu-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.menu-group {
+  font-weight: 600;
+}
+
+.menu-sub {
+  padding-left: 24px;
+}
+
+.menu-group[aria-pressed="true"]::before,
+.menu-sub[aria-pressed="true"]::before {
+  content: none;
+}
+
+.menu-group[aria-pressed="true"],
+.menu-sub[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.menu-count {
+  color: var(--muted);
+  font-weight: normal;
+}
+
 .picker > input {
   box-sizing: border-box;
   width: 100%;
@@ -388,8 +420,20 @@ details.menu > summary::after {
   color: #b7791f;
 }
 
+.status-done {
+  color: light-dark(#8250df, #a371f7);
+}
+
 .status-canceled {
   color: light-dark(#6e7781, #8b949e);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 12px 0;
 }
 
 .detail {
@@ -604,7 +648,7 @@ details.menu > summary::after {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.column[data-status="done"] .card {
+.column[data-status="closed"] .card {
   opacity: 0.7;
 }
 

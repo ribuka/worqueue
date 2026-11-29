@@ -115,7 +115,7 @@ function waitsText(node) {
 export const cycleText = (cycle) => `循環があります: ${cycle.join(" → ")}`;
 
 // Wires the graph inside `root` once and returns {render(answer)}: `answer` is that of GET /api/graph.
-// `onOpen(id)` runs on a click of a node of a task that is not closed.
+// `onOpen(id)` runs on a click of a node of a task with a file (closed ones too).
 export function createGraph(root, { onOpen }) {
   const cycles = root.querySelector(".graph-cycles");
   const scroll = root.querySelector(".graph-scroll");
@@ -202,7 +202,7 @@ function drawEdge(edge, byId) {
 }
 
 // Returns one node: a rounded box in the color of its status (dashed and faint out of the queue), its lines of
-// text (see nodeLines) with the whole of them in its <title>, and its click (none for a closed task or one without
+// text (see nodeLines) with the whole of them in its <title>, and its click (none for a dependency without
 // a file).
 function drawNode(node, onOpen) {
   const { x, y } = cornerOf(node);
@@ -225,7 +225,7 @@ function drawNode(node, onOpen) {
     return text;
   });
   g.append(title, box, ...texts);
-  if (node.task !== null && !isClosed(node.task.status)) {
+  if (node.task !== null) {
     g.classList.add("graph-open");
     g.addEventListener("click", () => onOpen(node.id));
   }
