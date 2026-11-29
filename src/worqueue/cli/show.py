@@ -70,11 +70,29 @@ def render_fields(task: Task, position: int | None) -> str:
         ("DUE", task.due.isoformat() if task.due else "-"),
         ("DEPENDS_ON", ", ".join(map(str, task.depends_on)) or "-"),
         ("LABELS", ", ".join(task.labels) or "-"),
-        ("LINKS", ("\n" + " " * LABEL_WIDTH).join(map(_link_text, task.links)) or "-"),
+        ("LINKS", render_links(task.links, LABEL_WIDTH)),
         ("CREATED", task.created),
         ("POSITION", "-" if position is None else str(position)),
     ]
     return "\n".join(f"{name + ':':<{LABEL_WIDTH}}{value}" for name, value in fields)
+
+
+def render_links(links: tuple[Link, ...], indent: int) -> str:
+    """Return the value of a ``LINKS:`` line: one link a line, the lines after the first indented.
+
+    Parameters
+    ----------
+    links : tuple of Link
+        The links.
+    indent : int
+        The width of the names before the values, to indent the lines after the first.
+
+    Returns
+    -------
+    str
+        Each link as ``<表示名> <場所>`` (the location alone without a name), or ``-`` without links.
+    """
+    return ("\n" + " " * indent).join(map(_link_text, links)) or "-"
 
 
 def _link_text(link: Link) -> str:
