@@ -270,6 +270,7 @@ Worqueue が書くときの細部（2026-11-24 ユーザー判断）：
 | --- | --- | --- |
 | CLI | argparse（2026-11-23 ユーザー判断） | 標準ライブラリなので依存が増えない |
 | Web UI | FastAPI のサーバー + ビルド工程の無い素の JS（ES モジュール）（2026-11-23 ユーザー判断） | ddviz と同じ構成。ドラッグでの並べ替えなど、画面の動きを JS で素直に書ける |
+| Markdown の表示 | サーバーで `markdown-it-py`（2026-11-29 決定。Issue #26） | CommonMark に表と取り消し線を足して使える。JS で自前に変換すると書き方の抜けと保守が残る。依存が 1 つ増えるのは受け入れる |
 
 - CLI と Web UI は、同じデータの読み書きの処理（タスクのファイル、`queue.md`、`data/` の自動コミット）を共有する。Web UI のサーバーが CLI を呼び出す形にはせず、`store` のパッケージを使う（下の「パッケージ構成」）。
 - Web UI からの書き込みも、CLI と同じく 1 回の操作 = 1 コミットにする。
@@ -319,10 +320,27 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 - 追加のフォーム：タイトル・種別（既定 `implement`）・担当（既定 `me`）・期限。`wq add` は `--kind` を必須にしているが、画面の選択には初期値が要るため。
 - 一覧（2026-11-29 決定。Issue #21。GitHub の issue の一覧風）：`<ul id="queue" class="issues">` の 1 タスク 1 `<li>`（`data-id`）。1 行目にタイトルと、その右にラベルのチップ（付けた順）。2 行目（薄い文字）に `#<位置> · ID <ID> · <状態> · <種別（管理・実装）> · <担当>`、期限があれば ` · 期限 <YYYY-MM-DD>`。状態には `status-<状態>` の色を付ける。`<位置>` は絞り込む前のキューの位置（タスクの JSON の `position`）。キューが空なら `キューは空です`、キューはあるが絞り込みで 0 件なら `条件に合うタスクはありません`。
 - 行をドラッグして別の行に落とすと動く。落とした行の上半分ならその行の前、下半分ならその次の行の前（最後の行なら末尾）。行き先が今の位置と同じなら何も送らない。ドラッグでの並べ替えは理由を書かない。
-- 行をクリックすると、横に詳細を開く：項目の編集（開いたときから変わった項目だけを送る。依存先は `,` 区切りの ID）、履歴（`## 履歴` の行より後を、前後の空行を除いてそのまま）、履歴の追記、完了（理由は任意）。
+- 行をクリックすると、横に詳細パネルを開く（下の「Web UI の詳細パネル」）。
 - 詳細の読み込みは、開くたび・閉じるたびに世代を進め、古い世代の応答は捨てる。1 → 2 と続けて開いたときに 1 の遅い応答で 2 の入力が消えたり、閉じた後に開き直したりしないようにするため。
 - 書き込みが成功したら、一覧と詳細を読み直す（入力中の値は捨てる）。エラーはエラーの帯に出し、409 のときは読み直す。画面の自動の更新（ポーリングなど）はしない。ファイルの変化は書き込みのときの 409 で知らせる。
 - 指摘のあるタスクの行には、2 行目の下に 3 行目（`.issue-suggest`）を足す（下の「Web UI の指摘」）。
+
+### Web UI の詳細パネル（2026-11-29 決定。Issue #26）
+
+一覧の行・かんばんのカード・図のノードをクリックすると開く。GitHub の issue と同じく、閲覧モードと `編集` のボタンで切り替える編集モードを持つ。理由：読みたいだけのときに入力欄が並ぶと読みにくい。表示したまま編集する形（Typora・Obsidian 風）は CodeMirror 級のエディタが要り、ライブラリを置かない決まり（上の「技術スタック」）の中では重い。
+
+- 開いたとき（`open(id)`）はいつも閲覧モード。開いた後の書き込みの成功（`reload()`）でも閲覧モードに戻る。
+- 見出しの行：`#detail-title`（`<ID> <タイトル>`）と `閉じる`、その右に `編集`（`#detail-edit`。編集モードでは隠す）。
+- 閲覧モード（`#detail-view`）：
+  - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`#<ID>` を `, ` でつなぐ。無ければ `なし`）・`ラベル`（チップ。無ければ `なし`）。
+  - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。
+- 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先は `,` 区切りの ID）。
+  - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（ラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
+  - `保存`：成功したら読み直して閲覧モード。何も変わっていなければ何も送らず、読み直して閲覧モード。400 なら編集モードのまま入力を残す（読み直さない）。409 なら読み直す（閲覧モードに戻り、入力は捨てる）。
+  - 編集モードのまま別のタスクを開くか閉じると、入力は捨てる。
+- 履歴（`<div id="history" class="markdown">`）：`GET /api/tasks/{id}` の `history_html`。その下に履歴の追記と完了（理由は任意）のフォーム。履歴・追記・完了は閲覧モードでも編集モードでも出す（読みながら追記・完了できるように）。
+- `.markdown` の見た目（`app.css`）：見出しは詳細パネルの見出しより小さく、`code`・`pre` は背景色と等幅、`blockquote` は左の線、`table` は枠線。色は `light-dark()` で明るい配色と暗い配色の両方。
+- 表示したまま編集するエディタ、編集中の Markdown のプレビューは持たない。
 
 ### Web UI のかんばん（2026-11-25 決定。Issue #15）
 
@@ -447,7 +465,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | `GET /api/done` | クエリ `label`（繰り返し可）・`assignee`・`kind`・`q` | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <合う done の件数>, "task_versions": {"<ID>": <版>, ...}}` |
 | `GET /api/graph` | — | `{"tasks": [<タスクの JSON>, ...], "missing": [<ID>, ...]}` |
 | `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>}, ...]}` |
-| `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>}` |
+| `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>}` |
 | `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`status`・`body` | 201 `{"task": ...}` |
 | `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
 | `POST /api/tasks/{id}/log` | `version`・`content` | `{"task": ...}` |
@@ -470,6 +488,12 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - 読むだけ：ロックを取らず、何も作らない（`data/` が無ければ `{"tasks": [], "missing": []}`）。`queue.md`・キューのタスクのファイル・依存先のファイルが壊れていれば 400（メッセージにファイル名を含む）。版は返さない（図からは書き込まない）。
   - 理由：`GET /api/queue` には `done` の依存先が無く、`GET /api/done` は 20 件までなので、図に要るタスクをどちらからも引けない。依存先の依存先までたどらないのは、矢印の片側が消えないようにしつつ、`done` のタスクが増え続けても図が広がらないようにするため。
 - `GET /api/queue` は絞り込みを持たない。画面が手元で絞る。理由：キューは全件を読んでいるので、条件を変えるたびに読み直さずに済む。
+- `GET /api/tasks/{id}` の `body_html` は `render_markdown(body)`（`body` は `body_of`）、`history_html` は `render_markdown(history_of(markdown))`（2026-11-29 決定。Issue #26）。`history_of`（`store/task.py`）は最初の `## 履歴` だけの行より後を、前後の空白を除いたもの（無ければ `""`）。
+- `render_markdown(text)`（`web/markdown.py`。2026-11-29 決定。Issue #26）：`MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])`。HTML にするのは表示のことなので `store` ではなく `web` に置く。
+  - 生の HTML（`<script>` など）は無効で、文字としてエスケープされて出る。理由：自分専用でも、手で貼った HTML やエージェントが書いた文字でスクリプトが動かないように。本文に HTML を書いても効かないのは受け入れる。
+  - リンクの URL は markdown-it-py の既定の `validateLink` に任せる（`javascript:`・`vbscript:`・`file:`・`data:`（画像以外）はリンクにならない）。
+  - リンク（`<a>`）にはすべて `target="_blank" rel="noopener noreferrer"` を付ける（`link_open` の描画の規則）。理由：詳細パネルのページを離れないため。
+  - `linkify`（URL だけの文字の自動リンク）はしない。理由：`linkify-it-py` の依存がもう 1 つ要る。`<https://...>` と `[文字](URL)` はリンクになる。GFM のタスクリストと脚注も持たない。
 - 本体は pydantic（`web/bodies.py`）。未知のキーは 422。`PATCH` で省いた項目は変えない。`due: null` は期限を消す。それ以外の項目の `null` は 422。`labels` は文字列のリスト（`POST` の既定は `[]`）。
 - `PATCH` の `depends_on` は依存先の全体。`TaskEdit.depends_on` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルの依存先との差を、外す ID と足す ID にする（残る ID は今の順のまま、足す ID は指定の順で後ろに続く）。確かめるのは足す ID だけ。今からある依存先を確かめ直さないという `wq edit` の決まりを保つため。サーバーが照合の前にファイルを読まないので、画面を開いた後にファイルが消えたり壊れたりしても 409 になる。
 - `PATCH` の `labels` もラベルの全体。`depends_on` と同じく `TaskEdit.labels` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルのラベルとの差を、外す名前と足す名前にする（残る名前は今の順のまま、足す名前は指定の順で後ろに続く）。名前は `wq edit` と同じく確かめ、合わなければ 400（2026-11-29 決定。Issue #20）。
@@ -857,7 +881,7 @@ src/worqueue/
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError
     paths.py       data/ の場所（WORQUEUE_DATA）
     atomic.py      一時ファイル + os.replace での書き込み
-    task.py        タスクの型、タスクのファイルの読み書き、ラベルの名前の確かめ（check_label）
+    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルの名前の確かめ（check_label）
     queue.py       queue.md の読み書き
     ids.py         next_id
     config.py      config.toml
@@ -870,6 +894,7 @@ src/worqueue/
     app.py         create_app：ルート、静的ファイル、エラーの応答
     bodies.py      API のリクエストの本体（pydantic）
     guard.py       Host と Content-Type を確かめるミドルウェア
+    markdown.py    本文と履歴の Markdown を HTML にする（render_markdown）
     static/        index.html、app.css、js/（素の ES モジュール。ビルド工程・npm・CDN なし）
       js/app.js    画面の組み立て、見方と絞り込みの切り替え、書き込みのエラーと読み直し
       js/api.js    fetch の呼び出しとエラー
@@ -880,7 +905,7 @@ src/worqueue/
       js/suggest.js 指摘の文言（wq suggest と同じ）、ID での引き当て、行とカードの指摘の行
       js/board.js  かんばん、カードのドラッグ（並べ替え・状態の変更・完了）
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
-      js/detail.js 詳細パネル（編集・ラベルの付け外し・追記・完了）
+      js/detail.js 詳細パネル（閲覧モードと編集モード、ラベルの付け外し・追記・完了）
       js/addform.js 追加のフォーム
 ```
 

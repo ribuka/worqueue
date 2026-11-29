@@ -174,6 +174,7 @@ def test_a_dependency_saved_in_the_detail_is_drawn(page: Page, server: str, data
 
     node(page, 2).click()
     expect(page.locator("#detail-title")).to_have_text("2 二")
+    page.click("#detail-edit")
     page.fill("#edit-depends-on", "1")
     page.click("#edit-save")
 

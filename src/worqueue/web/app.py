@@ -31,10 +31,11 @@ from worqueue.store.ops import (
     suggest_queue,
 )
 from worqueue.store.queue import QUEUE_FILE, read_queue
-from worqueue.store.task import body_of, task_ids, task_path
+from worqueue.store.task import body_of, history_of, task_ids, task_path
 from worqueue.store.versions import MISSING_VERSION, FileVersion, file_version
 from worqueue.web.bodies import DoneBody, EditBody, LogBody, MoveBody, NewTaskBody
 from worqueue.web.guard import RequestGuard
+from worqueue.web.markdown import render_markdown
 
 STATIC = Path(__file__).parent / "static"
 # How many matching done tasks ``GET /api/done`` returns, the largest ID first.
@@ -131,10 +132,13 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
     def task(task_id: int) -> dict:
         version = file_version(task_path(data, task_id))
         found, position = show_task(data, task_id)
+        body = body_of(found.markdown)
         return {
             "task": {**found.summary(position), "markdown": found.markdown.strip("\n")},
-            "body": body_of(found.markdown),
+            "body": body,
             "version": version,
+            "body_html": render_markdown(body),
+            "history_html": render_markdown(history_of(found.markdown)),
         }
 
 

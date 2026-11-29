@@ -12,6 +12,7 @@ from worqueue.store.task import (
     append_history,
     body_of,
     check_label,
+    history_of,
     initial_markdown,
     read_task,
     replace_body,
@@ -276,6 +277,21 @@ def test_replace_body_replaces_only_the_part_before_the_history(markdown: str, b
 def test_body_of_returns_the_part_before_the_first_history_heading(markdown: str, body: str) -> None:
     """``body_of`` returns the stripped part before the first history heading."""
     assert body_of(markdown) == body
+
+
+@pytest.mark.parametrize(
+    ("markdown", "history"),
+    [
+        (f"\n本文\n\n{HISTORY}", "- 2026-11-24 09:10 作成"),
+        ("\n本文だけ\n", ""),
+        (f"\n{HISTORY}", "- 2026-11-24 09:10 作成"),
+        (f"\n本文\n\n{HISTORY}\n## 履歴\n\n- 手の行\n", "- 2026-11-24 09:10 作成\n\n## 履歴\n\n- 手の行"),
+    ],
+    ids=["with-history", "no-heading", "empty-body", "second-heading"],
+)
+def test_history_of_returns_the_part_after_the_first_history_heading(markdown: str, history: str) -> None:
+    """``history_of`` returns the stripped part after the first history heading, or "" without one."""
+    assert history_of(markdown) == history
 
 
 def test_summary_accepts_no_position(now: datetime) -> None:
