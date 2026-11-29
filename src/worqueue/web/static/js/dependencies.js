@@ -3,13 +3,12 @@
 
 import { getClosed, getTask } from "./api.js";
 import { NO_FILTER } from "./filter.js";
+import { isClosed, statusText } from "./status.js";
 
-const CLOSED_STATUSES = ["done", "canceled"];
 // How long the typing must stop before the closed tasks are searched.
 const SEARCH_DELAY_MS = 300;
 // How many closed tasks of the search are shown (from the first page of GET /api/closed).
 const SEARCH_LIMIT = 20;
-const STATUS_TEXTS = { done: "✓ done", canceled: "⊘ canceled" };
 
 // Returns the text the input is compared by: trimmed, without one leading "#".
 export function typedText(input) {
@@ -95,7 +94,7 @@ export function createDependencyPicker(root, { onToggle, onError }) {
       const byId = /^\d+$/.test(typed) ? getTask(typed).catch(ignoreMissing) : Promise.resolve(null);
       const [response, one] = await Promise.all([byTitle, byId]);
       if (mine !== generation) return;
-      const exact = one !== null && CLOSED_STATUSES.includes(one.task.status) ? [one.task] : [];
+      const exact = one !== null && isClosed(one.task.status) ? [one.task] : [];
       const tasks = response.tasks.slice(0, SEARCH_LIMIT).filter((task) => !exact.some((e) => e.id === task.id));
       closed = [...exact, ...tasks];
       draw();
@@ -133,11 +132,6 @@ export function createDependencyPicker(root, { onToggle, onError }) {
 function ignoreMissing(error) {
   if (error.status === 400) return null;
   throw error;
-}
-
-// Returns the text of a status: closed ones with their mark.
-function statusText(status) {
-  return STATUS_TEXTS[status] ?? status;
 }
 
 // Returns the row of one candidate: its box, "#<ID>", its title, and its status (or "#<ID>（ファイルなし）").

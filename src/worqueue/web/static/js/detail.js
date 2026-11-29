@@ -7,9 +7,7 @@ import { createDependencyPicker, dependencyChips, dependencyText } from "./depen
 import { createLabelPicker, labelChips } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
-
-// The panel does not open a closed task: it is out of the queue.
-const CLOSED_STATUSES = ["done", "canceled"];
+import { isClosed } from "./status.js";
 
 // Returns the fields of `values` that differ from `initial`, comparing lists by their items.
 export function changedFields(initial, values) {
@@ -39,7 +37,7 @@ export function createDetail(run, showError) {
     const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
       await getTask(id);
     if (mine !== generation) return;
-    if (CLOSED_STATUSES.includes(task.status)) {
+    if (isClosed(task.status)) {
       close();
       return;
     }
