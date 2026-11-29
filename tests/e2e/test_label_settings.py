@@ -139,6 +139,20 @@ def test_one_editor_is_open_at_a_time_and_closes_again(page: Page, server: str, 
     expect(editor(page)).to_have_count(0)
 
 
+def test_adding_a_location_already_there_replaces_its_name(page: Page, server: str, data: Path, labels: None) -> None:
+    """追加 of a location the label has replaces that link's name where it is, as ``--add-link`` does."""
+    edit_label_links(data, "設計", LinkEdit(add_links=(Link("https://b"),)))
+    page.goto(f"{server}#settings?edit=設計")
+    expect(editor(page).locator(".links a")).to_have_text(["設計書", "https://b"])
+
+    editor(page).locator(".label-link-url").fill("https://example.com/design")
+    editor(page).locator(".label-link-title").fill("新しい名前")
+    write_and_wait(page, editor(page).get_by_role("button", name="追加"))
+
+    expect(editor(page).locator(".links a")).to_have_text(["新しい名前", "https://b"])
+    assert read_label_links(data)["設計"] == (Link("https://example.com/design", "新しい名前"), Link("https://b"))
+
+
 def test_adding_an_invalid_link_shows_the_error_and_keeps_what_was_typed(
     page: Page, server: str, data: Path, labels: None
 ) -> None:

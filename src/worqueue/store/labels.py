@@ -67,8 +67,6 @@ def read_label_links(data: Path) -> dict[str, tuple[Link, ...]]:
     except (yaml.YAMLError, ValueError) as e:
         # Building a date that does not exist raises ValueError.
         raise WorqueueError(f"{LABELS_FILE}: YAML を読めません: {e}") from None
-    if labels is None:
-        return {}
     if not isinstance(labels, dict):
         raise WorqueueError(f"{LABELS_FILE}: ラベルの名前とその項目の組ではありません")
     read = {name: _label_links(name, fields) for name, fields in labels.items()}

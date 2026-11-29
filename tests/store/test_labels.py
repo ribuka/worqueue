@@ -61,6 +61,9 @@ def test_a_label_without_links_is_left_out_and_none_writes_an_empty_mapping(data
     ("text", "message"),
     [
         ("- バグ\n", "labels.yml: ラベルの名前とその項目の組ではありません"),
+        ("", "labels.yml: ラベルの名前とその項目の組ではありません"),
+        ("null\n", "labels.yml: ラベルの名前とその項目の組ではありません"),
+        ("~\n", "labels.yml: ラベルの名前とその項目の組ではありません"),
         ("バグ:\n  links: []\n  color: red\n", "labels.yml: バグ: links だけを持つマッピングにしてください: "),
         ("バグ: [https://a]\n", "labels.yml: バグ: links だけを持つマッピングにしてください: "),
         ("'a,b':\n  links: []\n", "labels.yml: ラベルの名前は前後に空白が無く「,」と改行を含まない空でない文字列にしてください: 'a,b'"),
@@ -70,7 +73,7 @@ def test_a_label_without_links_is_left_out_and_none_writes_an_empty_mapping(data
         ("バグ:\n  links: https://a\n", "labels.yml: バグ: links は url と任意の title を持つマッピングのリスト"),
         ("バグ: [\n", "labels.yml: YAML を読めません: "),
     ],
-    ids=["list", "unknown-key", "not-a-mapping", "comma", "spaces", "not-a-string", "bad-link", "links-not-a-list", "yaml"],
+    ids=["list", "empty", "null", "tilde", "unknown-key", "not-a-mapping", "comma", "spaces", "not-a-string", "bad-link", "links-not-a-list", "yaml"],
 )
 def test_a_malformed_file_is_an_error_naming_it(data: Path, text: str, message: str) -> None:
     """A file that is not label names mapped to ``links`` is an error whose message starts with ``labels.yml``."""

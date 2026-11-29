@@ -111,7 +111,7 @@
 
   - 理由：タスクの front matter と同じ YAML で依存が増えず、ファイル名に使えない文字のラベルも扱える。
 - 書き方（`store/labels.py` の `write_label_links(data, links)`）：`yaml.safe_dump(..., sort_keys=False, allow_unicode=True, default_flow_style=None)`。ラベルは名前の Python の文字列の順。リンクは `url` と、表示名があるときだけ `title`（タスクのファイルと同じ。`store/task.py` の `link_fields`）。`links` が空になったラベルは消す。どのラベルも無くなったら、ファイルは `{}` の 1 行（消さない。ファイルを消すとコミットの扱いが増えるため）。UTF-8・LF・一時ファイル + `os.replace`。
-- 読み方（`read_label_links(data) -> dict[str, tuple[Link, ...]]`。リンクを持つラベルだけを、ファイルの順に）：ファイルが無ければ空。空のファイル（YAML の `null`）も空。次はどれも `labels.yml` で始まるエラー（終了コード 1、API は 400）：
+- 読み方（`read_label_links(data) -> dict[str, tuple[Link, ...]]`。リンクを持つラベルだけを、ファイルの順に）：ファイルが無ければ空（ファイルがあれば、空のファイルや `null` もマッピングでないのでエラー）。次はどれも `labels.yml` で始まるエラー（終了コード 1、API は 400）：
   - UTF-8 でない：`labels.yml: UTF-8 として読めません`。YAML の誤り：`labels.yml: YAML を読めません: <詳細>`。
   - トップレベルがマッピングでない：`labels.yml: ラベルの名前とその項目の組ではありません`。
   - 名前が `check_label` の決まりに合わない（文字列でない・前後に空白がある・`,` や改行を含む・空）：`labels.yml: ラベルの名前は前後に空白が無く「,」と改行を含まない空でない文字列にしてください: <名前の repr>`。
@@ -604,7 +604,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - 中身（`<section id="settings">`。`js/settings.js`）：見出し `設定`（`<h1>`）、その下に `ラベル`（`<h2>`）の節。
   - ラベルの一覧（`<table id="label-table">`）：`GET /api/labels` のすべてのラベル（`count` 0 のものも）を名前の順に 1 行ずつ（`<tr data-name="<名前>">`）。列はチップ（`labelChip`）・`<n> 件`（付いているタスクの数）・`リンク <n>`・`編集`（`.label-edit`、`type="button"`）。ラベルが 1 つも無ければ `ラベルはありません`（`#label-table-empty`）。
   - `編集` を押すと hash を `#settings?edit=<名前>` にし、その行の下に編集の欄（`<tr class="label-editor-row">` の中の `.label-editor`）を開く。開けるのは同時に 1 つ（別の行の `編集` で閉じて移る）。開いている行のボタンの文字は `閉じる` で、押すと hash を `#settings` に戻して閉じる。
-  - 編集の欄（この Issue ではリンクだけ。#34 で名前・色・削除が加わる）：見出し `リンク`（`<h3>`）。リンクの一覧（`<ul class="links">`）は詳細パネルのリンクと同じ表示（`js/links.js` の `showLinks`。ウェブは新しいタブのリンク、ローカルは `開く`・`フォルダを開く`）で、各行の右に `外す`（`.link-remove`、`type="button"`）。無ければ `なし`。下に足す欄（`.label-link-add`）：場所（`.label-link-url`）・表示名（`.label-link-title`、placeholder `表示名（任意）`）・`追加`（`type="button"`。どちらかの入力で Enter でも同じ）。
+  - 編集の欄（この Issue ではリンクだけ。#34 で名前・色・削除が加わる）：見出し `リンク`（`<h3>`）。リンクの一覧（`<ul class="links">`）は詳細パネルのリンクと同じ表示（`js/links.js` の `showLinks`。ウェブは新しいタブのリンク、ローカルは `開く`・`フォルダを開く`）で、各行の右に `外す`（`.link-remove`、`type="button"`）。無ければ `なし`。下に足す欄（`.label-link-add`）：場所（`.label-link-url`）・表示名（`.label-link-title`、placeholder `表示名（任意）`）・`追加`（`type="button"`。どちらかの入力で Enter でも同じ）。`追加` は今のリンクの後ろに足す。場所がもうあれば、その位置のまま表示名をこの値（空なら表示名なし）に置き換える（`wq label edit --add-link` と同じ。PR #41 のレビュー）。
   - `外す`・`追加` は押すたびに `PATCH /api/labels/{name}` を送る（リンクの全体。1 回 1 コミット）。理由：タスクの編集のフォームとは別のファイルを書くので、`保存` にまとめない。今の書き込みと同じ `run` の流れ：成功したらラベルを読み直して一覧を描き直す（開いている欄は開いたまま）。エラーはエラーの帯に出し、入力は残す。409 なら読み直す。
   - ローカルのリンクの `開く`・`フォルダを開く` は開く API（`POST /api/labels/{name}/links/{index}/open`）に、読んだときの `labels.yml` の版を送る。何も書かないので読み直さない（エラーはエラーの帯）。
 - 読み込み：設定の画面を開くたび（`hashchange`）と、書き込みの成功の後に `GET /api/labels` を読む。読み込みは世代を進め、最後に始めたものの応答だけを描く。

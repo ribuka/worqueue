@@ -69,7 +69,7 @@ export function createSettings(root, { run, showError }) {
       (index, action) => openLink(label.name, index, action),
       (index) => save(label.links.filter((_, i) => i !== index)),
     );
-    editor.append(heading, list, addFields((link) => save([...label.links, link])));
+    editor.append(heading, list, addFields((link) => save(withLink(label.links, link))));
     const row = document.createElement("tr");
     row.className = "label-editor-row";
     const td = cell(editor);
@@ -87,6 +87,14 @@ export function createSettings(root, { run, showError }) {
   }
 
   return { show, reload: () => show(editing) };
+}
+
+// Returns `links` with `link` added at the end, or, when its location is already there, in place of that link (its
+// name replaced), as `wq label edit --add-link` does.
+function withLink(links, link) {
+  return links.some((l) => l.url === link.url)
+    ? links.map((l) => (l.url === link.url ? link : l))
+    : [...links, link];
 }
 
 // Returns the fields that add a link: its location, its name, and 追加 (or Enter in either field), which calls
