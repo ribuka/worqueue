@@ -3,12 +3,13 @@
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
 
+import re
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
-from playwright.sync_api import Locator, Page, Position, expect
+from playwright.sync_api import Locator, Page, Position, Route, expect
 
 from worqueue.store.ops import NewTask, add_task, done_task
 from worqueue.store.queue import read_queue
@@ -254,3 +255,31 @@ def test_the_board_filters_its_columns_and_reads_the_done_tasks_filtered(
         expect(page.locator(f'#board .column[data-status="{status}"]')).to_be_hidden()
     expect(page.locator('#board .column[data-status="doing"]')).to_be_visible()
     expect_cards(page, "doing", [3])
+
+
+def test_a_read_for_an_earlier_filter_answered_late_is_not_drawn(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """When the filter changes while the done tasks are read, a late answer for the earlier filter is dropped."""
+    make(data, now, "A のタスク", labels=("A",))
+    make(data, now, "B のタスク", labels=("B",))
+    for task_id in (1, 2):
+        done_task(data, task_id, None, now)
+    open_page(page, f"{server}#kanban")
+    held: list[Route] = []
+    page.route(re.compile(r"/api/done\?label=A$"), lambda route: held.append(route))
+
+    page.evaluate("location.hash = '#kanban?label=A'")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the read for label A was not held"
+    page.evaluate("location.hash = '#kanban?label=B'")
+    expect_cards(page, "done", [2])
+    with page.expect_response(re.compile(r"/api/done\?label=A$")):
+        held[0].continue_()
+    page.wait_for_timeout(300)  # lets the page handle the late answer
+
+    expect_cards(page, "done", [2])
+    expect(page.locator('#board .column[data-status="done"] .column-count')).to_have_text("1")

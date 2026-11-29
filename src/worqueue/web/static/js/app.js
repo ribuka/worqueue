@@ -15,6 +15,8 @@ let filter = NO_FILTER;
 let labels = [];
 let queue = { tasks: [], version: "none", taskVersions: {} };
 let done = { tasks: [], total: 0, taskVersions: {} };
+// Counts the reads of the view: only the latest one is drawn (see loadView).
+let viewReads = 0;
 
 // Shows a message in the error bar, or hides the bar for null.
 function showError(message) {
@@ -41,10 +43,9 @@ function drawFilters() {
   filterBar.render(filter, { labels, assignees });
 }
 
-// Reads the queue again and draws the list, the count, and the ratio (of the tasks that match the filter).
-async function loadQueue() {
-  const { tasks, version, task_versions } = await getQueue();
-  queue = { tasks, version, taskVersions: task_versions };
+// Draws the list, the count, and the ratio (of the tasks that match the filter) from the queue read last.
+function drawQueue() {
+  const { tasks, version } = queue;
   const shown = shownTasks();
   // The rows and the version they are moved with come from the same read.
   renderQueue(document.getElementById("queue"), shown, tasks, {
@@ -62,25 +63,8 @@ async function loadQueue() {
   drawFilters();
 }
 
-// Reads the done tasks that match the filter again.
-async function loadDone() {
-  const { tasks, total, task_versions } = await getDone(filter);
-  done = { tasks, total, taskVersions: task_versions };
-}
-
-// Reads the labels again, for the filter bar.
-async function loadLabels() {
-  labels = (await getLabels()).labels;
-  drawFilters();
-}
-
-// Reads what the current view shows, and draws the board when it is shown.
-async function loadView() {
-  if (view !== "board") {
-    await loadQueue();
-    return;
-  }
-  await Promise.all([loadQueue(), loadDone()]);
+// Draws the board from the queue and the done tasks read last.
+function drawBoard() {
   board.render({
     tasks: queue.tasks,
     shown: shownTasks(),
@@ -90,6 +74,27 @@ async function loadView() {
     queueVersion: queue.version,
     taskVersions: { ...done.taskVersions, ...queue.taskVersions },
   });
+}
+
+// Reads the labels again, for the filter bar.
+async function loadLabels() {
+  labels = (await getLabels()).labels;
+  drawFilters();
+}
+
+// Reads what the current view shows (the queue, and on the board the done tasks that match the filter) and
+// draws it. Only the latest read is kept: one started for an earlier view or filter, answered after a later one,
+// is dropped, so the page never shows tasks of a filter it no longer has.
+async function loadView() {
+  const mine = ++viewReads;
+  const onBoard = view === "board";
+  const [queueRead, doneRead] = await Promise.all([getQueue(), onBoard ? getDone(filter) : null]);
+  if (mine !== viewReads) return;
+  queue = { tasks: queueRead.tasks, version: queueRead.version, taskVersions: queueRead.task_versions };
+  drawQueue();
+  if (!onBoard) return;
+  done = { tasks: doneRead.tasks, total: doneRead.total, taskVersions: doneRead.task_versions };
+  drawBoard();
 }
 
 // Reads the current view, the labels, and the open task again.
