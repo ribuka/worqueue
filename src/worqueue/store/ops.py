@@ -380,8 +380,19 @@ def _done_dependencies(data: Path, tasks: list[Task]) -> set[int]:
     ``tasks`` hold no ``done`` task, so their own files are not read again. A
     dependency without a file is not known to be ``done``.
     """
-    others = {i for task in tasks for i in task.depends_on} - {task.id for task in tasks}
-    return {i for i in sorted(others) if task_path(data, i).is_file() and read_task(data, i).status == "done"}
+    found, _ = _outside_dependencies(data, tasks)
+    return {task.id for task in found if task.status == "done"}
+
+
+def _outside_dependencies(data: Path, tasks: list[Task]) -> tuple[list[Task], list[int]]:
+    """Read the dependencies of ``tasks`` that are not among them, the smallest ID first.
+
+    Returns the tasks of those with a file and the IDs of those without one. The
+    dependencies of those dependencies are not followed.
+    """
+    others = sorted({i for task in tasks for i in task.depends_on} - {task.id for task in tasks})
+    missing = [i for i in others if not task_path(data, i).is_file()]
+    return [read_task(data, i) for i in others if i not in missing], missing
 
 
 def log_task(
