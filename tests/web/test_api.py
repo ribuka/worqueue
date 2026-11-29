@@ -49,6 +49,15 @@ def test_the_page_and_its_files_are_served(client: TestClient) -> None:
     assert client.get("/static/js/app.js").status_code == 200
 
 
+def test_the_server_tells_it_is_a_worqueue_and_its_data_without_creating_it(client: TestClient, data: Path) -> None:
+    """``GET /api/server`` answers the app's name and the resolved data/, and creates nothing."""
+    response = client.get("/api/server")
+
+    assert response.status_code == 200
+    assert response.json() == {"app": "worqueue", "data": str(data.resolve())}
+    assert not data.exists()
+
+
 def test_the_queue_of_a_new_data_is_empty(client: TestClient, data: Path) -> None:
     """Without data/, the queue is empty with the version of a missing ``queue.md``, and nothing is created."""
     assert client.get("/api/queue").json() == {"tasks": [], "version": "none", "task_versions": {}}

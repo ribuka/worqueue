@@ -102,6 +102,19 @@ A task in JSON:
   `--body` may span lines, and it replaces the whole body.
 - `wq move` and `wq edit` that change nothing write nothing (exit code 0).
 
+## Opening the Web UI
+
+- `wq serve --json [--port <N>] [--no-browser]` prints
+  `{"url": "http://127.0.0.1:<port>/", "started": <bool>}` and opens the
+  browser unless `--no-browser`. The default port is `[serve] port` of
+  `config/settings.local.toml` or `config/settings.toml`, else `8765`.
+- `started: true`: it started the server and keeps running until Ctrl+C, so
+  run it in the background; stop it when you are done only if you started it.
+- `started: false`: a Worqueue of the same `data/` was already serving on that
+  port; it only opened the URL and exited with `0`. Do not stop that server.
+- Exit `1` when a Worqueue of another `data/` serves on the port, when a
+  settings file is invalid, or when another program holds the port.
+
 ## How to work with the user
 
 - The priority judgment is the user's. Do not reorder, close, cancel, or

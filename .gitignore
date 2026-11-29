@@ -23,3 +23,6 @@ wheels/
 
 # task data (lives in the main checkout, not tracked)
 /data
+
+# local overrides of config/settings.toml (not tracked; a worktree links to the main checkout's)
+/config/settings.local.toml
