@@ -2,6 +2,8 @@
 // from each dependency to the task that depends on it, columns from left to right by the longest chain of
 // dependencies, and the cycles found (their back edges drawn apart and named above the graph).
 
+import { isClosed } from "./status.js";
+
 const SVG = "http://www.w3.org/2000/svg";
 const NODE_WIDTH = 220;
 const NODE_HEIGHT = 56;
@@ -11,7 +13,6 @@ const ROW_GAP = 24;
 const MARGIN = 8;
 // The space between a node's border and its text.
 const TEXT_INSET = 10;
-const CLOSED_STATUSES = ["done", "canceled"];
 
 // Returns the graph to draw from the answer of GET /api/graph ({tasks, missing}):
 // {nodes: [{id, task, column, row, waits, waitedBy}], edges: [{from, to, back}], cycles: [[id, ...]]}.
@@ -41,7 +42,7 @@ export function layoutGraph({ tasks, missing }) {
     for (const to of next[from]) if (!back.has(edgeKey(from, to))) column[to] = Math.max(column[to], column[from] + 1);
   }
   const rows = new Map();
-  const notClosed = (i) => !CLOSED_STATUSES.includes(nodes[i].task?.status);
+  const notClosed = (i) => !isClosed(nodes[i].task?.status);
   const laidOut = nodes.map((node, i) => {
     const row = rows.get(column[i]) ?? 0;
     rows.set(column[i], row + 1);
@@ -114,7 +115,7 @@ function waitsText(node) {
 export const cycleText = (cycle) => `循環があります: ${cycle.join(" → ")}`;
 
 // Wires the graph inside `root` once and returns {render(answer)}: `answer` is that of GET /api/graph.
-// `onOpen(id)` runs on a click of a node of a task that is not closed.
+// `onOpen(id)` runs on a click of a node of a task with a file (closed ones too).
 export function createGraph(root, { onOpen }) {
   const cycles = root.querySelector(".graph-cycles");
   const scroll = root.querySelector(".graph-scroll");
@@ -201,7 +202,7 @@ function drawEdge(edge, byId) {
 }
 
 // Returns one node: a rounded box in the color of its status (dashed and faint out of the queue), its lines of
-// text (see nodeLines) with the whole of them in its <title>, and its click (none for a closed task or one without
+// text (see nodeLines) with the whole of them in its <title>, and its click (none for a dependency without
 // a file).
 function drawNode(node, onOpen) {
   const { x, y } = cornerOf(node);
@@ -224,7 +225,7 @@ function drawNode(node, onOpen) {
     return text;
   });
   g.append(title, box, ...texts);
-  if (node.task !== null && !CLOSED_STATUSES.includes(node.task.status)) {
+  if (node.task !== null) {
     g.classList.add("graph-open");
     g.addEventListener("click", () => onOpen(node.id));
   }

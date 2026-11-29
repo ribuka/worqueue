@@ -4,21 +4,33 @@
 import { closeTask, editTask, getClosed, getGraph, getLabels, getQueue, getSuggest, moveTask } from "./api.js";
 import { setUpAddForm } from "./addform.js";
 import { createBoard } from "./board.js";
+import { createClosedList } from "./closed.js";
 import { createDetail } from "./detail.js";
-import { createFilterBar, hashOf, isFiltered, matches, NO_FILTER, parseHash, withLabel } from "./filter.js";
+import {
+  createFilterBar,
+  hashOf,
+  isClosedFilter,
+  isFiltered,
+  matches,
+  NO_FILTER,
+  parseHash,
+  withLabel,
+} from "./filter.js";
 import { createGraph } from "./graph.js";
 import { closeMenusOutside } from "./menu.js";
 import { ratioText, renderQueue } from "./queue.js";
+import { OPEN_STATUSES } from "./status.js";
 import { reasonsById } from "./suggest.js";
 
 const errorBar = document.getElementById("error");
-// How many of the done tasks that match the filter the board shows, the largest ID first.
-const BOARD_DONE_SHOWN = 20;
+// How many of the closed tasks that match the filter the board shows, the largest ID first.
+const BOARD_CLOSED_SHOWN = 20;
 let view = "list";
 let filter = NO_FILTER;
 let labels = [];
 let queue = { tasks: [], version: "none", taskVersions: {} };
-let done = { tasks: [], total: 0, taskVersions: {} };
+// The page of the closed tasks read last (see getClosed), with its versions as taskVersions.
+let closed = { tasks: [], total: 0, counts: { done: 0, canceled: 0 }, page: 1, per_page: 1, taskVersions: {} };
 // The reasons of the suggestions by task ID (see reasonsById), read with the queue; null when they could not be read.
 let reasons = null;
 // Counts the reads of the view: only the latest one is drawn (see loadView).
@@ -49,10 +61,32 @@ const viewFilter = () => (view === "graph" ? NO_FILTER : filter);
 // Returns the tasks of the queue that match the filter of the view.
 const shownTasks = () => queue.tasks.filter((task) => matches(task, viewFilter()));
 
+// Returns whether the list shows the closed tasks (the filter's status is one of theirs) instead of the queue.
+const listsClosed = () => view === "list" && isClosedFilter(filter);
+
+// Returns how many tasks of each status match the filter but its status: the open ones counted in the queue, the
+// closed ones as GET /api/closed counted them.
+function statusCounts() {
+  const others = { ...filter, status: null };
+  const counts = { ...closed.counts };
+  for (const status of OPEN_STATUSES) {
+    counts[status] = queue.tasks.filter((task) => task.status === status && matches(task, others)).length;
+  }
+  return counts;
+}
+
 // Draws the filter bar, with the assignees of the queue to choose from.
 function drawFilters() {
   const assignees = [...new Set(queue.tasks.map((task) => task.assignee))];
-  filterBar.render(filter, { labels, assignees });
+  filterBar.render(filter, { labels, assignees, counts: statusCounts() });
+}
+
+// Draws the list (the queue, or the closed tasks read last when the filter's status is one of theirs) with the top
+// bar, and the filter bar.
+function drawList() {
+  if (listsClosed()) drawClosed();
+  else drawQueue();
+  drawFilters();
 }
 
 // Draws the list, the count, and the ratio (of the tasks that match the filter of the view) from the queue read last.
@@ -65,15 +99,30 @@ function drawQueue() {
     onMove: (id, before) => run(() => moveTask(id, version, before)),
     onLabel: filterByLabel,
   });
+  document.getElementById("closed-pager").hidden = true;
   const empty = document.getElementById("queue-empty");
   empty.hidden = shown.length > 0;
   empty.textContent = tasks.length === 0 ? "キューは空です" : "条件に合うタスクはありません";
   document.getElementById("count").textContent = isFiltered(viewFilter())
     ? `${shown.length} 件 / 全 ${tasks.length} 件`
     : `${tasks.length} 件`;
-  document.getElementById("ratio").textContent = ratioText(shown);
+  const ratio = document.getElementById("ratio");
+  ratio.hidden = false;
+  ratio.textContent = ratioText(shown);
   drawSuggestCount(shown, tasks);
-  drawFilters();
+}
+
+// Draws the list of the page of closed tasks read last, with its count on the top bar. The ratio and the count of
+// the suggestions are hidden: both are of the queue.
+function drawClosed() {
+  closedList.render(closed);
+  const empty = document.getElementById("queue-empty");
+  empty.hidden = closed.tasks.length > 0;
+  const none = closed.counts.done + closed.counts.canceled === 0 && !isFiltered({ ...filter, status: null });
+  empty.textContent = none ? "閉じたタスクはありません" : "条件に合うタスクはありません";
+  document.getElementById("count").textContent = `closed ${closed.total} 件`;
+  document.getElementById("ratio").hidden = true;
+  document.getElementById("suggest-count").hidden = true;
 }
 
 // Draws how many tasks have suggestions (of those shown, and of the whole queue when filtered), or hides the count
@@ -89,16 +138,16 @@ function drawSuggestCount(shown, tasks) {
     : `指摘 ${suggested(tasks)} 件`;
 }
 
-// Draws the board from the queue and the done tasks read last.
+// Draws the board from the queue and the closed tasks read last.
 function drawBoard() {
   board.render({
     tasks: queue.tasks,
     shown: shownTasks(),
     status: filter.status,
-    done: done.tasks,
-    doneTotal: done.total,
+    closed: closed.tasks.slice(0, BOARD_CLOSED_SHOWN),
+    closedTotal: closed.total,
     queueVersion: queue.version,
-    taskVersions: { ...done.taskVersions, ...queue.taskVersions },
+    taskVersions: { ...closed.taskVersions, ...queue.taskVersions },
     reasons: reasons ?? new Map(),
   });
 }
@@ -117,34 +166,29 @@ function readSuggestions() {
   );
 }
 
-// Reads what the current view shows (the queue with its suggestions, on the board the done tasks that match the
-// filter, and on the graph its tasks) and draws it. Only the latest read is kept: one started for an earlier view
-// or filter, answered after a later one, is dropped, so the page never shows tasks of a filter it no longer has.
+// Reads what the current view shows (the queue with its suggestions; on the list and the board the closed tasks
+// that match the filter, of the filter's page when the list shows them and of the first page otherwise; and on the
+// graph its tasks) and draws it. Only the latest read is kept: one started for an earlier view or filter, answered
+// after a later one, is dropped, so the page never shows tasks of a filter it no longer has.
 // When only the suggestions fail, the queue is drawn without them and their error is shown, unless the bar
 // already shows another error (such as that of the write this read follows), which is kept.
 async function loadView() {
   const mine = ++viewReads;
-  const onBoard = view === "board";
   const onGraph = view === "graph";
-  const [queueRead, doneRead, suggestRead, graphRead] = await Promise.all([
+  const [queueRead, closedRead, suggestRead, graphRead] = await Promise.all([
     getQueue(),
-    onBoard ? getClosed({ ...filter, status: "done" }, 1) : null,
+    onGraph ? null : getClosed(filter, listsClosed() ? (filter.page ?? 1) : 1),
     readSuggestions(),
     onGraph ? getGraph() : null,
   ]);
   if (mine !== viewReads) return;
   queue = { tasks: queueRead.tasks, version: queueRead.version, taskVersions: queueRead.task_versions };
+  if (closedRead !== null) closed = { ...closedRead, taskVersions: closedRead.task_versions };
   reasons = suggestRead.reasons ?? null;
   if (suggestRead.error !== undefined && errorBar.hidden) showError(suggestRead.error.message);
-  drawQueue();
+  drawList();
   if (onGraph) graph.render(graphRead);
-  if (!onBoard) return;
-  done = {
-    tasks: doneRead.tasks.slice(0, BOARD_DONE_SHOWN),
-    total: doneRead.total,
-    taskVersions: doneRead.task_versions,
-  };
-  drawBoard();
+  if (view === "board") drawBoard();
 }
 
 // Reads the current view, the labels, and the open task again.
@@ -197,6 +241,11 @@ const board = createBoard(document.getElementById("board"), {
   onOpen: openDetail,
   onDrop: writeDrop,
   onLabel: filterByLabel,
+});
+const closedList = createClosedList(document.getElementById("queue"), document.getElementById("closed-pager"), {
+  onOpen: openDetail,
+  onLabel: filterByLabel,
+  onPage: (page) => go({ filter: { ...filter, page: page > 1 ? page : null } }),
 });
 const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail });
 const filterBar = createFilterBar(document.getElementById("filters"), (next) => go({ filter: next }));

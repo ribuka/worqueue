@@ -125,6 +125,42 @@ def test_labels_filter_the_list_with_all_of_them_and_stay_in_the_hash(page: Page
     assert hash_of(page) in ("", "#")
 
 
+def test_the_status_menu_groups_open_and_closed_with_their_counts(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The open and closed headings and their statuses are counted, and a heading picks all of its state."""
+    for title, status in [("一", "todo"), ("二", "todo"), ("三", "doing"), ("四", "todo"), ("五", "todo"), ("六", "todo")]:
+        make(data, now, title, status=status, labels=("バグ",) if title in ("一", "四") else ())
+    close_task(data, 4, "done", None, now)
+    close_task(data, 5, "done", None, now)
+    close_task(data, 6, "canceled", None, now)
+    open_page(page, server)
+    expect(page.locator("#filter-status > summary")).to_have_text("状態: open")
+
+    page.click("#filter-status > summary")
+    rows = page.locator("#filter-status .menu-item")
+    texts = ["● open", "todo", "doing", "waiting", "○ closed", "✓ done", "⊘ canceled"]
+    expect(rows).to_have_text([f"{text}{count}" for text, count in zip(texts, [3, 2, 1, 0, 3, 2, 1], strict=True)])
+    expect(rows.locator(".menu-count")).to_have_text(["3", "2", "1", "0", "3", "2", "1"])
+    expect(page.locator("#filter-status .menu-group")).to_have_text([re.compile("^● open"), re.compile("^○ closed")])
+    expect(page.locator("#filter-status .menu-sub")).to_have_count(5)
+    expect(rows.first).to_have_attribute("aria-pressed", "true")
+
+    page.locator("#filter-status .menu-group", has_text="closed").click()
+    expect(page.locator("#filter-status > summary")).to_have_text("状態: closed")
+    assert hash_of(page) == "#?status=closed"
+    expect(page.locator("#filter-clear")).to_be_visible()
+
+    choose(page, "filter-status", "open")
+    expect(page.locator("#filter-status > summary")).to_have_text("状態: open")
+    assert hash_of(page) in ("", "#")
+    expect(page.locator("#filter-clear")).to_be_hidden()
+
+    check_label(page, "バグ")
+    page.click("#filter-status > summary")
+    expect(rows.locator(".menu-count")).to_have_text(["1", "1", "0", "0", "1", "1", "0"])
+
+
 @pytest.mark.usefixtures("four")
 def test_the_assignee_kind_status_and_search_filter_the_list(page: Page, server: str) -> None:
     """Each menu narrows the list and names its choice; the search is trimmed and ignores case."""
@@ -159,9 +195,12 @@ def test_the_assignee_kind_status_and_search_filter_the_list(page: Page, server:
 
 
 def test_a_hash_with_unknown_or_blank_values_is_ignored(page: Page, server: str, data: Path, now: datetime) -> None:
-    """Unknown keys, a kind or status not among its values, and blank values filter nothing and show no error."""
+    """Unknown keys, a kind or status not among its values (``open`` too), a page with the open tasks, and blank values.
+
+    They filter nothing and show no error.
+    """
     make(data, now, "一つ目")
-    open_page(page, f"{server}#?label=%20&assignee=&q=%20&kind=x&status=done&foo=1")
+    open_page(page, f"{server}#?label=%20&assignee=&q=%20&kind=x&status=open&page=2&foo=1")
 
     expect_rows(page, [1])
     expect(page.locator("#count")).to_have_text("1 件")
@@ -229,12 +268,12 @@ def test_a_card_dropped_on_the_upper_half_of_a_card_shown_goes_before_it(page: P
     assert read_queue(data) == [3, 1, 2, 4]
 
 
-def test_the_board_filters_its_columns_and_reads_the_done_tasks_filtered(
+def test_the_board_filters_its_columns_and_reads_the_closed_tasks_filtered(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """The board shows only matching cards, done ones read filtered (20 and the rest counted), or one status's column.
+    """The board shows only matching cards, closed ones read filtered (20 and the rest counted), or one status's column.
 
-    A canceled task that matches stays out of the done column.
+    A canceled task that matches is in the closed column with the done ones.
     """
     make(data, now, "合う todo", labels=("バグ",))
     make(data, now, "合わない todo")
@@ -250,13 +289,13 @@ def test_the_board_filters_its_columns_and_reads_the_done_tasks_filtered(
     open_page(page, f"{server}#kanban?label=バグ")
     expect_cards(page, "todo", [1])
     expect_cards(page, "doing", [3])
-    done = page.locator('#board .column[data-status="done"]')
-    expect(done.locator(".column-count")).to_have_text("22")
-    expect(done.locator(".more")).to_have_text("ほか 2 件")
-    expect_cards(page, "done", list(range(25, 5, -1)))
+    closed = page.locator('#board .column[data-status="closed"]')
+    expect(closed.locator(".column-count")).to_have_text("23")
+    expect(closed.locator(".more")).to_have_text("ほか 3 件")
+    expect_cards(page, "closed", [27, *range(25, 6, -1)])
 
     open_page(page, f"{server}#kanban?status=doing")
-    for status in ("todo", "waiting", "done"):
+    for status in ("todo", "waiting", "closed"):
         expect(page.locator(f'#board .column[data-status="{status}"]')).to_be_hidden()
     expect(page.locator('#board .column[data-status="doing"]')).to_be_visible()
     expect_cards(page, "doing", [3])
@@ -265,14 +304,14 @@ def test_the_board_filters_its_columns_and_reads_the_done_tasks_filtered(
 def test_a_read_for_an_earlier_filter_answered_late_is_not_drawn(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """When the filter changes while the done tasks are read, a late answer for the earlier filter is dropped."""
+    """When the filter changes while the closed tasks are read, a late answer for the earlier filter is dropped."""
     make(data, now, "A のタスク", labels=("A",))
     make(data, now, "B のタスク", labels=("B",))
     for task_id in (1, 2):
         close_task(data, task_id, "done", None, now)
     open_page(page, f"{server}#kanban")
     held: list[Route] = []
-    page.route(re.compile(r"/api/closed\?label=A&status=done&page=1$"), lambda route: held.append(route))
+    page.route(re.compile(r"/api/closed\?label=A&page=1$"), lambda route: held.append(route))
 
     page.evaluate("location.hash = '#kanban?label=A'")
     for _ in range(100):
@@ -281,10 +320,10 @@ def test_a_read_for_an_earlier_filter_answered_late_is_not_drawn(
         page.wait_for_timeout(50)
     assert held, "the read for label A was not held"
     page.evaluate("location.hash = '#kanban?label=B'")
-    expect_cards(page, "done", [2])
-    with page.expect_response(re.compile(r"/api/closed\?label=A&status=done&page=1$")):
+    expect_cards(page, "closed", [2])
+    with page.expect_response(re.compile(r"/api/closed\?label=A&page=1$")):
         held[0].continue_()
     page.wait_for_timeout(300)  # lets the page handle the late answer
 
-    expect_cards(page, "done", [2])
-    expect(page.locator('#board .column[data-status="done"] .column-count')).to_have_text("1")
+    expect_cards(page, "closed", [2])
+    expect(page.locator('#board .column[data-status="closed"] .column-count')).to_have_text("1")

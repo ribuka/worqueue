@@ -2,6 +2,7 @@
 // suggestions if any), the ratio of the kinds, and reports drops of an item on another.
 
 import { keepDragsOffChips, labelChips } from "./labels.js";
+import { statusText } from "./status.js";
 import { suggestLine, suggestText } from "./suggest.js";
 
 const KIND_LABELS = { manage: "管理", implement: "実装" };
@@ -44,13 +45,12 @@ export function renderQueue(list, visible, tasks, reasons, { onOpen, onMove, onL
   }
 }
 
-// Returns one item: the title and its chips, the line of details below them, the line of `suggestion` below that
-// (none for null), its click, and its drag.
-function item(task, suggestion, onOpen, onLabel) {
+// Returns one row of the list: the title and its chips, the line of details below them, and its click.
+// `onOpen(id)` runs on a click, `onLabel(name)` on a chip.
+export function taskRow(task, onOpen, onLabel) {
   const li = document.createElement("li");
   li.className = "issue";
   li.dataset.id = String(task.id);
-  li.draggable = true;
   const head = document.createElement("div");
   head.className = "issue-head";
   const title = document.createElement("span");
@@ -58,8 +58,16 @@ function item(task, suggestion, onOpen, onLabel) {
   title.textContent = task.title;
   head.append(title, labelChips(task.labels, onLabel));
   li.append(head, detailsLine(task));
-  if (suggestion !== null) li.append(suggestLine("issue-suggest", suggestion));
   li.addEventListener("click", () => onOpen(task.id));
+  return li;
+}
+
+// Returns one item of the queue: its row (see taskRow), the line of `suggestion` below it (none for null), and its
+// drag.
+function item(task, suggestion, onOpen, onLabel) {
+  const li = taskRow(task, onOpen, onLabel);
+  li.draggable = true;
+  if (suggestion !== null) li.append(suggestLine("issue-suggest", suggestion));
   keepDragsOffChips(li);
   li.addEventListener("dragstart", (event) => {
     event.dataTransfer.setData("text/plain", String(task.id));
@@ -68,14 +76,16 @@ function item(task, suggestion, onOpen, onLabel) {
   return li;
 }
 
-// Returns the line `#<position> · ID <id> · <status> · <kind> · <assignee>`, with ` · 期限 <due>` if it has one.
+// Returns the line `#<position> · ID <id> · <status> · <kind> · <assignee>` (without the position out of the queue,
+// a closed status with its mark), with ` · 期限 <due>` if it has one.
 function detailsLine(task) {
   const div = document.createElement("div");
   div.className = "issue-meta muted";
   const status = document.createElement("span");
   status.className = `status status-${task.status}`;
-  status.textContent = task.status;
-  const parts = [`#${task.position}`, `ID ${task.id}`, status, kindLabel(task.kind), task.assignee];
+  status.textContent = statusText(task.status);
+  const place = task.position === null ? [] : [`#${task.position}`];
+  const parts = [...place, `ID ${task.id}`, status, kindLabel(task.kind), task.assignee];
   if (task.due !== null) parts.push(`期限 ${task.due}`);
   parts.forEach((part, i) => div.append(...(i === 0 ? [part] : [" · ", part])));
   return div;

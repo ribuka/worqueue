@@ -103,7 +103,7 @@ def test_the_nodes_show_what_waits_and_the_dependencies_out_of_the_queue(
     expect(node(page, 1)).to_contain_text("#1 · ID 1 · todo · 待たれ 2")
     expect(node(page, 5)).to_contain_text("ID 5 · todo · 待ち 1")
     expect(node(page, 5)).not_to_contain_text("待たれ")
-    expect(node(page, 4)).to_have_class("graph-node graph-outside status-done")
+    expect(node(page, 4)).to_have_class("graph-node graph-outside status-done graph-open")
     expect(node(page, 4)).to_contain_text("ID 4 · done")
     expect(node(page, 4)).not_to_contain_text("#")
     expect(node(page, 9)).to_have_class("graph-node graph-missing")
@@ -169,22 +169,22 @@ def test_clicking_a_node_opens_its_task(page: Page, server: str, data: Path, now
 def test_a_canceled_dependency_is_drawn_and_clicked_as_a_done_one(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """A canceled dependency is faint out of the queue, not counted in what waits, and its click opens nothing."""
+    """A canceled dependency is faint out of the queue, not counted in what waits, and its click opens it."""
     make(data, now, "やめた", "終わった", "待つ")
     close_task(data, 1, "canceled", None, now)
     close_task(data, 2, "done", None, now)
     set_dependencies(data, {3: (1, 2)})
     open_graph(page, f"{server}#graph")
 
-    expect(node(page, 1)).to_have_class("graph-node graph-outside status-canceled")
+    expect(node(page, 1)).to_have_class("graph-node graph-outside status-canceled graph-open")
     expect(node(page, 1)).to_contain_text("ID 1 · canceled")
     expect(node(page, 3)).to_contain_text("ID 3 · todo")
     expect(node(page, 3)).not_to_contain_text("待ち")
     expect(edge(page, 1, 3)).to_have_count(1)
 
     node(page, 1).click()
-    page.wait_for_timeout(300)  # lets a click that would open the detail read the task
-    expect(page.locator("#detail")).to_be_hidden()
+    expect(page.locator("#detail-title")).to_have_text("1 やめた")
+    expect(page.locator("#detail-status")).to_have_text("⊘ canceled（中止）")
 
 
 def test_a_dependency_saved_in_the_detail_is_drawn(page: Page, server: str, data: Path, now: datetime) -> None:

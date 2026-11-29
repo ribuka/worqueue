@@ -52,8 +52,9 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, serve
     page.click("#log-submit")
     expect(page.locator("#history")).to_contain_text("レビューを依頼した")
 
-    page.click("#done-submit")
-    expect(page.locator("#detail")).to_be_hidden()
+    page.click("#close-done")
+    expect(page.locator("#detail-status")).to_have_text("✓ done（完了）")
+    expect(page.locator("#detail")).to_be_visible()
     expect(row(page, 1)).to_have_count(0)
     assert read_task(data, 1).status == "done"
     expect(page.locator("#error")).to_be_hidden()

@@ -1,4 +1,4 @@
-"""E2E tests of the kanban board: moves within a column, status changes between columns, done, and the view switch.
+"""E2E tests of the kanban board: moves within a column, status changes between columns, the closed column, and the view switch.
 
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, Position, Route, expect
 
-from worqueue.store.ops import NewTask, TaskEdit, add_task, edit_task
+from worqueue.store.ops import NewTask, TaskEdit, add_task, close_task, edit_task
 from worqueue.store.queue import read_queue
 from worqueue.store.task import read_task
 
@@ -93,24 +93,69 @@ def test_dropping_on_another_column_changes_only_the_status(page: Page, server: 
     assert read_queue(data) == [1, 2]
 
 
-def test_dropping_on_done_completes_and_dropping_back_puts_it_at_the_bottom(
+def test_dropping_on_closed_completes_and_dropping_back_puts_it_at_the_bottom(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """Dropping on the done column completes a task; dropping it back reopens it at the bottom of the queue."""
+    """Dropping on the closed column completes a task; dropping it back reopens it at the bottom of the queue."""
     add(data, now, "todo", "todo")
     open_board(page, server)
 
-    card(page, "todo", 1).drag_to(column(page, "done"))
+    card(page, "todo", 1).drag_to(column(page, "closed"))
 
-    expect(card(page, "done", 1)).to_have_count(1)
+    expect(card(page, "closed", 1)).to_have_count(1)
     assert read_task(data, 1).status == "done"
     assert read_queue(data) == [2]
 
-    card(page, "done", 1).drag_to(column(page, "waiting"))
+    card(page, "closed", 1).drag_to(column(page, "waiting"))
 
     expect(card(page, "waiting", 1)).to_have_count(1)
     assert read_task(data, 1).status == "waiting"
     assert read_queue(data) == [2, 1]
+
+
+def test_the_closed_column_marks_done_and_canceled_and_moves_tasks_in_and_out(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The closed column holds done (✓) and canceled (⊘) cards; a todo card dropped in is done, one dropped out reopens.
+
+    The status filter shows only the closed column for closed, and all four columns by default.
+    """
+    add(data, now, "todo", "todo", "todo", "doing", "todo")
+    close_task(data, 2, "done", None, now)
+    close_task(data, 3, "canceled", None, now)
+    open_board(page, server)
+
+    closed = column(page, "closed")
+    expect(closed.locator("h2")).to_have_text("closed 2")
+    expect(closed.locator(".card-state")).to_have_text(["⊘", "✓"])
+    expect(closed.locator(".card-state").first).to_have_attribute("title", "中止")
+    expect(closed.locator(".card-state").first).to_have_attribute("aria-label", "中止")
+    expect(closed.locator(".card-state").last).to_have_attribute("aria-label", "完了")
+
+    card(page, "todo", 1).drag_to(closed)
+    expect(closed.locator("h2")).to_have_text("closed 3")
+    expect(card(page, "closed", 1).locator(".card-state")).to_have_text("✓")
+    assert read_task(data, 1).status == "done"
+    assert read_task(data, 1).markdown.endswith("- 2026-11-24 09:10 完了\n")
+
+    card(page, "closed", 3).drag_to(column(page, "todo"))
+    expect(card(page, "todo", 3)).to_have_count(1)
+    assert read_task(data, 3).status == "todo"
+    assert read_queue(data) == [4, 5, 3]
+
+    card(page, "closed", 2).drag_to(closed)
+    page.wait_for_load_state("networkidle")
+    assert read_task(data, 2).status == "done"
+
+    card(page, "closed", 2).click()
+    expect(page.locator("#detail-title")).to_have_text("2 タスク 2")
+
+    for status in ("todo", "doing", "waiting", "closed"):
+        expect(column(page, status)).to_be_visible()
+    page.goto(f"{server}#kanban?status=closed")
+    expect(column(page, "closed")).to_be_visible()
+    for status in ("todo", "doing", "waiting"):
+        expect(column(page, status)).to_be_hidden()
 
 
 def test_a_status_change_of_a_file_changed_after_reading_shows_an_error(
