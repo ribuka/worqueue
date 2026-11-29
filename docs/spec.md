@@ -1235,6 +1235,35 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - `actions/checkout` はメジャー版のタグ `@v7`。
   - `astral-sh/setup-uv` は `@v10.4.0`。setup-uv は v8.0.0 からメジャー版・マイナー版のタグを出さなくなり（版のタグは変更できないリリースだけ）、`@v10` が無いため（2026-11-25 確認）。
 
+## リリース（2026-11-30 ユーザー判断）
+
+`main` で `VERSION` が変わると、GitHub Actions のワークフローがタグ `v<VERSION>` と GitHub Release を作る。最初の版は v0.1.0（Issue #49 のマージで切る。手でタグを切らない）。
+
+- 版の置き場所：リポジトリ直下の `VERSION`（`X.Y.Z` と改行の 1 行。それぞれ 0 以上の整数。前後の空白は無視する）。`pyproject.toml` は `[project]` に版を書かず `dynamic = ["version"]` にし、hatch の `[tool.hatch.version]`（`path = "VERSION"`、`pattern = '^(?P<version>\S+)\s*$'`）で `VERSION` を読む。版を上げるのは `VERSION` の変更だけ。
+  - 理由：ユーザーの別リポジトリ（mloom・flat-pca・ddviz）と同じ形にそろえ、`VERSION` だけを直す bump-version スキルをそのまま使えるようにするため。
+  - コードは版を読まない（`__version__`・`importlib.metadata` は使っていない）。
+- 確かめた事実（2026-11-30、uv 0.11.16）：
+  - dynamic version にすると、`uv lock` が `Updated worqueue v0.1.0 -> (dynamic)` と出し、`uv.lock` の `worqueue` のエントリから `version` が無くなる。直さないと CI の `uv sync --locked` が落ちる。
+  - `uv version` は `We cannot get or set dynamic project versions in: pyproject.toml` で使えない。版は `VERSION` を見る。
+  - `uv build` は `worqueue-0.1.0.tar.gz` と `worqueue-0.1.0-py3-none-any.whl` を作る。
+- ワークフロー `.github/workflows/release.yml`（ワークフロー名 `Release`、ジョブ名 `release`）：
+  - 契機：`main` への `push` のうち `VERSION` が変わったもの（`paths: [VERSION]`）と、失敗したときの再実行用の `workflow_dispatch`。`workflow_dispatch` も既定のブランチにワークフローがあって初めて使えるので、実際に走らせて確かめるのはマージの後（マージ前は actionlint で確かめる）。
+  - 権限：ワークフローに `permissions: contents: read`、ジョブに `contents: write`（タグの push と Release の作成に要る）。
+  - `concurrency: { group: release, cancel-in-progress: false }`。続けてマージしても、タグと Release を作る途中で取り消さないため。
+  - `runs-on: ubuntu-latest`、`timeout-minutes: 10`。テストは走らせない（`CI` の役目で、`main` には `CI` を通った PR だけが入る）ので、`CI` の「Windows だけ」の理由が当てはまらない。別リポジトリも ubuntu。
+  - 手順：
+    1. `actions/checkout@v7`（`fetch-depth: 0`。既存のタグを見るため。版は上の「CI」の「アクションの版」の決まりに従う）。
+    2. `Read and validate version`：`VERSION` の空白を除き、`^[0-9]+\.[0-9]+\.[0-9]+$` に合わなければ `Invalid VERSION: '<値>'` を出して失敗する。合えば `tag=v<VERSION>` を出力にする。
+    3. `Create tag`：`git rev-parse -q --verify "refs/tags/$TAG^{commit}"` が成功すれば `<タグ> exists: <そのコミット>` を出して何もしない。無ければ、チェックアウトしたコミットに軽量タグを切って push する。
+    4. `Create release`：`gh release view` が成功すれば `Release <タグ> exists` を出して何もしない。無ければ `gh release create "$TAG" --title "$TAG" --generate-notes --verify-tag`（ノートは自動で作り、手で書かない）。
+  - 再実行：手順 3・4 はどちらも、もうあれば何もしない。手順 4 で落ちた後に `workflow_dispatch` で走らせ直すと、残ったタグを使って Release だけを作る。タグも Release もある版での実行は、何も変えずに成功する。
+  - ファイルは添付しない（wheel・sdist も）。Release には GitHub が付ける Source code の zip・tar.gz だけが載る。理由：クローンして `uv run wq` で使い、PyPI にも出さないため（mloom と同じ）。
+- Source code のアーカイブ（`git archive` で作られる）から、`.gitattributes` の `export-ignore` で開発用のファイルを除く：
+  - 除くもの：`/.github/`（CI とリリースのワークフロー、`copilot-instructions.md`）・`/.agents/`・`/.claude/`・`/AGENTS.md`・`/CLAUDE.md`（エージェント向けの指示）・`/tests/`・`/docs/`（設計判断の記録。今は `spec.md` だけ）・`/.githooks/`（worktree の `data` などのリンクを張るフック。アーカイブは git のチェックアウトではないので使わない）・`/.gitattributes`。`/.claude/` は今は追跡していないが、`.gitignore` が `.claude/settings.json` を追跡できるようにしているので、別リポジトリと同じく入れておく。
+  - 残すもの：`src/`・`README.md`・`pyproject.toml`・`uv.lock`・`VERSION`・`.python-version`・`.gitignore`・`skills/`（エージェントに CLI の使い方を教えるスキル。使う人が使う）・`config/`（追跡する設定を足したとき）。`uv.lock`・`.python-version` は `uv sync` で同じ依存と Python を入れるのに要る。
+  - アーカイブの中では、除いたファイルへの参照が切れることを受け入れる（GitHub 上では開ける）：README の `docs/spec.md` へのリンクと、git でクローンした人向けの `.githooks` の手順、`skills/worqueue/SKILL.md` の「細部は `docs/spec.md` を読む」。README とスキルはクローンして使う前提で書いてあり、アーカイブ向けに書き分けると同じことを 2 通り保つことになるため。
+  - リポジトリ直下に開発用のファイルやディレクトリを新しく足すときは、同じ PR で `.gitattributes` の一覧とこの節を直す。
+
 ## パッケージ構成（2026-11-24 ユーザー判断）
 
 ```
