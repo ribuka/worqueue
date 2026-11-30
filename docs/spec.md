@@ -1280,12 +1280,18 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 ## CI（2026-11-25 決定）
 
-GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフロー名 `CI`、ジョブ名 `test`）で lint と型検査とテストを走らせ、結果を PR のチェックとして見せる。
+GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフロー名 `CI`、ジョブ `test` と `e2e`）で lint と型検査とテストを走らせ、結果を PR のチェックとして見せる。
 
 - 契機：すべての `pull_request` と、`main` への `push` だけ。PR ごとの確認と、マージ後の `main` の確認の両方が要るため。他のブランチへの push だけでは走らせない。
 - 同じ PR（`main` では同じブランチ）の古い実行は `concurrency`（`group: ci-${{ github.event.pull_request.number || github.ref }}`、`cancel-in-progress: true`）で取り消す。レビューの修正で続けて push しても、最後の head の結果だけを待てばよいため。
 - `runs-on: windows-latest` だけで走らせる。ユーザーは Windows で使い、テストは Windows のファイルロックと git for Windows の動きを前提にしているため。ubuntu でだけ壊れる変更は見落とすが、ユーザーの使い方では問題にならないので受け入れる。
-- 手順：`actions/checkout` → `astral-sh/setup-uv`（`enable-cache: true`）→ `uv sync --locked` → `uv run -m ruff check .` → `uv run -m ty check` → `uv run -m pytest --tb=short -q` → `uv run -m pytest -m e2e --tb=short -q`。`timeout-minutes: 15`、`permissions: contents: read`。
+- 手順：どちらのジョブも `actions/checkout` → `astral-sh/setup-uv`（`enable-cache: true`）→ `uv sync --locked` で準備し、その後に次を走らせる。`timeout-minutes: 15`、`permissions: contents: read`。
+  - `test`：`uv run -m ruff check .` → `uv run -m ty check` → `uv run -m pytest --tb=short -q`
+  - `e2e`：`uv run -m pytest -m e2e --tb=short -q`
+  - 2 つのジョブは `needs` を付けずに同時に走らせる（2026-12-01 決定、Issue #70）。1 つのジョブで直列に走らせると、所要時間が 2 つの pytest の和になり、`timeout-minutes: 15` に近づいていたため。片方が落ちても、もう片方は最後まで走る。lint が落ちても e2e がランナーの時間を使うが、自分専用のリポジトリなので受け入れる。
+  - 準備の 3 手順は、2 つのジョブにそれぞれ書く（YAML のアンカーや再利用のワークフローには切り出さない）。3 手順だけで、そのほうが読みやすいため。準備を変えるときは 2 か所を直す。
+  - ruff と ty は 2 秒ほどで終わるので、3 つ目のジョブにはせず `test` に置く（ジョブを分けると準備の時間とランナーが増えるだけのため）。
+  - 所要時間（実行の `createdAt` から `updatedAt` まで）：分ける前は、2026-11-30 の `main` への push の 5 回が中央値 12 分 41 秒（11 分 05 秒〜13 分 13 秒）。うち e2e 以外の pytest が 4〜7 分、e2e が 4〜6 分で、準備は約 15 秒、ruff と ty は約 2 秒。分けた後は 7 分 19 秒（PR #71 の `b4afcea` の実行。`test` が 7 分 13 秒（うち pytest 6 分 50 秒）、`e2e` が 5 分 18 秒（うち pytest 4 分 59 秒）で、長いほうの `test` で決まる）。
   - Python は `uv sync --locked` に任せ、`.python-version` の 3.13 を uv が入れる（`actions/setup-python` は使わない）。`--locked` なので、`uv.lock` が `pyproject.toml` と合っていなければ失敗する。
   - git の設定（`user.name` など）は足さない。テストは `tests/conftest.py` の autouse の fixture で、`WORQUEUE_DATA` を一時ディレクトリにし、git をユーザーの設定から切り離し、コミットする人を環境変数で渡すため。`data/` はチェックアウトに無く、`.githooks` も有効にしない。
 - E2E（2026-11-25 決定）：`tests/e2e`（マーカー `e2e`）が Playwright と、入っている Chrome（`--browser-channel chrome`）で Web UI を操作する。`pyproject.toml` の `addopts` の `-m "not e2e"` で既定の `uv run -m pytest` からは外し、`-m e2e` で走らせる。windows-latest には Chrome が入っている。
