@@ -1289,8 +1289,9 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - `test`：`uv run -m ruff check .` → `uv run -m ty check` → `uv run -m pytest --tb=short -q -n auto`
   - `e2e`：`uv run -m pytest -m e2e --tb=short -q -n auto`
   - pytest は pytest-xdist（dev の依存、版を固定）の `-n auto` で、ランナーのコア数だけのプロセスに分けて並列に走らせる（2026-12-01 決定、Issue #72）。テストはどれも `tmp_path` の下にデータを作り、e2e のサーバーは空いているポートで立つので、互いに独立しているため。`--dist` は既定（`load`）のまま。
-    - `-n auto` は `pyproject.toml` の `addopts` には入れず、全テストを走らせる手順（`ci.yml`・`AGENTS.md`・`.agents/docs/pytest.md`）にだけ付ける。`addopts` に入れると 1 ファイルだけ走らせるときもワーカーを立て、`tests/store/test_ids.py` が 3.1 秒から 11.1 秒になったため（手元の 12 コア）。
-    - 手元（12 コア）では、e2e 以外（829 件）が 3 分 09 秒から 37〜41 秒、e2e（139 件）が 3 分 33 秒から 51 秒になった。
+    - `-n auto` は `pyproject.toml` の `addopts` には入れず、全テストを走らせる手順（`ci.yml`・`AGENTS.md`・`.agents/docs/pytest.md`）にだけ付ける。`addopts` に入れると 1 ファイルだけ走らせるときもワーカーを立て、`tests/store/test_ids.py` が 0.09 秒から 1.9 秒になったため（手元の 12 コア、pytest が出す時間、2 回目以降の 3 回とも同じ）。
+    - 手元（12 コア）では、e2e 以外（829 件）が 3 分 09 秒から 40〜48 秒、e2e（139 件）が 3 分 33 秒から 51 秒になった。
+    - CI の所要時間：xdist を入れる前は、2 つのジョブの CI 3 回（PR #71 の `b4afcea`・`0d22335`、`main` の `93a4230`）が 7 分 19 秒・6 分 02 秒・7 分 28 秒で、中央値 7 分 19 秒。入れた後は 3 分 23 秒（PR #73 の `37fe8d5` の実行。`test` が 2 分 50 秒（うち pytest 2 分 24 秒）、`e2e` が 3 分 18 秒（うち pytest 2 分 55 秒）で、長いほうの `e2e` で決まる）。
   - 2 つのジョブは `needs` を付けずに同時に走らせる（2026-12-01 決定、Issue #70）。1 つのジョブで直列に走らせると、所要時間が 2 つの pytest の和になり、`timeout-minutes: 15` に近づいていたため。片方が落ちても、もう片方は最後まで走る。lint が落ちても e2e がランナーの時間を使うが、自分専用のリポジトリなので受け入れる。
   - 準備の 3 手順は、2 つのジョブにそれぞれ書く（YAML のアンカーや再利用のワークフローには切り出さない）。3 手順だけで、そのほうが読みやすいため。準備を変えるときは 2 か所を直す。
   - ruff と ty は 2 秒ほどで終わるので、3 つ目のジョブにはせず `test` に置く（ジョブを分けると準備の時間とランナーが増えるだけのため）。

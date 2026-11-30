@@ -12,4 +12,4 @@
 - Use `uv run -m pytest -n auto` for the full test suite, and `uv run -m pytest -m e2e -n auto` for the E2E tests.
   - `-n auto` runs the tests in parallel with pytest-xdist, one worker per CPU core.
 - Use `uv run -m pytest <test-path>` (without `-n`) for a targeted test.
-  - Starting the workers costs more than it saves on a few tests (`tests/store/test_ids.py`: 3.1 s without `-n`, 11.1 s with `-n auto`), so `-n auto` is not in `addopts`.
+  - Starting the workers costs more than it saves on a few tests (`tests/store/test_ids.py`: 0.09 s without `-n`, 1.9 s with `-n auto` on 12 cores), so `-n auto` is not in `addopts`.
