@@ -1286,8 +1286,11 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
 - 同じ PR（`main` では同じブランチ）の古い実行は `concurrency`（`group: ci-${{ github.event.pull_request.number || github.ref }}`、`cancel-in-progress: true`）で取り消す。レビューの修正で続けて push しても、最後の head の結果だけを待てばよいため。
 - `runs-on: windows-latest` だけで走らせる。ユーザーは Windows で使い、テストは Windows のファイルロックと git for Windows の動きを前提にしているため。ubuntu でだけ壊れる変更は見落とすが、ユーザーの使い方では問題にならないので受け入れる。
 - 手順：どちらのジョブも `actions/checkout` → `astral-sh/setup-uv`（`enable-cache: true`）→ `uv sync --locked` で準備し、その後に次を走らせる。`timeout-minutes: 15`、`permissions: contents: read`。
-  - `test`：`uv run -m ruff check .` → `uv run -m ty check` → `uv run -m pytest --tb=short -q`
-  - `e2e`：`uv run -m pytest -m e2e --tb=short -q`
+  - `test`：`uv run -m ruff check .` → `uv run -m ty check` → `uv run -m pytest --tb=short -q -n auto`
+  - `e2e`：`uv run -m pytest -m e2e --tb=short -q -n auto`
+  - pytest は pytest-xdist（dev の依存、版を固定）の `-n auto` で、ランナーのコア数だけのプロセスに分けて並列に走らせる（2026-12-01 決定、Issue #72）。テストはどれも `tmp_path` の下にデータを作り、e2e のサーバーは空いているポートで立つので、互いに独立しているため。`--dist` は既定（`load`）のまま。
+    - `-n auto` は `pyproject.toml` の `addopts` には入れず、全テストを走らせる手順（`ci.yml`・`AGENTS.md`・`.agents/docs/pytest.md`）にだけ付ける。`addopts` に入れると 1 ファイルだけ走らせるときもワーカーを立て、`tests/store/test_ids.py` が 3.1 秒から 11.1 秒になったため（手元の 12 コア）。
+    - 手元（12 コア）では、e2e 以外（829 件）が 3 分 09 秒から 37〜41 秒、e2e（139 件）が 3 分 33 秒から 51 秒になった。
   - 2 つのジョブは `needs` を付けずに同時に走らせる（2026-12-01 決定、Issue #70）。1 つのジョブで直列に走らせると、所要時間が 2 つの pytest の和になり、`timeout-minutes: 15` に近づいていたため。片方が落ちても、もう片方は最後まで走る。lint が落ちても e2e がランナーの時間を使うが、自分専用のリポジトリなので受け入れる。
   - 準備の 3 手順は、2 つのジョブにそれぞれ書く（YAML のアンカーや再利用のワークフローには切り出さない）。3 手順だけで、そのほうが読みやすいため。準備を変えるときは 2 か所を直す。
   - ruff と ty は 2 秒ほどで終わるので、3 つ目のジョブにはせず `test` に置く（ジョブを分けると準備の時間とランナーが増えるだけのため）。
