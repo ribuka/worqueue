@@ -78,8 +78,8 @@ function formFields(task, body) {
   };
 }
 
-// Returns the panel's controller: open(id), openDraft(id), add(fields, onAdded), reloadUnlessUnsaved(), close(), and
-// the forms' handlers.
+// Returns the panel's controller: open(id), openDraft(id), add(fields, onAdded), reloadUnlessUnsaved(),
+// closeAfterAsking() (also used by app.js when the view changes), and the forms' handlers.
 // `run(action, reloadDetail)` runs a write and refreshes the page, reading the panel by `reloadDetail`;
 // `showError(message)` shows an error; app.js gives them.
 export function createDetail(run, showError) {
@@ -342,6 +342,14 @@ export function createDetail(run, showError) {
     if (await mayDiscard()) await openDraft(id);
   }
 
+  // Closes the panel after asking when something typed would be lost; returns a Promise of whether it was closed
+  // (false: 編集に戻る, which leaves the panel as it is). True at once when nothing is unsaved (or it is closed).
+  async function closeAfterAsking() {
+    if (!(await mayDiscard())) return false;
+    close();
+    return true;
+  }
+
   for (const type of ["input", "change"]) field("edit-form").addEventListener(type, drawSave);
   field("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -361,9 +369,7 @@ export function createDetail(run, showError) {
   field("reopen").addEventListener("click", () =>
     write(() => editTask(current.id, { version: current.version, status: REOPENED }), []),
   );
-  field("detail-close").addEventListener("click", async () => {
-    if (await mayDiscard()) close();
-  });
+  field("detail-close").addEventListener("click", closeAfterAsking);
   field("detail-edit").addEventListener("click", () => setMode("edit"));
   field("detail-body").addEventListener("click", (event) => {
     const box = event.target.closest("input.task-list-item-checkbox[data-line]");
@@ -392,7 +398,7 @@ export function createDetail(run, showError) {
     open: openAfterAsking,
     openDraft: openDraftAfterAsking,
     add,
-    close,
+    closeAfterAsking,
     reloadUnlessUnsaved,
   };
 }

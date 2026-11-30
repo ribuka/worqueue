@@ -69,7 +69,7 @@ def test_a_chip_of_the_detail_panel_opens_the_label_panel(
 
 
 def test_edit_this_label_moves_to_its_editor_in_the_settings(page: Page, server: str, labels: None) -> None:
-    """このラベルを編集 opens the settings with the label's editor, and the panel closes."""
+    """このラベルを編集 opens the settings with the label's editor; the label panel and the detail panel close."""
     open_task(page, server, 1)
     page.locator("#detail-labels summary", has_text="バグ").click()
 
@@ -79,7 +79,7 @@ def test_edit_this_label_moves_to_its_editor_in_the_settings(page: Page, server:
     expect(page.locator("#settings")).to_be_visible()
     expect(page.locator("#label-table .label-editor .links a")).to_have_text("バグの一覧")
     expect(page.locator("#label-panel")).to_be_hidden()
-    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#detail")).to_be_hidden()
 
 
 def test_the_filter_bar_shows_the_links_of_its_only_label(

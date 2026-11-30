@@ -1,5 +1,7 @@
 // Wires the page together: switches between the views (the settings among them) and the filter in the URL's hash,
 // loads them, and runs each write with its error shown and the page refreshed.
+// When the view changes (by any way: its button, ⚙, a link, the browser's back), the detail panel closes, after
+// asking when something typed there would be lost; 編集に戻る keeps the view and its URL.
 
 import {
   closeTask,
@@ -55,6 +57,10 @@ let reasons = null;
 let viewReads = 0;
 // Counts the reads of the labels: only the latest one is kept (see loadLabels).
 let labelReads = 0;
+// The URL of the view shown last (see showView), which 編集に戻る puts back after the hash changed (see leaveView).
+let shownUrl = location.href;
+// Whether the panel is asking before the view changes (see leaveView).
+let asking = false;
 
 // Shows a message in the error bar, or hides the bar for null.
 function showError(message) {
@@ -286,6 +292,43 @@ function showView() {
   drawFilters();
   loadView().catch((error) => showError(error.message));
   if (view === "settings") settings.show(edit).catch((error) => showError(error.message));
+  shownUrl = location.href;
+}
+
+// Leaves the view shown for another: closes the detail panel after asking (see closeAfterAsking), then calls
+// `then()`. On 編集に戻る the view stays, and its URL is put back if the hash has changed (replaceState fires no
+// hashchange). Does nothing while already asking: the answer decides by the hash then (the URL put back, or the view
+// it names shown by `then`).
+async function leaveView(then) {
+  if (asking) return;
+  asking = true;
+  const left = await detail.closeAfterAsking();
+  asking = false;
+  if (left) then();
+  else if (location.href !== shownUrl) history.replaceState(history.state, "", shownUrl);
+}
+
+// Moves to the view `name` by its button (or ⚙), to the hash `toHash()` gives: at once for the view shown (the panel
+// stays open), else after leaving the view, before the hash changes (so 編集に戻る adds nothing to the history).
+function pressView(name, toHash) {
+  if (name === view) {
+    location.hash = toHash();
+    return;
+  }
+  leaveView(() => {
+    const before = location.href;
+    location.hash = toHash();
+    // No hashchange comes when the hash already names it (moved there by the browser while asking).
+    if (location.href === before) showView();
+  });
+}
+
+// Shows the hash: at once when it names the view shown (a change of the filter keeps the panel open), else after
+// leaving the view. Does nothing while asking: the answer decides (see leaveView).
+function onHashChange() {
+  if (asking) return;
+  if (parseHash(location.hash).view === view) showView();
+  else leaveView(showView);
 }
 
 const detail = createDetail(run, showError);
@@ -307,11 +350,11 @@ const settings = createSettings(document.getElementById("settings"), { run, show
 setUpAddForm(detail.add);
 closeMenusOutside();
 for (const [name, button] of Object.entries(VIEWS)) {
-  document.getElementById(button).addEventListener("click", () => go({ view: name }));
+  document.getElementById(button).addEventListener("click", () => pressView(name, () => hashOf(name, filter)));
 }
-document.getElementById("settings-button").addEventListener("click", () => {
-  location.hash = settingsHash(null);
-});
-window.addEventListener("hashchange", showView);
+document.getElementById("settings-button").addEventListener("click", () =>
+  pressView("settings", () => settingsHash(null)),
+);
+window.addEventListener("hashchange", onHashChange);
 showView();
 loadLabels().catch((error) => showError(error.message));
