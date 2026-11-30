@@ -150,6 +150,8 @@ def test_a_closed_task_is_a_source_from_its_row_and_its_card(
     expect(page.locator("#edit-status")).to_have_value("todo")
 
     page.goto(f"{server}#kanban")
+    # Changing the view asks before discarding the draft of the row.
+    page.click("#confirm-proceed")
     base_on(card(page, "closed", source))
 
     expect(page.locator("#detail-title")).to_have_text(f"新しいタスク（{source} をもとに）")

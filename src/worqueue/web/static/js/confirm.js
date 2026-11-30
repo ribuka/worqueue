@@ -5,7 +5,11 @@ const dialog = document.getElementById("confirm-dialog");
 
 // Shows the dialog with `title`, `message`, and the texts of its buttons (`back` and `proceed`), and returns a Promise
 // of whether to go on (true: `proceed`) or not (false: `back`, Esc, or a click outside the dialog).
+// While the dialog is open (asking for something else), it is not shown again and the answer is false at once: one
+// answer must not go on with two things. Only a change of the hash (such as the browser's back) asks then, as the
+// dialog is modal; app.js puts the URL back.
 export function confirmAction({ title, message, back, proceed }) {
+  if (dialog.open) return Promise.resolve(false);
   document.getElementById("confirm-title").textContent = title;
   document.getElementById("confirm-message").textContent = message;
   document.getElementById("confirm-back").textContent = back;
