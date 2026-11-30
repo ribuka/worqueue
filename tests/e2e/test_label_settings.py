@@ -106,6 +106,7 @@ def test_the_editor_adds_opens_and_removes_links_writing_each_time(
     expect(editor(page).locator(".links li .link-name")).to_have_text("見積")
     expect(editor(page).get_by_role("button", name="開く", exact=True)).to_have_class(re.compile(r"\bicon-button\b"))
     expect(editor(page).locator(".link-open svg")).to_have_count(1)
+    expect(editor(page).locator(".links li > :first-child")).to_have_attribute("data-kind", "excel")
     expect(editor(page).locator(".links li > :last-child")).to_have_text("外す")
     expect(label_row(page, "バグ").locator("td").nth(2)).to_have_text("リンク 1")
     expect(label_row(page, "バグ").get_by_role("button")).to_have_text("閉じる")

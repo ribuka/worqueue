@@ -54,6 +54,10 @@ def test_a_chip_of_the_detail_panel_opens_the_label_panel(
     expect(panel.locator(".links a")).to_have_attribute("target", "_blank")
     expect(panel.locator(".link-name")).to_have_text(str(document))
     expect(panel.locator(".link-remove")).to_have_count(0)
+    kinds = panel.locator(".links li > :first-child")
+    expect(kinds).to_have_count(2)
+    expect(kinds.nth(0)).to_have_attribute("data-kind", "web")
+    expect(kinds.nth(1)).to_have_attribute("data-kind", "excel")
     expect(panel.get_by_role("button", name="開く", exact=True)).to_have_class(re.compile(r"\bicon-button\b"))
     expect(panel.locator(".link-open svg")).to_have_count(1)
     with page.expect_response(lambda r: "/links/1/open" in r.url):
@@ -96,6 +100,10 @@ def test_the_filter_bar_shows_the_links_of_its_only_label(
     expect(bar.locator(".label-links-head")).to_have_text("バグ のリンク:")
     expect(bar.locator("a")).to_have_text("バグの一覧")
     expect(bar.locator(".link-open")).to_have_text(str(document))
+    kinds = bar.locator(".inline-link > :first-child")
+    expect(kinds).to_have_count(2)
+    expect(kinds.nth(0)).to_have_attribute("data-kind", "web")
+    expect(kinds.nth(1)).to_have_attribute("data-kind", "excel")
     with page.expect_response(lambda r: "/links/1/open" in r.url):
         bar.locator(".link-folder").click()
     assert opened == [("reveal", str(document.resolve()))]

@@ -506,6 +506,57 @@ details.task-menu > .menu-body {
   margin-left: 6px;
 }
 
+/* The icon of a link's kind (js/links.js's linkKind), before its text: 4px from it with the item's gap of 2px. The
+   kinds without a color of their own (web, text, archive, file) are told apart by their shapes. */
+.link-kind {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-right: 2px;
+  color: var(--muted);
+}
+
+.link-kind > svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* PowerPoint, Excel, Word, and Box after the colors of their products, lighter in the dark scheme to be read. */
+.link-kind-box {
+  color: light-dark(#0061d5, #4c9aff);
+}
+
+.link-kind-folder {
+  color: light-dark(#9a6700, #d29922);
+}
+
+.link-kind-powerpoint {
+  color: light-dark(#c43e1c, #f0883e);
+}
+
+.link-kind-excel {
+  color: light-dark(#107c41, #3fb950);
+}
+
+.link-kind-word {
+  color: light-dark(#185abd, #58a6ff);
+}
+
+.link-kind-pdf {
+  color: light-dark(#cf222e, #f85149);
+}
+
+.link-kind-image {
+  color: light-dark(#8250df, #a371f7);
+}
+
+.link-kind-video {
+  color: light-dark(#bf3989, #db61a2);
+}
+
+.link-kind-audio {
+  color: light-dark(#1b7c83, #39c5cf);
+}
+
 /* The widths the links of the label panel and the label editor are cut at: a popup and a table cell grow to fit
    what they hold. */
 #label-panel {
