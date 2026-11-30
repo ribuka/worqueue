@@ -13,7 +13,6 @@ import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
 import { closedName, isClosed, statusText } from "./status.js";
-import { wireTaskMenu } from "./taskmenu.js";
 import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
 // The status a reopened task gets (the server puts it at the bottom of the queue).
@@ -195,13 +194,12 @@ export function createDetail(run, showError) {
   }
 
   // Shows the task to read ("view"), its edit form ("edit"), or the draft of a new task ("draft": the edit form
-  // without the reason, sent by 作成, and nothing of a task that does not exist yet: no 編集, ⋯, or history).
+  // without the reason, sent by 作成, and nothing of a task that does not exist yet: no 編集, このタスクをもとに作る, or history).
   function setMode(mode) {
     const isDraft = mode === "draft";
     field("detail-view").hidden = mode !== "view";
     field("detail-edit").hidden = mode !== "view";
-    field("detail-menu").hidden = mode !== "view";
-    field("detail-menu").open = false;
+    field("detail-base").hidden = mode !== "view";
     field("edit-form").hidden = mode === "view";
     field("edit-reason-field").hidden = isDraft;
     field("edit-save").textContent = isDraft ? "作成" : "保存";
@@ -377,7 +375,7 @@ export function createDetail(run, showError) {
     event.preventDefault();
     toggleBox(box);
   });
-  wireTaskMenu(field("detail-menu"), () =>
+  field("detail-base").addEventListener("click", () =>
     openDraftAfterAsking(current.id).catch((error) => showError(error.message)),
   );
   // Sends nothing: discards a draft (closing the panel), or puts back the values of the task as opened and shows it

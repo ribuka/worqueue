@@ -98,3 +98,34 @@ def test_a_name_of_only_dots_cannot_be_created(page: Page, server: str, data: Pa
     expect(page.locator("#edit-labels-chips .label")).to_have_count(0)
     page.fill("#edit-labels-input", "...")
     expect(page.locator("#edit-labels-menu .picker-create")).to_have_text("「...」を作る")
+
+
+def test_many_labels_are_in_one_line_under_the_picker_scrolled_sideways(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Twelve long labels stay in one line under ラベルを編集, scroll sideways, and widen neither field nor panel."""
+    add_task(data, NewTask(title="多い", kind="implement", labels=tuple(f"長いラベルの名前{i:02d}" for i in range(12))), now)
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.click("#detail-edit")
+    chips = page.locator("#edit-labels-chips .label")
+    expect(chips).to_have_count(12)
+
+    tops = {*chips.evaluate_all("(chips) => chips.map((chip) => chip.getBoundingClientRect().top)")}
+    assert len(tops) == 1
+    assert tops.pop() >= page.locator("#edit-labels").evaluate("(e) => e.getBoundingClientRect().bottom")
+    assert page.locator("#edit-labels-chips").evaluate("(e) => e.scrollWidth > e.clientWidth")
+    detail = page.locator("#detail")
+    assert detail.evaluate("(e) => getComputedStyle(e).width") == "420px"
+    assert detail.evaluate("(e) => e.scrollWidth <= e.clientWidth")
+
+
+def test_the_chips_of_no_label_are_hidden(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Without a label, the place of the chips is not shown."""
+    add_task(data, NewTask(title="なし", kind="implement"), now)
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.click("#detail-edit")
+
+    expect(page.locator("#edit-labels")).to_be_visible()
+    expect(page.locator("#edit-labels-chips")).to_be_hidden()

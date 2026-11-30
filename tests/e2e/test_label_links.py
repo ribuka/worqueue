@@ -1,5 +1,6 @@
 """E2E tests of a label's links outside the settings: the label panel of the detail panel and the filter bar's links."""
 
+import re
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
@@ -53,6 +54,8 @@ def test_a_chip_of_the_detail_panel_opens_the_label_panel(
     expect(panel.locator(".links a")).to_have_attribute("target", "_blank")
     expect(panel.locator(".link-name")).to_have_text(str(document))
     expect(panel.locator(".link-remove")).to_have_count(0)
+    expect(panel.get_by_role("button", name="開く", exact=True)).to_have_class(re.compile(r"\bicon-button\b"))
+    expect(panel.locator(".link-open svg")).to_have_count(1)
     with page.expect_response(lambda r: "/links/1/open" in r.url):
         panel.locator(".link-open").click()
     assert opened == [("open", str(document.resolve()))]

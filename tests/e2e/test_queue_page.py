@@ -173,6 +173,7 @@ def test_a_task_added_by_the_button_opens_in_the_edit_mode_with_the_focus_on_the
     expect(page.locator("#edit-form")).to_be_visible()
     expect(page.locator("#detail-view")).to_be_hidden()
     expect(page.locator("#detail-edit")).to_be_hidden()
+    expect(page.locator("#detail-base")).to_be_hidden()
     expect(page.locator("#edit-save")).to_be_disabled()
     expect(page.locator("#edit-body")).to_be_focused()
     expect(page.locator("#add-title")).to_have_value("")

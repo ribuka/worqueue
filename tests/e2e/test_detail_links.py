@@ -1,4 +1,4 @@
-"""E2E tests of the links in the detail panel: web links and the open buttons to read, and the rows to edit."""
+"""E2E tests of the links in the detail panel: web links and the open icons to read, in one line, and the rows to edit."""
 
 from collections.abc import Callable
 from datetime import datetime
@@ -55,15 +55,66 @@ def test_a_web_link_opens_a_new_tab_and_a_local_one_has_open_buttons(
     expect(anchor).to_have_attribute("href", "https://example.com/spec")
     expect(anchor).to_have_attribute("target", "_blank")
     expect(anchor).to_have_attribute("rel", "noopener noreferrer")
+    expect(anchor).to_have_attribute("title", "設計書\nhttps://example.com/spec")
     local = page.locator("#detail-links li").nth(1)
     expect(local.locator(".link-name")).to_have_text(str(document))
     expect(local.locator(".link-name")).to_have_attribute("title", str(document))
+    for selector, name in ((".link-open", "開く"), (".link-folder", "フォルダを開く")):
+        expect(local.locator(selector)).to_have_attribute("aria-label", name)
+        expect(local.locator(selector)).to_have_attribute("title", name)
+        expect(local.locator(selector)).to_have_text("")
+        expect(local.locator(f"{selector} svg")).to_have_count(1)
+    assert left(local.locator(".link-open")) - right(local.locator(".link-name")) <= 4
 
     press_and_wait(page, local.locator(".link-open"))
     press_and_wait(page, page.locator("#detail-links li").nth(1).locator(".link-folder"))
 
     assert opened == [("open", str(document.resolve())), ("reveal", str(document.resolve()))]
     expect(page.locator("#error")).to_be_hidden()
+
+
+def left(locator: Locator) -> float:
+    """Return the x of the left edge of the element of ``locator``."""
+    return locator.evaluate("(e) => e.getBoundingClientRect().left")
+
+
+def right(locator: Locator) -> float:
+    """Return the x of the right edge of the element of ``locator``."""
+    return locator.evaluate("(e) => e.getBoundingClientRect().right")
+
+
+def height(locator: Locator) -> float:
+    """Return the height of the element of ``locator``."""
+    return locator.evaluate("(e) => e.getBoundingClientRect().height")
+
+
+def test_a_long_link_is_cut_in_one_line_with_its_full_text_on_hover(
+    page: Page, server: str, data: Path, now: datetime, tmp_path: Path
+) -> None:
+    """A local and a web link of a 200-character name are one line, cut with … inside the panel, full on hover.
+
+    Each line is as high as that of a short link of its kind; the text on hover is the name and the location.
+    """
+    long_name = "長い表示名" * 40
+    links = (
+        Link(str(tmp_path / "短い.xlsx")),
+        Link(str(tmp_path / "長い.xlsx"), long_name),
+        Link("https://example.com/short"),
+        Link("https://example.com/long", long_name),
+    )
+    add_task(data, NewTask(title="長いリンク", kind="implement", links=links), now)
+
+    open_task(page, server, 1)
+
+    items = page.locator("#detail-links li")
+    expect(items).to_have_count(4)
+    for short, long, text in ((0, 1, ".link-name"), (2, 3, "a")):
+        cut = items.nth(long).locator(text)
+        assert height(items.nth(long)) == height(items.nth(short))
+        assert cut.evaluate("(e) => e.scrollWidth > e.clientWidth")
+        assert cut.evaluate("(e) => getComputedStyle(e).textOverflow") == "ellipsis"
+        expect(cut).to_have_attribute("title", f"{long_name}\n{links[long].url}")
+    assert right(items.nth(1).locator(".link-folder")) <= right(page.locator("#detail"))
 
 
 def test_a_task_without_links_shows_none(page: Page, server: str, data: Path, now: datetime) -> None:

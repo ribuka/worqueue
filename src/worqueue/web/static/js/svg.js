@@ -1,4 +1,4 @@
-// Builds SVG elements in the page (no library), for the dependency graph.
+// Builds SVG elements in the page (no library): the dependency graph and the icons drawn by script.
 
 const SVG = "http://www.w3.org/2000/svg";
 
