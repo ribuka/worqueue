@@ -479,7 +479,8 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - 見出しの行：`#detail-title`（`<ID> <タイトル>`）と `閉じる`、その右に `⋯`（`#detail-menu`。下の「詳細パネルの下書きと `⋯` のメニュー」）と `編集`（`#detail-edit`）。`⋯` と `編集` は編集モードでは隠す（`⋯` は 2026-11-29 決定。Issue #33。理由：`編集` と並べて出し、編集中の入力を下書きで黙って捨てないように）。
 - 閲覧モード（`#detail-view`）：
   - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。押すとそのラベルのパネル。下の「Web UI の設定の画面」。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）。
-  - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。
+  - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。本文は枠（`border: 1px solid var(--border)`・`border-radius: 6px`・`padding: 12px`）で囲み、空のときも `本文はありません` を枠の中に出す。履歴（`#history`）には枠を付けない（2026-11-30 決定。Issue #57。理由：本文と履歴が続けて並ぶと境目が分からない。見分けるには本文を囲めば足りる）。
+  - 本文のタスクリストのチェックボックス（`input.task-list-item-checkbox[data-line]`。2026-11-30 決定。Issue #57。`js/detail.js` の `#detail-body` の `click`）：押すと、ブラウザの既定のチェックの切り替えは止め（`preventDefault`。表示は書き込みの後の読み直しで変わる）、開いたときの本文（`current.initial.body`）の `data-line` の行で最初の `[ ]`・`[x]`・`[X]` を、`[ ]` なら `[x]` に、`[x]`・`[X]` なら `[ ]` に置き換えた本文（`toggleTaskBox(body, line)`。行か印が無ければ `null` で何もしない）を、詳細パネルの書き込みとして `PATCH /api/tasks/{id}` に `{"version", "body"}` で送る（下の「詳細パネルの未保存の変更」）。書き込み中（確認の間も）に押したものは何もしない。保存されるのは `編集` の `保存` で本文だけ変えたときと同じ（履歴の `本文を変更` の行が 1 つ、`data/` のコミットが 1 つ）。閉じたタスクでも押せる（編集モードで本文を変えられるので）。履歴のチェックボックスは `disabled` で押せない。理由：API が本文と版をもう返し、今の `PATCH` で送れるので重くない。押すたびに `本文を変更` とコミットが 1 つ増えるのは受け入れる（ユーザーの判断）。
 - 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先とラベルはポップアップで選ぶ。下の「詳細パネルの依存先」と「Web UI の絞り込みとラベル」の「詳細パネルのラベル」）。
   - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
   - `保存`：成功したら読み直して閲覧モード。何も変わっていなければ押せない（下の「詳細パネルの未保存の変更」。2026-11-29 決定。Issue #32）。400 なら編集モードのまま入力を残す（読み直さない）。409 なら読み直す（閲覧モードに戻り、入力は捨てる。確認は出さない。サーバーが断った後なので）。
@@ -490,7 +491,17 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 閉じたタスク：`#close-form` を隠し、`開き直す`（`<button id="reopen" type="button">`）を出す。押すと `PATCH /api/tasks/{id}` に `{"version", "status": "todo"}`（`edit_task` の決まりどおりキューの末尾に戻る。前の状態は覚えていない）。成功したら読み直す。
   - 開いている間の状態（`todo`・`doing`・`waiting`）は編集モードの `状態` の選択で変え、閉じるのはボタンだけ。理由：GitHub と同じく、閉じることを状態の選択と分けて、理由を書いて閉じる形にする。
   - 閉じたタスクの編集モード：`状態` の選択（`#edit-status`）を隠し、その場所に閲覧モードと同じ文字（`#edit-status-closed`、例：`✓ done（完了）`）を出す。保存で `status` を送らない。ほかの項目は開いているタスクと同じく編集できる。
-- `.markdown` の見た目（`app.css`）：見出しは詳細パネルの見出しより小さく、`code`・`pre` は背景色と等幅、`blockquote` は左の線、`table` は枠線。色は `light-dark()` で明るい配色と暗い配色の両方。
+- `.markdown` の見た目（`app.css`。2026-11-30 決定。Issue #57）：GitHub の `.markdown-body`（基準 14px）の比を、幅 420px のパネルに合わせて縮める。色は `light-dark()` で明るい配色と暗い配色の両方。`.markdown` の `font-size: 14px`・`line-height: 1.5`・`overflow-wrap: anywhere`、最初の子の `margin-top: 0`・最後の子の `margin-bottom: 0`。
+  - 見出し：`font-weight: 600`・`line-height: 1.25`・`margin: 16px 0 8px`。大きさは h1 20px・h2 18px・h3 16px・h4 14px・h5 13px・h6 13px（h6 は `var(--muted)` の色）。h1 と h2 は `padding-bottom: 0.3em` と下線（`1px solid var(--border)`）。理由：ユーザーの判断。GitHub と同じ値では幅 420px のパネルで大きく間延びし、パネルの見出し以下の大きさでは階層が分からない。h1・h2 がパネルの見出し（16px）より大きくなるのは受け入れる。
+  - ブロックの間：`p`・`ul`・`ol`・`pre`・`blockquote`・`table`・`.markdown-alert` は `margin: 0 0 12px`。
+  - 区切り線（`hr`）：高さ `0.25em` の帯（`border: 0`・`background: light-dark(#d1d9e0, #3d444d)`・`margin: 16px 0`）。
+  - 箇条書き：`padding-left: 2em`、`li + li` は `margin-top: 0.25em`。入れ子の番号付き（`ul ol`・`ol ol`）は `lower-roman`、その中の番号付きは `lower-alpha`。
+  - タスクリスト：`.task-list-item` は黒丸なし、`.task-list-item-checkbox` は `margin: 0 0.2em 0.25em -1.4em; vertical-align: middle`、押せるもの（`:not(:disabled)`）は `cursor: pointer`。
+  - 引用：`padding: 0 1em`・`var(--muted)` の色・左の線 `0.25em solid light-dark(#d1d9e0, #3d444d)`。
+  - コード：`code` は `padding: 0.2em 0.4em`・`font-size: 85%`・`border-radius: 6px`・背景 `light-dark(#818b981f, #656c7633)`・等幅。`pre` は `padding: 12px`・`font-size: 85%`・`line-height: 1.45`・`border-radius: 6px`・背景 `light-dark(#f6f8fa, #151b23)`（`pre code` は背景なし・余白なし・`font-size: 100%`）。
+  - 表：`th` は `font-weight: 600`、`th`・`td` は `padding: 6px 13px` と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
+  - 画像：`max-width: 100%`。リンクの色は `light-dark(#0969da, #4493f8)`。
+  - アラート：`.markdown-alert` は `padding: 8px 16px` と左の線 `0.25em solid <種類の色>`、見出し（`.markdown-alert-title`）は `display: flex`・`align-items: center`・`gap: 8px`・`font-weight: 500`・`line-height: 1`・`margin-bottom: 4px`・種類の色、アイコンは 16×16。中の最初と最後の子の外側の余白は 0。種類の色（明るい配色, 暗い配色。GitHub と同じ）：note `#0969da, #4493f8`、tip `#1a7f37, #3fb950`、important `#8250df, #ab7df8`、warning `#9a6700, #d29922`、caution `#d1242f, #f85149`。
 - 表示したまま編集するエディタ、編集中の Markdown のプレビューは持たない。
 
 詳細パネルのリンク（2026-11-29 決定。Issue #30。`js/links.js`）：
@@ -536,13 +547,13 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 詳細パネルの `閉じる`。
   - 追加のフォームの送信（作ったタスクを開くと入力が消えるので、`POST /api/tasks` を送る前に。破棄のボタンは `破棄して移る`。`編集に戻る` なら何も送らない。2026-11-30 決定。Issue #55）。
   - 編集モードの `キャンセル`（`履歴の追記` は数えない。`キャンセル` では消えない）。
-  - 詳細パネルの中の書き込み（`保存`・`追記`・`完了にする`・`中止にする`・`開き直す`）：成功の後の読み直しで入力が消えるので、その書き込みが送るもの以外に未保存の変更があれば出す（`追記` は `履歴の追記` を、`保存` は編集のフォームの項目を数えない）。理由：Issue #32 は `追記`・`完了にする`（と Issue #29 の `中止にする`・`開き直す`）を挙げ、その理由は「成功の後の読み直しで入力が消える」こと。同じ理由で、`保存` の後の読み直しも打ちかけの履歴の追記を消すので、同じ決まりに含めた。
+  - 詳細パネルの中の書き込み（`保存`・`追記`・`完了にする`・`中止にする`・`開き直す`・本文のチェックボックス（2026-11-30 決定。Issue #57））：成功の後の読み直しで入力が消えるので、その書き込みが送るもの以外に未保存の変更があれば出す（`追記` は `履歴の追記` を、`保存` は編集のフォームの項目を数えない）。理由：Issue #32 は `追記`・`完了にする`（と Issue #29 の `中止にする`・`開き直す`）を挙げ、その理由は「成功の後の読み直しで入力が消える」こと。同じ理由で、`保存` の後の読み直しも打ちかけの履歴の追記を消すので、同じ決まりに含めた。
   - ページの再読み込み・タブを閉じる・別の URL への移動：`beforeunload` で `event.preventDefault()`（ブラウザの標準の確認。見た目は変えられない）。
 - 確認を出さないもの：見方の切り替え・絞り込み（hash の変更。詳細パネルは開いたままで入力も消えない）。
 - 書き込みの後の読み直し（`js/app.js` の `run(action, reloadDetail)`）：
   - 詳細パネルの外からの書き込み（一覧のドラッグ、かんばんの移動、設定の画面のラベルのリンクの `追加`・`外す` など）と、詳細パネルのタスクのローカルのリンクの `開く`・`フォルダを開く`（ラベルのリンクを開くのは読み直さない。下の「Web UI の設定の画面」）：パネルに未保存の変更があれば、パネルは読み直さない（`reloadUnlessUnsaved`。入力と版をそのまま残す。読み直しの応答を待つ間に入力されたときも、応答が届いた時点で未保存の変更があれば反映しない）。理由：パネルの外の操作で入力が黙って消えないように。別のファイルを書いた操作なら、版はそのままで後の `保存` が通る。同じタスクのファイルが変わっていれば、`保存` のときに 409 で知らせる。`開く` はタスクのファイルを書かないので、パネルの外の書き込みと同じに扱う（読み直しで打ちかけの履歴の追記を消さないように）。
   - 追加のフォーム：成功したら作ったタスクを編集モードで開く（これをパネルの読み直しにする）。作成の応答を待つ間に別のタスクか下書きを開いた、またはパネルを閉じたときは、パネルの外からの書き込みと同じく `reloadUnlessUnsaved`（2026-11-30 決定。Issue #55）。
-  - 詳細パネルの書き込み（`保存`・`作成`・`追記`・`完了にする`・`中止にする`・`開き直す`）：成功でも 409 でも、未保存の変更の有無にかかわらずパネルを読み直す（消える入力は書き込みの前に確認している。409 はサーバーが断った後なので確認しない）。
+  - 詳細パネルの書き込み（`保存`・`作成`・`追記`・`完了にする`・`中止にする`・`開き直す`・本文のチェックボックス）：成功でも 409 でも、未保存の変更の有無にかかわらずパネルを読み直す（消える入力は書き込みの前に確認している。409 はサーバーが断った後なので確認しない）。
 - 入力の自動保存・下書きの保存、`beforeunload` の確認の見た目、追加のフォーム（`#add-form`）の打ちかけの確認は持たない。
 
 ### Web UI のかんばん（2026-11-25 決定。Issue #15）
@@ -803,12 +814,16 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - `POST /api/tasks` の `based_on`（2026-11-29 決定。Issue #33）：もとにしたタスクの ID か、省略（`null`）。あれば履歴の行が `作成（<ID> をもとに）`。そのファイルが無ければ 400 `タスク <ID> がありません`（閉じたタスクでもよい）。ほかの項目は画面が全部送り、サーバーはもとのタスクの値を合わせない（`wq add --from` と違う）。`store/ops.py` の `NewTask.based_on` として渡し、`add_task` がロックの下でファイルがあることを確かめる。
 - `GET /api/queue` は絞り込みを持たない。画面が手元で絞る。理由：キューは全件を読んでいるので、条件を変えるたびに読み直さずに済む。
 - `GET /api/tasks/{id}` の `dependencies`（2026-11-29 決定。Issue #27）：`depends_on` の並びの順に、ファイルのある依存先は `{"id": <ID>, "title": <タイトル>, "status": <状態>}`、ファイルの無い依存先は `{"id": <ID>, "title": null, "status": null}`。`store/ops.py` の `dependency_tasks(data, task)`（`depends_on` の順に `(ID, Task または None)`）で読む。依存先のファイルが壊れていれば、ファイル名を含む 400。理由：詳細パネルのチップにタイトルを出すため（`GET /api/queue` には閉じた依存先が無い）。
-- `GET /api/tasks/{id}` の `body_html` は `render_markdown(body)`（`body` は `body_of`）、`history_html` は `render_markdown(history_of(markdown))`（2026-11-29 決定。Issue #26）。`history_of`（`store/task.py`）は最初の `## 履歴` だけの行より後を、前後の空白を除いたもの（無ければ `""`）。
-- `render_markdown(text)`（`web/markdown.py`。2026-11-29 決定。Issue #26）：`MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])`。HTML にするのは表示のことなので `store` ではなく `web` に置く。
+- `GET /api/tasks/{id}` の `body_html` は `render_markdown(body, checkable=True)`（`body` は `body_of`。応答の `body` と同じ文字列なので、チェックボックスの `data-line` は `body` の行の番号。2026-11-30 決定。Issue #57）、`history_html` は `render_markdown(history_of(markdown))`（チェックボックスは `disabled`）（2026-11-29 決定。Issue #26）。`history_of`（`store/task.py`）は最初の `## 履歴` だけの行より後を、前後の空白を除いたもの（無ければ `""`）。
+- `render_markdown(text, *, checkable=False)`（`web/markdown.py`。2026-11-29 決定。Issue #26）：`MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(["table", "strikethrough"])`。HTML にするのは表示のことなので `store` ではなく `web` に置く。空なら空。
+  - 段落の中の 1 つの改行は `<br />` と改行（`breaks`。2026-11-30 決定。Issue #57。理由：GitHub の issue・コメントと同じにする。エディタで折り返した長い文を 1 段落で書くと改行で出るのは受け入れる）。
+  - タスクリスト（2026-11-30 決定。Issue #57。GitHub と同じクラス名）：箇条書き（`-`・`*`・`+`・`1.`・`1)`）の項目で、最初のブロックが段落で、その段落の Markdown（`inline` のトークンの `content`）が `[ ] `・`[x] `・`[X] `（`]` の後は空白 1 つかタブ 1 つ）で始まり、その後に文字があるもの。入れ子の箇条書き・引用の中の箇条書きも対象。項目の `<li>` に `class="task-list-item"`、親の `<ul>`・`<ol>` に `class="contains-task-list"`。段落の先頭の 4 文字を消し、`<input type="checkbox" class="task-list-item-checkbox">`（`[x]`・`[X]` は `checked`）を置き、続く文字は Markdown として変換する。`checkable=False` は `disabled`、`checkable=True` は `disabled` を付けず `data-line="<N>"`（`N` はその段落の最初の行の `text` の中の番号。0 始まり。段落の `paragraph_open` の `map[0]`）。対象でない項目（`- [ ]`・`- [ ]a`・`- [-] a`・`- a [ ] b`、コードの中、箇条書きでない `[ ] a`）は文字のまま。
+  - アラート（2026-11-30 決定。Issue #57。GitHub と同じクラス名と英語の見出し）：文書の一番外側（箇条書き・別の引用の中でない）の引用で、最初のブロックが段落、その最初の行が末尾の空白とタブを除いて `[!NOTE]`・`[!TIP]`・`[!IMPORTANT]`・`[!WARNING]`・`[!CAUTION]`（大文字・小文字を区別しない）で、その行の後に中身があるもの。`<blockquote>` の代わりに `<div class="markdown-alert markdown-alert-<種類の小文字>">`、最初の子に `<p class="markdown-alert-title">`（アイコンの SVG と `Note`・`Tip`・`Important`・`Warning`・`Caution`）。印の行は中身から消す（その行だけの段落なら段落ごと）。同じ行に文がある・中身が無い・5 種類以外・一番外側でないものは普通の引用のまま。アイコンはライブラリ・画像を使わず `markdown.py` に手で書いたインラインの SVG（`class="markdown-alert-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"`。GitHub と同じ題材：丸の中の `i`・電球・吹き出しの中の `!`・三角の中の `!`・八角形の中の `!`）。
+  - タスクリストとアラートは `_PARSER.core.ruler` に足す規則で作る（`inline` の前の規則で印を消してトークンの属性・タグを書き換え、`inline` の後の規則でチェックボックスの `html_inline` を段落の先頭に入れる。アラートの見出しは `html_block`）。`checkable` は `render` の `env` で渡す。理由：`mdit-py-plugins` などの依存を足さない。
   - 生の HTML（`<script>` など）は無効で、文字としてエスケープされて出る。理由：自分専用でも、手で貼った HTML やエージェントが書いた文字でスクリプトが動かないように。本文に HTML を書いても効かないのは受け入れる。
   - リンクの URL は markdown-it-py の既定の `validateLink` に任せる（`javascript:`・`vbscript:`・`file:`・`data:`（画像以外）はリンクにならない）。
   - リンク（`<a>`）にはすべて `target="_blank" rel="noopener noreferrer"` を付ける（`link_open` の描画の規則）。理由：詳細パネルのページを離れないため。
-  - `linkify`（URL だけの文字の自動リンク）はしない。理由：`linkify-it-py` の依存がもう 1 つ要る。`<https://...>` と `[文字](URL)` はリンクになる。GFM のタスクリストと脚注も持たない。
+  - `linkify`（URL だけの文字の自動リンク）はしない。理由：`linkify-it-py` の依存がもう 1 つ要る。`<https://...>` と `[文字](URL)` はリンクになる。脚注は持たない（依存が増えるため。2026-11-30 決定。Issue #57）。
 - 本体は pydantic（`web/bodies.py`）。未知のキーは 422。`PATCH` で省いた項目は変えない。`due: null` は期限を消す。それ以外の項目の `null` は 422（`links` も。2026-11-29 決定。Issue #30）。`labels` は文字列のリスト（`POST` の既定は `[]`）。`links` は `{"url": <場所>, "title": <表示名>}`（`title` は省くか `null` で表示名なし。ほかのキーは 422）のリスト（`POST` の既定は `[]`。`web/bodies.py` の `LinkBody`）。
 - `PATCH` の `depends_on` は依存先の全体。`TaskEdit.depends_on` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルの依存先との差を、外す ID と足す ID にする（残る ID は今の順のまま、足す ID は指定の順で後ろに続く）。確かめるのは足す ID だけ。今からある依存先を確かめ直さないという `wq edit` の決まりを保つため。サーバーが照合の前にファイルを読まないので、画面を開いた後にファイルが消えたり壊れたりしても 409 になる。
 - `PATCH` の `labels` もラベルの全体。`depends_on` と同じく `TaskEdit.labels` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルのラベルとの差を、外す名前と足す名前にする（残る名前は今の順のまま、足す名前は指定の順で後ろに続く）。名前は `wq edit` と同じく確かめ、合わなければ 400（2026-11-29 決定。Issue #20）。
@@ -1327,7 +1342,7 @@ src/worqueue/
     app.py         create_app：ルート、静的ファイル、エラーの応答
     bodies.py      API のリクエストの本体（pydantic）
     guard.py       Host と Content-Type を確かめるミドルウェア
-    markdown.py    本文と履歴の Markdown を HTML にする（render_markdown）
+    markdown.py    本文と履歴の Markdown を HTML にする（render_markdown。タスクリスト・アラートも）
     opener.py      タスクとラベルのローカルのリンクをこの PC で開く（open_link の確かめ、Opener と本物の SystemOpener）
     static/        index.html、app.css、js/（素の ES モジュール。ビルド工程・npm・CDN なし）
       js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、書き込みのエラーと読み直し

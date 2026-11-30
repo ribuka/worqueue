@@ -3,7 +3,8 @@
 // its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
 // shows the draft of a new task made from one (the same form, filled with its fields) and creates it. Tells what
 // is typed and not saved (by the color of 保存), and asks before discarding it. Sends the add form too, and opens the
-// task it creates in the edit mode, to go on writing it (its body, labels, and so on).
+// task it creates in the edit mode, to go on writing it (its body, labels, and so on). A checkbox of a task list in
+// the body sends the body with that item checked or unchecked.
 
 import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
@@ -50,6 +51,18 @@ export function changedFields(initial, values) {
   return changed;
 }
 
+// The mark of a task list item: [ ], [x] or [X].
+const TASK_BOX = /\[[ xX]\]/;
+
+// Returns `body` with the first mark of a task list item on its line `line` (from 0) toggled: [ ] to [x], [x] and [X]
+// to [ ]. Null when there is no such line or mark.
+export function toggleTaskBox(body, line) {
+  const lines = body.split("\n");
+  if (!(line in lines) || !TASK_BOX.test(lines[line])) return null;
+  lines[line] = lines[line].replace(TASK_BOX, (mark) => (mark === "[ ]" ? "[x]" : "[ ]"));
+  return lines.join("\n");
+}
+
 // Returns the fields of a task as the edit form takes them, with its body.
 function formFields(task, body) {
   return {
@@ -76,6 +89,8 @@ export function createDetail(run, showError) {
   let draft = null; // the draft shown instead: {basedOn}
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
+  // Whether a write of the panel is running: a checkbox of the body does nothing meanwhile.
+  let writing = false;
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError, drawSave);
   const dependencies = createDependencyField(
     field("edit-depends-menu"),
@@ -233,7 +248,20 @@ export function createDetail(run, showError) {
   // Runs a write of the panel that sends the unsaved fields `sent`, after asking when the others would be lost by
   // the reading after it; then reads the panel again whatever was typed (the write was made from the panel).
   async function write(action, sent) {
-    if (await mayDiscard(sent)) await run(action, reload);
+    writing = true;
+    try {
+      if (await mayDiscard(sent)) await run(action, reload);
+    } finally {
+      writing = false;
+    }
+  }
+
+  // Sends the body with the task list item of the checkbox `box` (its line in `data-line`) checked or unchecked;
+  // the box is drawn again by the reading after the write. Does nothing while a write runs.
+  function toggleBox(box) {
+    if (writing) return;
+    const body = toggleTaskBox(current.initial.body, Number(box.dataset.line));
+    if (body !== null) write(() => editTask(current.id, { version: current.version, body }), []);
   }
 
   // Reads the open task again (discarding what was typed); does nothing when closed or showing a draft, which
@@ -337,6 +365,12 @@ export function createDetail(run, showError) {
     if (await mayDiscard()) close();
   });
   field("detail-edit").addEventListener("click", () => setMode("edit"));
+  field("detail-body").addEventListener("click", (event) => {
+    const box = event.target.closest("input.task-list-item-checkbox[data-line]");
+    if (box === null) return;
+    event.preventDefault();
+    toggleBox(box);
+  });
   wireTaskMenu(field("detail-menu"), () =>
     openDraftAfterAsking(current.id).catch((error) => showError(error.message)),
   );

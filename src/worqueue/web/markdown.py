@@ -1,15 +1,66 @@
 """Turns the Markdown of a task's body and history into the HTML the detail panel shows.
 
-CommonMark with tables and strikethrough. Raw HTML is escaped, links whose URL is not
-safe (``javascript:`` and the like) are left as text, and every link opens in a new tab.
+CommonMark with tables and strikethrough, a line break for each newline in a paragraph, and GitHub's task lists
+(``- [ ] a``, as checkboxes) and alerts (``> [!NOTE]``), with GitHub's class names. Raw HTML is escaped, links
+whose URL is not safe (``javascript:`` and the like) are left as text, and every link opens in a new tab.
 """
+
+import re
 
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
+from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
-_PARSER = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+_PARSER = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(
+    ["table", "strikethrough"]
+)
+
+# The mark that starts the paragraph of a task list item: ``[ ]``, ``[x]`` or ``[X]``, then one space or tab, then
+# its text.
+_TASK_MARK = re.compile(r"\[([ xX])\][ \t](?=.*\S)", re.DOTALL)
+_TASK_MARK_LENGTH = 4
+_LISTS = ("bullet_list_open", "ordered_list_open")
+
+# The first line of an alert's quote, e.g. ``[!NOTE]`` (any case), without its trailing spaces and tabs.
+_ALERT_MARK = re.compile(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]", re.IGNORECASE)
+_ICON_ATTRIBUTES = (
+    'class="markdown-alert-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor"'
+    ' stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"'
+)
+# Each kind of alert (lowercase): its title and the shapes of its icon, drawn like GitHub's.
+_ALERTS = {
+    "note": ("Note", '<circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v3.75"/><path d="M8 5h.01"/>'),
+    "tip": (
+        "Tip",
+        (
+            '<path d="M5.5 9.75a4 4 0 1 1 5 0c-.6.5-.75 1-.75 1.75h-3.5c0-.75-.15-1.25-.75-1.75z"/>'
+            '<path d="M6.25 13.75h3.5"/>'
+        ),
+    ),
+    "important": (
+        "Important",
+        (
+            '<path d="M2.25 3.25a1 1 0 0 1 1-1h9.5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5.5l-3 2.5v-2.5h-1a1 1 0 0 1-1-1z"/>'
+            '<path d="M8 4.75v3"/><path d="M8 9.5h.01"/>'
+        ),
+    ),
+    "warning": (
+        "Warning",
+        (
+            '<path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.4 9.5a1 1 0 0 1-.87 1.5H2.6a1 1 0 0 1-.87-1.5z"/>'
+            '<path d="M8 6.25v3"/><path d="M8 11.25h.01"/>'
+        ),
+    ),
+    "caution": (
+        "Caution",
+        (
+            '<path d="M5.4 1.75h5.2l3.65 3.65v5.2l-3.65 3.65H5.4l-3.65-3.65V5.4z"/>'
+            '<path d="M8 4.75v3.5"/><path d="M8 10.75h.01"/>'
+        ),
+    ),
+}
 
 
 def _open_link_in_new_tab(
@@ -21,22 +72,110 @@ def _open_link_in_new_tab(
     return self.renderToken(tokens, idx, options, env)
 
 
+def _mark_task_items(state: StateCore) -> None:
+    """Strip the mark of each task list item's paragraph and give the item and its list GitHub's classes.
+
+    The paragraph's ``inline`` token keeps the checkbox to put in front of its text (in ``meta["checkbox"]``),
+    which ``_insert_checkboxes`` adds once the text is parsed.
+    """
+    tokens = state.tokens
+    for idx in range(2, len(tokens)):
+        item, paragraph, inline = tokens[idx - 2 : idx + 1]
+        if (item.type, paragraph.type, inline.type) != ("list_item_open", "paragraph_open", "inline"):
+            continue
+        match = _TASK_MARK.match(inline.content)
+        if match is None:
+            continue
+        inline.content = inline.content[_TASK_MARK_LENGTH:]
+        line = paragraph.map[0] if state.env["checkable"] and paragraph.map else None
+        inline.meta["checkbox"] = _checkbox(checked=match.group(1) != " ", line=line)
+        item.attrSet("class", "task-list-item")
+        _parent_list(tokens, idx - 2).attrSet("class", "contains-task-list")
+
+
+def _checkbox(*, checked: bool, line: int | None) -> str:
+    """Return the HTML of a task list item's checkbox: with ``data-line`` if it can be checked, else disabled."""
+    attributes = ' checked=""' if checked else ""
+    attributes += ' disabled=""' if line is None else f' data-line="{line}"'
+    return f'<input type="checkbox" class="task-list-item-checkbox"{attributes}> '
+
+
+def _parent_list(tokens: list[Token], item: int) -> Token:
+    """Return the opening token of the list that holds the list item opened at ``tokens[item]``."""
+    level = tokens[item].level - 1
+    return next(t for t in reversed(tokens[:item]) if t.level == level and t.type in _LISTS)
+
+
+def _insert_checkboxes(state: StateCore) -> None:
+    """Put the checkbox ``_mark_task_items`` kept in front of the parsed text of each task list item."""
+    for token in state.tokens:
+        if token.type == "inline" and "checkbox" in token.meta:
+            checkbox = Token("html_inline", "", 0, content=token.meta["checkbox"])
+            token.children = [checkbox, *(token.children or [])]
+
+
+def _make_alerts(state: StateCore) -> None:
+    """Turn each top-level quote that starts with an alert's mark (``[!NOTE]`` alone on its line) into an alert."""
+    tokens = state.tokens
+    idx = 0
+    while idx < len(tokens):
+        if tokens[idx].type == "blockquote_open" and tokens[idx].level == 0:
+            _make_alert(tokens, idx)
+        idx += 1
+
+
+def _make_alert(tokens: list[Token], start: int) -> None:
+    """Turn the quote opened at ``tokens[start]`` into an alert if it is one; leave it as it is otherwise.
+
+    It is one when its first block is a paragraph whose first line is an alert's mark and there is something
+    after that line. The mark is removed (with its paragraph, when it is alone in it), and a title is put first.
+    """
+    if tokens[start + 1].type != "paragraph_open":
+        return
+    inline = tokens[start + 2]
+    first, newline, rest = inline.content.partition("\n")
+    match = _ALERT_MARK.fullmatch(first.rstrip(" \t"))
+    alone = not newline
+    if match is None or (alone and tokens[start + 4].type == "blockquote_close"):
+        return
+    kind = match.group(1).lower()
+    close = next(i for i in range(start, len(tokens)) if tokens[i].type == "blockquote_close" and tokens[i].level == 0)
+    for token in (tokens[start], tokens[close]):
+        token.tag = "div"
+    tokens[start].attrSet("class", f"markdown-alert markdown-alert-{kind}")
+    title, icon = _ALERTS[kind]
+    heading = Token("html_block", "", 0, block=True)
+    heading.content = f'<p class="markdown-alert-title"><svg {_ICON_ATTRIBUTES}>{icon}</svg>{title}</p>\n'
+    if alone:
+        tokens[start + 1 : start + 4] = [heading]
+    else:
+        inline.content = rest
+        tokens.insert(start + 1, heading)
+
+
 _PARSER.add_render_rule("link_open", _open_link_in_new_tab)
+_PARSER.core.ruler.before("inline", "task_items", _mark_task_items)
+_PARSER.core.ruler.before("inline", "alerts", _make_alerts)
+_PARSER.core.ruler.after("inline", "task_checkboxes", _insert_checkboxes)
 
 
-def render_markdown(text: str) -> str:
+def render_markdown(text: str, *, checkable: bool = False) -> str:
     """Return the HTML of ``text``.
 
     Parameters
     ----------
     text : str
-        Markdown: CommonMark with tables and strikethrough (``~~x~~``).
+        Markdown: CommonMark with tables, strikethrough (``~~x~~``), task lists (``- [ ] a``) and alerts
+        (``> [!NOTE]``).
+    checkable : bool
+        Whether the checkboxes of the task lists can be checked: each has ``data-line``, the number (from 0) in
+        ``text`` of the first line of its item's paragraph. Otherwise they are ``disabled``.
 
     Returns
     -------
     str
-        The HTML. Raw HTML in ``text`` is escaped; a link with a URL that
-        markdown-it-py's ``validateLink`` refuses is not a link; every link has
-        ``target="_blank" rel="noopener noreferrer"``. Empty for empty ``text``.
+        The HTML. Each newline in a paragraph is a ``<br />``. Raw HTML in ``text`` is escaped; a link with a URL
+        that markdown-it-py's ``validateLink`` refuses is not a link; every link has
+        ``target="_blank" rel="noopener noreferrer"``; a bare URL is not a link. Empty for empty ``text``.
     """
-    return _PARSER.render(text)
+    return _PARSER.render(text, {"checkable": checkable})

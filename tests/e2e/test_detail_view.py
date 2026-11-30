@@ -1,4 +1,7 @@
-"""E2E tests of the detail panel's reading mode: the fields and the HTML of the body and history, and 編集."""
+"""E2E tests of the detail panel's reading mode: the fields, the HTML of the body and history, and 編集.
+
+The body's HTML includes its frame and look, and its checkboxes, which write the body.
+"""
 
 from dataclasses import replace
 from datetime import date, datetime
@@ -115,3 +118,101 @@ def test_an_error_of_the_input_keeps_the_form_and_what_was_typed(
     expect(page.locator("#error")).to_be_visible()
     expect(page.locator("#edit-form")).to_be_visible()
     expect(page.locator("#edit-assignee")).to_have_value(" ")
+
+
+def style(locator: Locator, name: str) -> str:
+    """Return the computed value of the CSS property ``name`` of the element of ``locator``."""
+    return locator.evaluate("(element, name) => getComputedStyle(element).getPropertyValue(name)", name)
+
+
+def test_the_body_is_in_a_frame_with_headings_and_rules_like_github(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Only the body has a frame; headings get smaller from h1 (h1 and h2 underlined), and a rule is thick."""
+    add_task(data, NewTask(title="見出しのあるタスク", kind="implement", body="# 一\n\n二\n---\n\n文\n\n***\n\n### 三"), now)
+
+    open_task(page, server, 1)
+
+    body = page.locator("#detail-body")
+    expect(body.locator("h2")).to_have_text("二")
+    assert (style(body, "border-top-width"), style(body, "border-top-style")) == ("1px", "solid")
+    assert style(body, "border-top-left-radius") == "6px"
+    assert style(page.locator("#history"), "border-top-width") == "0px"
+    headings = [body.locator(tag) for tag in ("h1", "h2", "h3")]
+    assert [style(heading, "font-size") for heading in headings] == ["20px", "18px", "16px"]
+    assert [style(heading, "border-bottom-width") for heading in headings] == ["1px", "1px", "0px"]
+    assert style(body.locator("hr"), "height") == "3.5px"
+
+
+def test_an_empty_body_is_in_the_frame_too(page: Page, server: str, data: Path, now: datetime) -> None:
+    """The frame is drawn around 本文はありません as well."""
+    add_task(data, NewTask(title="本文なし", kind="implement"), now)
+
+    open_task(page, server, 1)
+
+    body = page.locator("#detail-body")
+    expect(body.locator("p.muted")).to_have_text("本文はありません")
+    assert style(body, "border-top-width") == "1px"
+
+
+def test_a_checkbox_of_the_body_checks_its_item_in_the_body(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Clicking a checkbox saves the body with only that item's mark toggled, adds 本文を変更, and redraws it."""
+    add_task(data, NewTask(title="手順のあるタスク", kind="implement", body="手順\n\n- [ ] 一つ目\n- [x] 二つ目"), now)
+    open_task(page, server, 1)
+    first = page.locator("#detail-body li", has_text="一つ目").locator("input")
+    second = page.locator("#detail-body li", has_text="二つ目").locator("input")
+
+    first.click()
+
+    expect(page.locator("#history")).to_contain_text("本文を変更")
+    expect(first).to_be_checked()
+    assert body_of(read_task(data, 1).markdown) == "手順\n\n- [x] 一つ目\n- [x] 二つ目"
+
+    second.click()
+
+    expect(second).not_to_be_checked()
+    expect(page.locator("#history li", has_text="本文を変更")).to_have_count(2)
+    assert body_of(read_task(data, 1).markdown) == "手順\n\n- [x] 一つ目\n- [ ] 二つ目"
+    expect(page.locator("#error")).to_be_hidden()
+
+
+def test_a_checkbox_asks_before_discarding_an_unsaved_entry(page: Page, server: str, data: Path, now: datetime) -> None:
+    """With an entry of the history typed, a checkbox asks first; going back writes nothing and keeps the entry."""
+    add_task(data, NewTask(title="タスク", kind="implement", body="- [ ] 一つ目"), now)
+    before = (data / "tasks" / "1.md").read_bytes()
+    open_task(page, server, 1)
+    page.fill("#log-content", "打ちかけ")
+
+    page.locator("#detail-body .task-list-item-checkbox").click()
+
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    expect(page.locator("#confirm-message")).to_have_text("履歴の追記")
+    page.click("#confirm-back")
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    expect(page.locator("#log-content")).to_have_value("打ちかけ")
+    expect(page.locator("#detail-body .task-list-item-checkbox")).not_to_be_checked()
+    assert (data / "tasks" / "1.md").read_bytes() == before
+
+
+def test_a_checkbox_of_the_history_is_disabled(page: Page, server: str, data: Path, now: datetime) -> None:
+    """A task list item written in the history has a checkbox that cannot be checked."""
+    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    task = read_task(data, 1)
+    write_task(data, replace(task, markdown=f"{task.markdown}\n- [ ] 履歴の項目"))
+
+    open_task(page, server, 1)
+
+    expect(page.locator("#history .task-list-item-checkbox")).to_be_disabled()
+
+
+def test_an_alert_has_its_title_and_icon(page: Page, server: str, data: Path, now: datetime) -> None:
+    """``> [!WARNING]`` is shown as an alert titled Warning with an icon, without the mark."""
+    add_task(data, NewTask(title="注意のあるタスク", kind="implement", body="> [!WARNING]\n> 気をつける"), now)
+
+    open_task(page, server, 1)
+
+    alert = page.locator("#detail-body .markdown-alert-warning")
+    expect(alert.locator(".markdown-alert-title")).to_have_text("Warning")
+    expect(alert.locator(".markdown-alert-title svg")).to_have_count(1)
+    expect(alert).to_contain_text("気をつける")
+    expect(alert).not_to_contain_text("[!WARNING]")

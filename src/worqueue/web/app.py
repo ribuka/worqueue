@@ -198,7 +198,7 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
             "task": {**found.summary(position), "markdown": found.markdown.strip("\n")},
             "body": body,
             "version": version,
-            "body_html": render_markdown(body),
+            "body_html": render_markdown(body, checkable=True),
             "history_html": render_markdown(history_of(found.markdown)),
             "dependencies": [
                 {"id": i, "title": None if d is None else d.title, "status": None if d is None else d.status}
