@@ -56,6 +56,12 @@ def test_a_web_link_opens_a_new_tab_and_a_local_one_has_open_buttons(
     expect(anchor).to_have_attribute("target", "_blank")
     expect(anchor).to_have_attribute("rel", "noopener noreferrer")
     expect(anchor).to_have_attribute("title", "設計書\nhttps://example.com/spec")
+    for index, kind in enumerate(("web", "excel")):
+        first = page.locator("#detail-links li").nth(index).locator(":scope > :first-child")
+        expect(first).to_have_class(f"link-kind link-kind-{kind}")
+        expect(first).to_have_attribute("data-kind", kind)
+        expect(first).to_have_attribute("aria-hidden", "true")
+        expect(first.locator("svg")).to_have_count(1)
     local = page.locator("#detail-links li").nth(1)
     expect(local.locator(".link-name")).to_have_text(str(document))
     expect(local.locator(".link-name")).to_have_attribute("title", str(document))
@@ -114,6 +120,7 @@ def test_a_long_link_is_cut_in_one_line_with_its_full_text_on_hover(
         assert cut.evaluate("(e) => e.scrollWidth > e.clientWidth")
         assert cut.evaluate("(e) => getComputedStyle(e).textOverflow") == "ellipsis"
         expect(cut).to_have_attribute("title", f"{long_name}\n{links[long].url}")
+        assert items.nth(long).locator(".link-kind").evaluate("(e) => e.getBoundingClientRect().width") == 14
     assert right(items.nth(1).locator(".link-folder")) <= right(page.locator("#detail"))
 
 
@@ -160,6 +167,7 @@ def test_links_are_added_renamed_and_removed_in_the_edit_form(
 
     page.click("#detail-edit")
     expect(row(page, 0).locator(".link-title")).to_have_attribute("placeholder", "表示名（任意）")
+    expect(page.locator("#edit-links .link-kind")).to_have_count(0)
     row(page, 0).locator(".link-title").fill("仕様")
     save(page)
     expect(page.locator("#detail-links a")).to_have_text("仕様")
