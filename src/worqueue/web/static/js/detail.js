@@ -2,7 +2,8 @@
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
 // its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
 // shows the draft of a new task made from one (the same form, filled with its fields) and creates it. Tells what
-// is typed and not saved (by the color of 保存), and asks before discarding it.
+// is typed and not saved (by the color of 保存), and asks before discarding it. Sends the add form too, and opens the
+// task it creates in the edit mode, to go on writing it (its body, labels, and so on).
 
 import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
@@ -64,7 +65,8 @@ function formFields(task, body) {
   };
 }
 
-// Returns the panel's controller: open(id), openDraft(id), reloadUnlessUnsaved(), close(), and the forms' handlers.
+// Returns the panel's controller: open(id), openDraft(id), add(fields, onAdded), reloadUnlessUnsaved(), close(), and
+// the forms' handlers.
 // `run(action, reloadDetail)` runs a write and refreshes the page, reading the panel by `reloadDetail`;
 // `showError(message)` shows an error; app.js gives them.
 export function createDetail(run, showError) {
@@ -93,9 +95,10 @@ export function createDetail(run, showError) {
     onError: (error) => showError(error.message),
   });
 
-  // Shows the task in the panel to read, keeping nothing typed before; does nothing if another task was opened,
-  // or the panel closed, while it was being read, or if `keep()` is true once it has been read.
-  async function open(id, keep = () => false) {
+  // Shows the task in the panel to read ("view"), or as the edit form with the focus on the body ("edit"), keeping
+  // nothing typed before; does nothing if another task was opened, or the panel closed, while it was being read, or
+  // if `keep()` is true once it has been read.
+  async function open(id, keep = () => false, mode = "view") {
     const mine = ++generation;
     const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
       await getTask(id);
@@ -120,8 +123,9 @@ export function createDetail(run, showError) {
     const closed = isClosed(task.status);
     field("close-form").hidden = closed;
     field("reopen").hidden = !closed;
-    setMode("view");
+    setMode(mode);
     panel.hidden = false;
+    if (mode === "edit") field("edit-body").focus();
   }
 
   // Shows, in place of what the panel showed, the draft of a new task made from task `id` (open or closed): the edit
@@ -275,6 +279,32 @@ export function createDetail(run, showError) {
     if (mine === generation) await open(task.id);
   }
 
+  // Reads the open task again after a write from outside the panel, unless something typed is unsaved, before the
+  // read or once it is answered (it may be typed meanwhile): that stays with the version it was opened at (a later
+  // 保存 is refused by 409 if the task's file has changed).
+  function reloadUnlessUnsaved() {
+    const unsaved = () => unsavedFields().length > 0;
+    return current === null || unsaved() ? Promise.resolve() : open(current.id, unsaved);
+  }
+
+  // Sends the add form's `fields` after asking when something typed in the panel would be lost (refused: nothing is
+  // sent), calls `onAdded()` once the task is created, and opens it in the edit mode in place of what the panel shows.
+  // If another task or draft was opened, or the panel closed, while it was being created, the panel is read as after
+  // a write from outside it instead. A refused one (400) leaves the panel as it is.
+  async function add(fields, onAdded) {
+    if (!(await mayDiscard())) return;
+    const mine = generation;
+    let added = null;
+    // The opening is the reading of the panel after the write: reloadUnlessUnsaved would show it to read again.
+    await run(
+      async () => {
+        ({ task: added } = await addTask(fields));
+        onAdded();
+      },
+      () => (added !== null && mine === generation ? open(added.id, () => false, "edit") : reloadUnlessUnsaved()),
+    );
+  }
+
   // Opens task `id` (or the draft of a new task made from it) in place of what the panel shows, after asking when
   // something typed would be lost; also when it is the task shown, which is read again.
   async function openAfterAsking(id) {
@@ -327,14 +357,9 @@ export function createDetail(run, showError) {
   return {
     open: openAfterAsking,
     openDraft: openDraftAfterAsking,
+    add,
     close,
-    // Reads the open task again after a write from outside the panel, unless something typed is unsaved, before the
-    // read or once it is answered (it may be typed meanwhile): that stays with the version it was opened at (a later
-    // 保存 is refused by 409 if the task's file has changed).
-    reloadUnlessUnsaved: () => {
-      const unsaved = () => unsavedFields().length > 0;
-      return current === null || unsaved() ? Promise.resolve() : open(current.id, unsaved);
-    },
+    reloadUnlessUnsaved,
   };
 }
 
