@@ -1,4 +1,4 @@
-"""E2E tests of making a task from another: the ⋯ menu of a row, a card, and the detail panel, and the draft.
+"""E2E tests of making a task from another: the ⋯ of a row and a card, the copy icon of the detail panel, the draft.
 
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
@@ -67,7 +67,7 @@ def test_the_draft_from_a_row_is_created_at_the_bottom_and_opened_to_read(
     expect(page.locator("#edit-due")).to_have_value("2026-11-30")
     expect(page.locator("#edit-status")).to_have_value("todo")
     expect(page.locator("#edit-save")).to_have_text("作成")
-    for hidden in ("#detail-edit", "#detail-menu", "#edit-reason-field", "#detail-view", "#history", "#log-form"):
+    for hidden in ("#detail-edit", "#detail-base", "#edit-reason-field", "#detail-view", "#history", "#log-form"):
         expect(page.locator(hidden)).to_be_hidden()
 
     page.locator("#edit-title").fill("月次の報告（12 月）")
@@ -123,7 +123,7 @@ def test_a_click_on_a_menu_closes_the_menu_open_in_another_row(page: Page, serve
 
 
 def test_the_draft_opens_from_a_card_and_from_the_detail_panel(page: Page, server: str, source: int) -> None:
-    """A card's ⋯ and the ⋯ in the detail panel's heading open the draft too."""
+    """A card's ⋯ and the copy icon in the detail panel's heading open the draft too."""
     page.goto(f"{server}#kanban")
     base_on(card(page, "todo", source))
 
@@ -132,7 +132,7 @@ def test_the_draft_opens_from_a_card_and_from_the_detail_panel(page: Page, serve
     card(page, "todo", 2).locator(".card-title").click()
     page.locator("#confirm-proceed").click()  # the draft is discarded
     expect(page.locator("#detail-title")).to_have_text("2 ほかのタスク")
-    base_on(page.locator("#detail-menu"))
+    page.locator("#detail-base").click()
 
     expect(page.locator("#detail-title")).to_have_text("新しいタスク（2 をもとに）")
     expect(page.locator("#edit-title")).to_have_value("ほかのタスク")

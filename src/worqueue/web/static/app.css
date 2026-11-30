@@ -239,6 +239,12 @@ button.label {
   color: CanvasText;
 }
 
+/* 閉じる of the detail panel turns its lines red on hover (no fill: closing the panel destroys nothing, and a red
+   fill would look like the discard button of a confirmation, button.danger). */
+#detail-close:hover {
+  color: var(--danger);
+}
+
 /* Fades instead of `color: GrayText` (as #edit-save:disabled): GrayText is about the same gray as --muted, so the
    button would look the same whether it can be pressed or not. */
 .icon-button:disabled,
@@ -424,17 +430,36 @@ details.task-menu > .menu-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   font-size: 12px;
   color: var(--muted);
 }
 
+/* The picker, and under it the chips picked: their number moves neither the picker nor the height of the field. */
 .chip-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   color: CanvasText;
   font-size: 14px;
+}
+
+/* The chips picked in one line, scrolled sideways when they are wider than the field; hidden without any. */
+.chip-scroll {
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.chip-scroll .labels,
+.chip-scroll .dependencies {
+  flex-wrap: nowrap;
+}
+
+.chip-scroll:not(:has(.label, .dependency)) {
+  display: none;
 }
 
 .links,
@@ -447,16 +472,48 @@ details.task-menu > .menu-body {
   list-style: none;
 }
 
+/* A link in one line: its text cut with … when too long, and a local one's icon buttons right after it. */
 .links li {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .links a,
 .link-name {
-  overflow-wrap: anywhere;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Smaller than the other icon buttons, about the height of the text. */
+.links .icon-button {
+  flex-shrink: 0;
+  padding: 2px;
+}
+
+.links .icon-button > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.links .link-remove {
+  flex-shrink: 0;
+  margin-left: 6px;
+}
+
+/* The widths the links of the label panel and the label editor are cut at: a popup and a table cell grow to fit
+   what they hold. */
+#label-panel {
+  max-width: 320px;
+}
+
+.label-editor .links {
+  max-width: 480px;
 }
 
 .link-field {
@@ -589,7 +646,7 @@ button.danger {
 
 .detail-fields {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 4px 12px;
   margin: 12px 0;
   font-size: 14px;

@@ -3,8 +3,8 @@
 // dependencies, and the cycles found (their back edges drawn apart and named above the graph).
 
 import { isClosed } from "./status.js";
+import { svgElement } from "./svg.js";
 
-const SVG = "http://www.w3.org/2000/svg";
 const NODE_WIDTH = 220;
 const NODE_HEIGHT = 56;
 const COLUMN_GAP = 80;
@@ -144,13 +144,6 @@ export function createGraph(root, { onOpen }) {
 // Returns the top left corner of a node.
 function cornerOf(node) {
   return { x: MARGIN + node.column * (NODE_WIDTH + COLUMN_GAP), y: MARGIN + node.row * (NODE_HEIGHT + ROW_GAP) };
-}
-
-// Returns an SVG element with its attributes.
-function svgElement(name, attributes = {}) {
-  const element = document.createElementNS(SVG, name);
-  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
-  return element;
 }
 
 // Returns the SVG of a graph of layoutGraph: the arrowheads, the edges (under the nodes), and the nodes.

@@ -104,6 +104,43 @@ def test_edit_cancel_and_save_switch_between_the_modes(page: Page, server: str, 
     expect(page.locator("#error")).to_be_hidden()
 
 
+def test_the_heading_has_the_icon_buttons_edit_base_and_close(page: Page, server: str, data: Path, now: datetime) -> None:
+    """To read, the heading has only icons (編集, このタスクをもとに作る, 閉じる); to edit, only 閉じる."""
+    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    open_task(page, server, 1)
+    buttons = page.locator(".detail-actions > button:visible")
+    names = ["編集", "このタスクをもとに作る", "閉じる"]
+
+    expect(buttons).to_have_count(3)
+    for index, name in enumerate(names):
+        expect(buttons.nth(index)).to_have_attribute("aria-label", name)
+        expect(buttons.nth(index)).to_have_attribute("title", name)
+        expect(buttons.nth(index)).to_have_text("")
+        expect(buttons.nth(index).locator("svg")).to_have_count(1)
+    expect(page.locator("#detail .task-menu")).to_have_count(0)
+
+    page.click("#detail-edit")
+    expect(buttons).to_have_count(1)
+    expect(buttons.first).to_have_id("detail-close")
+    page.click("#edit-cancel")
+    expect(buttons).to_have_count(3)
+
+
+def test_close_turns_red_on_hover_and_the_other_icons_do_not(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The lines of 閉じる turn --danger on hover; those of 編集 do not."""
+    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    open_task(page, server, 1)
+    danger = "rgb(207, 34, 46)"
+
+    assert style(page.locator("#detail-close"), "color") != danger
+    page.hover("#detail-close")
+    assert style(page.locator("#detail-close"), "color") == danger
+    page.hover("#detail-edit")
+    assert style(page.locator("#detail-edit"), "color") != danger
+
+
 def test_an_error_of_the_input_keeps_the_form_and_what_was_typed(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:

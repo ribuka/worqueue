@@ -100,14 +100,23 @@
       <div class="detail-head">
         <h2 id="detail-title"></h2>
         <div class="detail-actions">
-          <button id="detail-close" type="button">閉じる</button>
-          <details id="detail-menu" class="menu task-menu">
-            <summary aria-label="メニュー">⋯</summary>
-            <div class="menu-body">
-              <button class="menu-item" type="button">このタスクをもとに作る</button>
-            </div>
-          </details>
-          <button id="detail-edit" type="button">編集</button>
+          <button id="detail-edit" type="button" class="icon-button" aria-label="編集" title="編集">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/>
+              <path d="M9.5 4 12 6.5"/>
+            </svg>
+          </button>
+          <button id="detail-base" type="button" class="icon-button" aria-label="このタスクをもとに作る" title="このタスクをもとに作る">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>
+              <path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>
+            </svg>
+          </button>
+          <button id="detail-close" type="button" class="icon-button" aria-label="閉じる" title="閉じる">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8"/>
+            </svg>
+          </button>
         </div>
       </div>
       <div id="detail-view">
@@ -143,7 +152,6 @@
         <div class="wide chip-field">
           <span>依存先</span>
           <div class="chip-row">
-            <span id="edit-depends-chips"></span>
             <details id="edit-depends-menu" class="menu">
               <summary id="edit-depends">依存先を編集</summary>
               <div class="menu-body picker">
@@ -151,12 +159,12 @@
                 <ul class="picker-list"></ul>
               </div>
             </details>
+            <span id="edit-depends-chips" class="chip-scroll"></span>
           </div>
         </div>
         <div class="wide chip-field">
           <span>ラベル</span>
           <div class="chip-row">
-            <span id="edit-labels-chips"></span>
             <details id="edit-labels-menu" class="menu">
               <summary id="edit-labels">ラベルを編集</summary>
               <div class="menu-body picker">
@@ -165,6 +173,7 @@
                 <ul class="picker-list"></ul>
               </div>
             </details>
+            <span id="edit-labels-chips" class="chip-scroll"></span>
           </div>
         </div>
         <div class="wide link-field">

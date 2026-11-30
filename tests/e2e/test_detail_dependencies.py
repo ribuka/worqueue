@@ -190,3 +190,30 @@ def test_a_cycle_shows_the_server_error_and_writes_nothing(page: Page, server: s
     expect(page.locator("#edit-form")).to_be_visible()
     expect(chips(page)).to_have_text(["#1 設計"])
     assert (data / "tasks" / "2.md").read_bytes() == before
+
+
+def test_many_dependencies_are_in_one_line_under_the_picker_scrolled_sideways(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Eight long dependencies stay in one line under 依存先を編集, scroll sideways, and widen neither field nor panel."""
+    make(data, now, *(f"とても長いタイトルの依存先のタスク {i}" for i in range(8)), "依存する")
+    set_dependencies(data, 9, tuple(range(1, 9)))
+    open_editing(page, server, 9)
+    expect(chips(page)).to_have_count(8)
+
+    tops = {*chips(page).evaluate_all("(chips) => chips.map((chip) => chip.getBoundingClientRect().top)")}
+    assert len(tops) == 1
+    assert tops.pop() >= page.locator("#edit-depends").evaluate("(e) => e.getBoundingClientRect().bottom")
+    assert page.locator("#edit-depends-chips").evaluate("(e) => e.scrollWidth > e.clientWidth")
+    detail = page.locator("#detail")
+    assert detail.evaluate("(e) => getComputedStyle(e).width") == "420px"
+    assert detail.evaluate("(e) => e.scrollWidth <= e.clientWidth")
+
+
+def test_the_chips_of_no_dependency_are_hidden(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Without a dependency, the place of the chips is not shown."""
+    make(data, now, "ひとつ")
+    open_editing(page, server, 1)
+
+    expect(page.locator("#edit-depends")).to_be_visible()
+    expect(page.locator("#edit-depends-chips")).to_be_hidden()

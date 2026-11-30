@@ -1,5 +1,4 @@
-// The ⋯ menu of a task (on its row, its card, and the detail panel's heading), whose one item makes a new task
-// from it.
+// The ⋯ menu of a task (on its row and its card), whose one item makes a new task from it.
 
 // Returns a new ⋯ menu (`details.menu.task-menu`), wired by wireTaskMenu.
 export function taskMenu(onBase) {
@@ -23,7 +22,7 @@ export function taskMenu(onBase) {
 
 // Wires a ⋯ menu: a click inside it never reaches the row or card around it, and このタスクをもとに作る closes it and
 // runs `onBase()`.
-export function wireTaskMenu(menu, onBase) {
+function wireTaskMenu(menu, onBase) {
   menu.addEventListener("click", (event) => event.stopPropagation());
   menu.querySelector(".menu-item").addEventListener("click", () => {
     menu.open = false;
