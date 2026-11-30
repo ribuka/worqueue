@@ -240,6 +240,22 @@ def test_a_task_has_the_html_of_its_body_and_history(client: TestClient) -> None
     assert response["history_html"] == "<ul>\n<li>2026-11-24 09:10 作成</li>\n</ul>\n"
 
 
+def test_only_the_checkboxes_of_the_body_can_be_checked(client: TestClient, data: Path) -> None:
+    """The body's checkboxes have the line of their item in ``body``; those of the history are disabled."""
+    add(client, "タスク", body="手順\n\n- [ ] a")
+    task = read_task(data, 1)
+    write_task(data, replace(task, markdown=f"{task.markdown}\n- [ ] 履歴の項目"))
+
+    response = client.get("/api/tasks/1").json()
+
+    assert response["body"].split("\n")[2] == "- [ ] a"
+    assert 'data-line="2"' in response["body_html"]
+    assert "disabled" not in response["body_html"]
+    assert "task-list-item-checkbox" in response["history_html"]
+    assert "disabled" in response["history_html"]
+    assert "data-line" not in response["history_html"]
+
+
 def test_a_task_has_its_dependencies_with_their_titles_and_statuses(client: TestClient, data: Path) -> None:
     """``dependencies`` follows ``depends_on``, with null title and status for one without a file."""
     for title in ("a", "b", "c"):

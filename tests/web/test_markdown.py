@@ -1,5 +1,7 @@
 """Tests of turning a task's Markdown into HTML."""
 
+import re
+
 import pytest
 
 from worqueue.web.markdown import render_markdown
@@ -54,3 +56,162 @@ def test_a_bare_url_is_not_a_link() -> None:
 def test_empty_text_is_empty_html() -> None:
     """Empty Markdown gives empty HTML."""
     assert render_markdown("") == ""
+
+
+def test_a_newline_in_a_paragraph_is_a_line_break() -> None:
+    """A single newline breaks the line, as in GitHub's issues."""
+    assert render_markdown("一行目\n二行目") == "<p>一行目<br />\n二行目</p>\n"
+
+
+def checkboxes(html: str) -> list[str]:
+    """Return the ``<input>`` tags of ``html``."""
+    return re.findall(r"<input [^>]*>", html)
+
+
+def test_a_task_list_has_checkboxes_with_github_classes() -> None:
+    """``[ ]`` is an unchecked box, ``[x]`` and ``[X]`` checked ones, and the marks are gone."""
+    html = render_markdown("- [ ] a\n- [x] b\n- [X] c")
+
+    assert '<ul class="contains-task-list">' in html
+    assert html.count('<li class="task-list-item">') == 3
+    boxes = checkboxes(html)
+    assert len(boxes) == 3
+    assert all('type="checkbox"' in box and 'class="task-list-item-checkbox"' in box for box in boxes)
+    assert ["checked" in box for box in boxes] == [False, True, True]
+    assert "[ ]" not in html
+    assert "[x]" not in html
+    assert "[X]" not in html
+
+
+@pytest.mark.parametrize(
+    ("text", "item"),
+    [
+        ("1. [ ] a", '<ol class="contains-task-list">\n<li class="task-list-item">'),
+        ("1) [ ] a", '<ol class="contains-task-list">\n<li class="task-list-item">'),
+        ("* [ ] a", '<ul class="contains-task-list">\n<li class="task-list-item">'),
+        ("- a\n  - [ ] b", '<ul class="contains-task-list">\n<li class="task-list-item">'),
+        ("> - [ ] a", '<blockquote>\n<ul class="contains-task-list">\n<li class="task-list-item">'),
+        ("- [ ]\ta", '<ul class="contains-task-list">\n<li class="task-list-item">'),
+    ],
+    ids=["ordered", "ordered-paren", "asterisk", "nested", "in-a-quote", "tab"],
+)
+def test_task_list_items_are_found_in_any_list(text: str, item: str) -> None:
+    """Items of ordered lists, nested lists, and lists in a quote are task list items too."""
+    html = render_markdown(text)
+
+    assert item in html
+    assert len(checkboxes(html)) == 1
+
+
+def test_the_text_after_the_mark_is_markdown() -> None:
+    """What follows the checkbox is converted as Markdown."""
+    html = render_markdown("- [ ] **太字**")
+
+    assert re.search(r'<li class="task-list-item"><input [^>]*> <strong>太字</strong></li>', html)
+
+
+def test_a_list_may_mix_task_items_and_others() -> None:
+    """An item without the mark stays a plain item in a task list."""
+    html = render_markdown("- [ ] a\n- b")
+
+    assert '<ul class="contains-task-list">' in html
+    assert "<li>b</li>" in html
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        ("- [ ]", "<li>[ ]</li>"),
+        ("- [ ]a", "<li>[ ]a</li>"),
+        ("- [-] a", "<li>[-] a</li>"),
+        ("- a [ ] b", "<li>a [ ] b</li>"),
+        ("```\n- [ ] a\n```", "<pre><code>- [ ] a\n</code></pre>"),
+        ("[ ] a", "<p>[ ] a</p>"),
+    ],
+    ids=["no-text", "no-space", "other-mark", "not-first", "code-block", "not-a-list"],
+)
+def test_other_brackets_are_not_task_list_items(text: str, html: str) -> None:
+    """A mark without text, space, or list, another mark, a mark later in the item, and code stay as text."""
+    rendered = render_markdown(text)
+
+    assert html in rendered
+    assert "<input" not in rendered
+    assert "task-list" not in rendered
+
+
+def test_checkboxes_are_disabled_unless_checkable() -> None:
+    """By default a checkbox is disabled and has no ``data-line``."""
+    (box,) = checkboxes(render_markdown("- [ ] a"))
+
+    assert "disabled" in box
+    assert "data-line" not in box
+
+
+@pytest.mark.parametrize(
+    ("text", "lines"),
+    [
+        ("本文\n\n- [ ] a", ["2"]),
+        ("- [ ] a\n- [x] b", ["0", "1"]),
+        ("前\n\n> 引用\n>\n> - [ ] a", ["4"]),
+        ("- a\n  - [ ] b\n\n1. [ ] c", ["1", "3"]),
+    ],
+    ids=["after-a-paragraph", "two-items", "in-a-quote", "nested-and-ordered"],
+)
+def test_checkable_checkboxes_have_the_line_of_their_item(text: str, lines: list[str]) -> None:
+    """With ``checkable``, a checkbox is enabled and ``data-line`` is the index of its line in ``text``."""
+    html = render_markdown(text, checkable=True)
+
+    assert re.findall(r'data-line="(\d+)"', html) == lines
+    assert len(checkboxes(html)) == len(lines)
+    assert "disabled" not in html
+
+
+
+@pytest.mark.parametrize(
+    ("mark", "kind", "title"),
+    [
+        ("NOTE", "note", "Note"),
+        ("TIP", "tip", "Tip"),
+        ("IMPORTANT", "important", "Important"),
+        ("WARNING", "warning", "Warning"),
+        ("CAUTION", "caution", "Caution"),
+        ("note", "note", "Note"),
+    ],
+    ids=["note", "tip", "important", "warning", "caution", "lowercase"],
+)
+def test_an_alert_is_a_div_with_a_title_and_an_icon(mark: str, kind: str, title: str) -> None:
+    """A quote that starts with ``[!<kind>]`` alone on its line is GitHub's alert, without the mark."""
+    html = render_markdown(f"> [!{mark}]\n> 中身")
+
+    assert re.fullmatch(
+        rf'<div class="markdown-alert markdown-alert-{kind}">\n'
+        rf'<p class="markdown-alert-title"><svg class="markdown-alert-icon" [^>]*>.*</svg>{title}</p>\n'
+        r"<p>中身</p>\n</div>\n",
+        html,
+    )
+    assert "[!" not in html
+
+
+def test_the_line_of_the_mark_alone_in_its_paragraph_goes_with_its_paragraph() -> None:
+    """``> [!NOTE]`` then an empty line in the quote leaves no empty paragraph; the blocks after are converted."""
+    html = render_markdown("> [!NOTE]  \n>\n> 文\n>\n> - a")
+
+    assert re.fullmatch(
+        r'<div class="markdown-alert markdown-alert-note">\n<p class="markdown-alert-title">.*</p>\n'
+        r"<p>文</p>\n<ul>\n<li>a</li>\n</ul>\n</div>\n",
+        html,
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["> [!NOTE] 文", "> [!NOTE]", "> [!INFO]\n> 文", "- > [!NOTE]\n  > 文", "> > [!NOTE]\n> > 文"],
+    ids=["text-on-the-line", "nothing-after", "other-kind", "in-a-list", "in-a-quote"],
+)
+def test_other_quotes_are_not_alerts(text: str) -> None:
+    """A mark with text after it, without content, of another kind, or not at the top level leaves a quote."""
+    html = render_markdown(text)
+
+    assert "<blockquote>" in html
+    assert "[!" in html
+    assert "markdown-alert" not in html

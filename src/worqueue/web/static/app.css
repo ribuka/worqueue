@@ -608,13 +608,62 @@ button.danger {
   overflow: auto;
 }
 
-/* The HTML of a body or a history (Markdown): headings smaller than the panel's own. */
+/* The body in a frame, which tells it from the history after it. */
+#detail-body {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* The HTML of a body or a history (Markdown), drawn as GitHub's .markdown-body, made smaller for the panel. */
 .markdown {
+  --markdown-rule: light-dark(#d1d9e0, #3d444d);
+  --markdown-stripe: light-dark(#f6f8fa, #151b23);
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 16px 0 8px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.markdown :is(h1, h2) {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+
+.markdown h1 {
+  font-size: 20px;
+}
+
+.markdown h2 {
+  font-size: 18px;
+}
+
+.markdown h3 {
+  font-size: 16px;
+}
+
+.markdown h4 {
+  font-size: 14px;
+}
+
+.markdown :is(h5, h6) {
+  font-size: 13px;
+}
+
+.markdown h6 {
+  color: var(--muted);
+}
+
+.markdown :is(p, ul, ol, pre, blockquote, table, .markdown-alert) {
+  margin: 0 0 12px;
+}
+
+/* After the margins above, which they override. */
 .markdown > :first-child {
   margin-top: 0;
 }
@@ -623,60 +672,145 @@ button.danger {
   margin-bottom: 0;
 }
 
-.markdown :is(h1, h2, h3, h4, h5, h6) {
-  margin: 12px 0 4px;
-  font-size: 14px;
-}
-
-.markdown h1 {
-  font-size: 15px;
-}
-
-.markdown :is(p, ul, ol, pre, blockquote, table) {
-  margin: 0 0 8px;
+.markdown hr {
+  height: 0.25em;
+  padding: 0;
+  margin: 16px 0;
+  border: 0;
+  background: var(--markdown-rule);
 }
 
 .markdown :is(ul, ol) {
-  padding-left: 20px;
+  padding-left: 2em;
+}
+
+.markdown li + li {
+  margin-top: 0.25em;
+}
+
+.markdown :is(ul, ol) ol {
+  list-style-type: lower-roman;
+}
+
+.markdown :is(ul, ol) :is(ul, ol) ol {
+  list-style-type: lower-alpha;
+}
+
+.markdown .task-list-item {
+  list-style-type: none;
+}
+
+.markdown .task-list-item-checkbox {
+  margin: 0 0.2em 0.25em -1.4em;
+  vertical-align: middle;
+}
+
+.markdown .task-list-item-checkbox:not(:disabled) {
+  cursor: pointer;
+}
+
+.markdown blockquote {
+  padding: 0 1em;
+  border-left: 0.25em solid var(--markdown-rule);
+  color: var(--muted);
 }
 
 .markdown code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: light-dark(#eff1f3, #2d333b);
+  padding: 0.2em 0.4em;
+  border-radius: 6px;
+  background: light-dark(#818b981f, #656c7633);
   font-family: ui-monospace, monospace;
-  font-size: 13px;
+  font-size: 85%;
 }
 
 .markdown pre {
-  padding: 8px;
+  padding: 12px;
   overflow: auto;
   border-radius: 6px;
-  background: light-dark(#f6f8fa, #22272e);
+  background: var(--markdown-stripe);
+  font-size: 85%;
+  line-height: 1.45;
 }
 
 .markdown pre code {
   padding: 0;
   background: none;
-}
-
-.markdown blockquote {
-  padding: 0 8px;
-  border-left: 3px solid var(--border);
-  color: var(--muted);
+  font-size: 100%;
 }
 
 .markdown table {
   border-collapse: collapse;
 }
 
+.markdown th {
+  font-weight: 600;
+}
+
 .markdown :is(th, td) {
-  padding: 2px 8px;
-  border: 1px solid var(--border);
+  padding: 6px 13px;
+  border: 1px solid var(--markdown-rule);
+}
+
+.markdown tbody tr:nth-child(2n) {
+  background: var(--markdown-stripe);
+}
+
+.markdown img {
+  max-width: 100%;
 }
 
 .markdown a {
   color: light-dark(#0969da, #4493f8);
+}
+
+/* GitHub's alerts (> [!NOTE] and the like): a bar and a title in the color of their kind. */
+.markdown-alert {
+  padding: 8px 16px;
+  border-left: 0.25em solid var(--alert);
+}
+
+.markdown-alert-note {
+  --alert: light-dark(#0969da, #4493f8);
+}
+
+.markdown-alert-tip {
+  --alert: light-dark(#1a7f37, #3fb950);
+}
+
+.markdown-alert-important {
+  --alert: light-dark(#8250df, #ab7df8);
+}
+
+.markdown-alert-warning {
+  --alert: light-dark(#9a6700, #d29922);
+}
+
+.markdown-alert-caution {
+  --alert: light-dark(#d1242f, #f85149);
+}
+
+.markdown .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--alert);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.markdown-alert-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.markdown .markdown-alert > :first-child {
+  margin-top: 0;
+}
+
+.markdown .markdown-alert > :last-child {
+  margin-bottom: 0;
 }
 
 [hidden] {
