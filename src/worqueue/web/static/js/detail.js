@@ -89,8 +89,8 @@ export function createDetail(run, showError) {
   let draft = null; // the draft shown instead: {basedOn}
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
-  // Whether a write of the panel is running: a checkbox of the body does nothing meanwhile.
-  let writing = false;
+  // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
+  let writes = 0;
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError, drawSave);
   const dependencies = createDependencyField(
     field("edit-depends-menu"),
@@ -248,18 +248,18 @@ export function createDetail(run, showError) {
   // Runs a write of the panel that sends the unsaved fields `sent`, after asking when the others would be lost by
   // the reading after it; then reads the panel again whatever was typed (the write was made from the panel).
   async function write(action, sent) {
-    writing = true;
+    writes++;
     try {
       if (await mayDiscard(sent)) await run(action, reload);
     } finally {
-      writing = false;
+      writes--;
     }
   }
 
   // Sends the body with the task list item of the checkbox `box` (its line in `data-line`) checked or unchecked;
   // the box is drawn again by the reading after the write. Does nothing while a write runs.
   function toggleBox(box) {
-    if (writing) return;
+    if (writes > 0) return;
     const body = toggleTaskBox(current.initial.body, Number(box.dataset.line));
     if (body !== null) write(() => editTask(current.id, { version: current.version, body }), []);
   }

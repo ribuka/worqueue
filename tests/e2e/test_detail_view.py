@@ -8,7 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Request, Route, expect
 
 from worqueue.store.ops import NewTask, add_task
 from worqueue.store.task import body_of, read_task, write_task
@@ -192,6 +192,36 @@ def test_a_checkbox_asks_before_discarding_an_unsaved_entry(page: Page, server: 
     expect(page.locator("#log-content")).to_have_value("打ちかけ")
     expect(page.locator("#detail-body .task-list-item-checkbox")).not_to_be_checked()
     assert (data / "tasks" / "1.md").read_bytes() == before
+
+
+def test_a_checkbox_does_nothing_while_any_write_of_the_panel_runs(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """With two entries being sent, the end of one does not let a checkbox send the body while the other runs."""
+    add_task(data, NewTask(title="タスク", kind="implement", body="- [ ] 一つ目"), now)
+    open_task(page, server, 1)
+    held: list[Route] = []
+    page.route("**/api/tasks/1/log", lambda route: held.append(route))
+    edits: list[Request] = []
+    page.on("request", lambda request: edits.append(request) if request.method == "PATCH" else None)
+    page.fill("#log-content", "一回目")
+    page.click("#log-submit")
+    page.click("#log-submit")
+    for _ in range(100):
+        if len(held) == 2:
+            break
+        page.wait_for_timeout(50)
+    assert len(held) == 2
+
+    held[0].continue_()
+    expect(page.locator("#history")).to_contain_text("一回目")
+    page.locator("#detail-body .task-list-item-checkbox").click()
+    page.wait_for_timeout(300)
+
+    assert edits == []
+    assert body_of(read_task(data, 1).markdown) == "- [ ] 一つ目"
+    held[1].continue_()
+    expect(page.locator("#error")).to_be_visible()  # the second entry was sent at the version before the first
 
 
 def test_a_checkbox_of_the_history_is_disabled(page: Page, server: str, data: Path, now: datetime) -> None:
