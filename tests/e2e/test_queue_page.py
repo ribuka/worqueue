@@ -1,5 +1,7 @@
-"""E2E tests of the queue page: add, drag to reorder, edit, log, done, and a stale save."""
+"""E2E tests of the queue page: add (opening the task to edit), drag to reorder, edit, log, done, and a stale save."""
 
+import json
+import re
 from datetime import date, datetime
 from pathlib import Path
 
@@ -8,17 +10,24 @@ from playwright.sync_api import Locator, Page, Route, expect
 
 from worqueue.store.ops import NewTask, TaskEdit, add_task, edit_task
 from worqueue.store.queue import read_queue
-from worqueue.store.task import read_task
+from worqueue.store.task import body_of, read_task
 
 pytestmark = pytest.mark.e2e
 
 
 def add_on_page(page: Page, title: str, kind: str = "implement") -> None:
-    """Add a task with the add form and wait for its row."""
+    """Add a task with the add form and wait for its row, and for the detail panel to open it in the edit mode."""
     page.fill("#add-title", title)
     page.select_option("#add-kind", kind)
     page.click("#add-submit")
     expect(page.locator("#queue li", has_text=title)).to_have_count(1)
+    expect_opened_to_edit(page, rf"\d+ {re.escape(title)}")
+
+
+def expect_opened_to_edit(page: Page, title: str) -> None:
+    """Expect the detail panel to show the task whose heading matches ``title`` (a regex) in the edit mode."""
+    expect(page.locator("#detail-title")).to_have_text(re.compile(f"^{title}$"))
+    expect(page.locator("#edit-form")).to_be_visible()
 
 
 def row(page: Page, task_id: int) -> Locator:
@@ -40,7 +49,8 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, serve
     assert read_queue(data) == [2, 1]
 
     row(page, 1).click()
-    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#detail-title")).to_have_text("1 一つ目")
+    expect(page.locator("#detail-view")).to_be_visible()
     page.click("#detail-edit")
     page.select_option("#edit-status", "doing")
     page.fill("#edit-reason", "着手")
@@ -67,7 +77,7 @@ def test_saving_a_task_changed_after_opening_it_shows_an_error(
     page.goto(server)
     add_on_page(page, "タスク")
     row(page, 1).click()
-    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#detail-view")).to_be_visible()
     edit_task(data, 1, TaskEdit(title="CLI で変えた"), None, now)
     after = (data / "tasks" / "1.md").read_bytes()
 
@@ -109,6 +119,7 @@ def test_a_late_read_of_another_task_does_not_replace_the_open_one(page: Page, s
 
     row(page, 2).click()
     expect(page.locator("#detail-title")).to_have_text("2 二つ目")
+    expect(page.locator("#detail-view")).to_be_visible()
     page.click("#detail-edit")
     page.fill("#edit-title", "入力中")
     held[0].continue_()
@@ -124,7 +135,7 @@ def test_a_late_read_does_not_reopen_a_closed_panel(page: Page, server: str) -> 
     add_on_page(page, "一つ目")
     add_on_page(page, "二つ目")
     row(page, 2).click()
-    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#detail-view")).to_be_visible()
     held = hold_task_reads(page, 1)
     row(page, 1).click()
     wait_held(page, held)
@@ -148,3 +159,152 @@ def test_a_row_shows_the_title_and_its_chips_over_a_line_of_details(
     expect(item.locator(".issue-head .label")).to_have_text(["バグ", "画面"])
     expect(item.locator(".issue-meta")).to_have_text("#1 · ID 1 · todo · 実装 · me · 期限 2026-12-01")
     expect(item.locator(".issue-meta .status-todo")).to_have_text("todo")
+
+
+def test_a_task_added_by_the_button_opens_in_the_edit_mode_with_the_focus_on_the_body(page: Page, server: str) -> None:
+    """追加 opens the task it creates in the detail panel, in the edit mode with no change, to go on writing it."""
+    page.goto(server)
+    page.fill("#add-title", "新しいタスク")
+    page.click("#add-submit")
+
+    expect(row(page, 1)).to_have_count(1)
+    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#detail-title")).to_have_text("1 新しいタスク")
+    expect(page.locator("#edit-form")).to_be_visible()
+    expect(page.locator("#detail-view")).to_be_hidden()
+    expect(page.locator("#detail-edit")).to_be_hidden()
+    expect(page.locator("#edit-save")).to_be_disabled()
+    expect(page.locator("#edit-body")).to_be_focused()
+    expect(page.locator("#add-title")).to_have_value("")
+
+
+def test_a_task_added_by_enter_opens_in_the_edit_mode(page: Page, server: str) -> None:
+    """Enter in the add form's title opens the task it creates as 追加 does."""
+    page.goto(server)
+    page.fill("#add-title", "Enter で作る")
+    page.press("#add-title", "Enter")
+
+    expect(row(page, 1)).to_have_count(1)
+    expect_opened_to_edit(page, "1 Enter で作る")
+
+
+def test_the_body_of_an_added_task_is_written_and_saved_from_the_edit_mode(page: Page, server: str, data: Path) -> None:
+    """The body typed right after adding (the focus is on it) is saved by 保存, which shows the task to read."""
+    page.goto(server)
+    add_on_page(page, "本文を書く")
+    expect(page.locator("#edit-body")).to_be_focused()
+    page.keyboard.type("続きの本文")
+    page.click("#edit-save")
+
+    expect(page.locator("#detail-view")).to_be_visible()
+    assert body_of(read_task(data, 1).markdown) == "続きの本文"
+    expect(page.locator("#error")).to_be_hidden()
+
+
+def test_adding_asks_before_discarding_what_the_panel_has_typed(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """編集に戻る sends nothing and keeps both inputs; 破棄して移る creates the task and opens it to edit."""
+    add_task(data, NewTask(title="一つ目", kind="implement"), now)
+    page.goto(server)
+    row(page, 1).click()
+    expect(page.locator("#detail-view")).to_be_visible()
+    page.click("#detail-edit")
+    page.fill("#edit-title", "変えたタイトル")
+    page.fill("#add-title", "二つ目")
+
+    page.click("#add-submit")
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    expect(page.locator("#confirm-proceed")).to_have_text("破棄して移る")
+    page.click("#confirm-back")
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    page.wait_for_load_state("networkidle")
+    assert read_queue(data) == [1]
+    expect(page.locator("#edit-title")).to_have_value("変えたタイトル")
+    expect(page.locator("#add-title")).to_have_value("二つ目")
+
+    page.click("#add-submit")
+    page.click("#confirm-proceed")
+    expect_opened_to_edit(page, "2 二つ目")
+    assert read_queue(data) == [1, 2]
+    assert read_task(data, 1).title == "一つ目"
+
+
+def test_adding_after_an_unchanged_edit_mode_does_not_ask(page: Page, server: str) -> None:
+    """Adding again while the panel shows the last task added with no change opens the new one without the dialog."""
+    page.goto(server)
+    add_on_page(page, "一つ目")
+    page.fill("#add-title", "二つ目")
+    page.click("#add-submit")
+
+    expect_opened_to_edit(page, "2 二つ目")
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+
+
+def test_a_refused_add_shows_the_error_and_leaves_the_panel_closed(page: Page, server: str) -> None:
+    """A 400 for the add is shown in the error bar; the form keeps its input and the panel stays closed."""
+    page.goto(server)
+    page.route(
+        "**/api/tasks",
+        lambda route: route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "断った"}))
+        if route.request.method == "POST"
+        else route.continue_(),
+    )
+    page.fill("#add-title", "断られる")
+    page.click("#add-submit")
+
+    expect(page.locator("#error")).to_contain_text("断った")
+    expect(page.locator("#add-title")).to_have_value("断られる")
+    expect(page.locator("#detail")).to_be_hidden()
+
+
+def hold_adds(page: Page) -> list[Route]:
+    """Hold the page's adds (POST /api/tasks) until the test continues them; return the held requests."""
+    held: list[Route] = []
+    page.route(
+        "**/api/tasks",
+        lambda route: held.append(route) if route.request.method == "POST" else route.continue_(),
+    )
+    return held
+
+
+def test_a_task_opened_while_adding_is_not_replaced_by_the_added_one(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Opening and editing task 1 while the add is answered keeps task 1 and what was typed; the row is added."""
+    add_task(data, NewTask(title="既存", kind="implement"), now)
+    page.goto(server)
+    held = hold_adds(page)
+    page.fill("#add-title", "作る")
+    page.click("#add-submit")
+    wait_held(page, held)
+
+    row(page, 1).click()
+    expect(page.locator("#detail-view")).to_be_visible()
+    page.click("#detail-edit")
+    page.fill("#edit-title", "入力中")
+    held[0].continue_()
+
+    expect(row(page, 2)).to_have_count(1)
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("#detail-title")).to_have_text("1 既存")
+    expect(page.locator("#edit-title")).to_have_value("入力中")
+
+
+def test_a_panel_closed_while_adding_is_not_reopened(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Closing the panel while the add is answered keeps it closed; the row is added."""
+    add_task(data, NewTask(title="既存", kind="implement"), now)
+    page.goto(server)
+    row(page, 1).click()
+    expect(page.locator("#detail-view")).to_be_visible()
+    held = hold_adds(page)
+    page.fill("#add-title", "作る")
+    page.click("#add-submit")
+    wait_held(page, held)
+
+    page.click("#detail-close")
+    held[0].continue_()
+
+    expect(row(page, 2)).to_have_count(1)
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("#detail")).to_be_hidden()

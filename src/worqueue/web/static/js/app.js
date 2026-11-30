@@ -304,7 +304,7 @@ const closedList = createClosedList(document.getElementById("queue"), document.g
 const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail });
 const filterBar = createFilterBar(document.getElementById("filters"), (next) => go({ filter: next }));
 const settings = createSettings(document.getElementById("settings"), { run, showError });
-setUpAddForm(run);
+setUpAddForm(detail.add);
 closeMenusOutside();
 for (const [name, button] of Object.entries(VIEWS)) {
   document.getElementById(button).addEventListener("click", () => go({ view: name }));
