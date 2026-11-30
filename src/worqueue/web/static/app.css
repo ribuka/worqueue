@@ -30,11 +30,20 @@ body {
   padding: 0 16px 16px;
 }
 
+/* The top bar stays at the top of the screen while the page scrolls, so the view can be switched from anywhere.
+   The negative margin and the side padding take it to the screen's edges over the body's side padding,
+   so that the scrolled content does not show beside it; its z-index is above the popups (the .menu-body's 10). */
 .bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 16px;
-  padding: 12px 0;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  background: Canvas;
   border-bottom: 1px solid var(--border);
 }
 
@@ -677,7 +686,7 @@ button.danger {
 .views {
   display: flex;
   gap: 4px;
-  margin: 12px 0 0;
+  margin: 0;
 }
 
 .views button[aria-pressed="true"] {
