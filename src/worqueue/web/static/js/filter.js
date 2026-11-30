@@ -141,7 +141,7 @@ export function createFilterBar(root, onChange) {
   function render(next, { labels, assignees, counts }) {
     filter = next;
     search.value = filter.q ?? "";
-    clear.hidden = !isFiltered(filter);
+    clear.disabled = !isFiltered(filter);
     const count = filter.labels.length;
     labelMenu.querySelector("summary").textContent = count === 0 ? "ラベル" : `ラベル (${count})`;
     picker.render(labels, filter.labels);

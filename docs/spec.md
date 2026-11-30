@@ -611,7 +611,12 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `担当`（`#filter-assignee`）：キュー（`GET /api/queue`）のタスクの担当の名前の順と、`すべて`。1 つ選ぶ。理由：担当の定義のファイルが無いため。閉じたタスクにしか残っていない担当は選べないが受け入れる。
   - `種別`（`#filter-kind`）：`すべて`・`管理`・`実装`。
   - `状態`（`#filter-status`）：open と closed の見出しの下に、それぞれの状態を字下げで並べる（2026-11-29 決定。Issue #29。下の「状態の絞り込み」）。
-  - `条件をクリア`（`#filter-clear`）：条件が 1 つでもあるときだけ出す。すべての条件を外す。
+  - `条件をクリア`（`#filter-clear`）：帯の最後の子（検索の入力が伸びるので右端）に、いつも出す文字の無いアイコンのボタン（`class="icon-button"`、`aria-label` と `title` が `条件をクリア`）。押すとすべての条件を外す。条件が無いとき（`isFiltered` が偽）は `disabled` で押せず、Tab のフォーカスにも入らない（2026-11-30 決定。Issue #59）。
+    - 理由：条件を付け外ししてもボタンが出たり消えたりせず、帯の見た目が動かない。文字のボタンより幅を取らない（ユーザーの要望）。`aria-disabled` でなく `disabled` なのは、押しても `click` が発火しないため。
+    - アイコン：漏斗の右下にバツ。理由：ただのバツは詳細パネルの `閉じる` と紛れる。漏斗で絞り込みの条件を外すことが分かる。
+    - アイコンの描き方：`index.html` に直に書くインラインの `<svg aria-hidden="true">`（`viewBox="0 0 16 16"`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.5"`、`stroke-linecap`・`stroke-linejoin` は `round`。大きさは CSS）。ライブラリ・画像・CDN は使わない。
+    - `.icon-button`（`app.css`。アイコンのボタンで共通）：背景は透明、枠線は透明の 1px、角丸 6px、`padding: 4px`、`line-height: 0`、色は `--muted`、`cursor: pointer`。中の `svg` は 16×16。hover で枠線を `--border`、色を `CanvasText`。
+    - `.icon-button:disabled`（hover でも同じ）：`opacity: 0.35`、`cursor: default`、枠線は透明、色は `--muted`。理由：`#edit-save:disabled` と同じ `color: GrayText` は `--muted`（文字の色の 60%）とほぼ同じ灰色で、押せる状態と見分けにくい。
 - 選択の一覧（ラベル・担当・種別・状態）は `<details class="menu">` の中に置き、外をクリックするか Esc で閉じる（`js/menu.js`）。見出し（`<summary>`）には選んだ数か値を出す（`ラベル (2)`・`担当: 佐藤`・`種別: 管理`・`状態: doing`。状態は既定でも `状態: open`）。理由：素の JS で、開閉と Esc・外のクリックを少ない処理で書ける。
 - 条件は URL の hash に持つ：`#<見方>?<クエリ>`。クエリは `URLSearchParams` で `label`（繰り返し）・`assignee`・`kind`・`status`・`q`・`page`（書くときはこの順。`page` は一覧の閉じたタスクのページ。2026-11-29 決定。Issue #29）。例：`#kanban?label=バグ&label=調査&assignee=佐藤`、一覧なら `#?label=バグ`。
   - 理由：再読み込みやブックマークで同じ絞り込みが開く。見方を hash で持つ決まりとそろう。
@@ -627,7 +632,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 - hash の `status` の値：`closed`・`todo`・`doing`・`waiting`・`done`・`canceled`。無ければ open（既定）。
 - state：`closed`・`done`・`canceled` なら closed、それ以外（無いとき）は open。一覧は state が open ならキュー、closed なら閉じたタスク（上の「Web UI のキューの一覧」の「閉じたタスクの一覧」）。
-- 条件があるか（`条件をクリア` を出すか。`js/filter.js` の `isFiltered`）は、`status` が既定（open）でなければ条件ありとする。`条件をクリア` で open に戻る。見方を変えても条件は残す。
+- 条件があるか（`条件をクリア` を押せるか。`js/filter.js` の `isFiltered`）は、`status` が既定（open）でなければ条件ありとする。`条件をクリア` で open に戻る。見方を変えても条件は残す。
 - `#filter-status` の中身（上から）。どの行も選べるボタン（`.menu-item`）で、選んでいる行に `aria-pressed="true"`（印は `✓ ` を前に付けず背景の色。理由：`✓ done` の印と紛れる）。
 
   ```

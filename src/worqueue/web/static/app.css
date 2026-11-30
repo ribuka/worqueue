@@ -210,6 +210,36 @@ button.label {
   min-width: 200px;
 }
 
+.icon-button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px;
+  line-height: 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.icon-button > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.icon-button:hover {
+  border-color: var(--border);
+  color: CanvasText;
+}
+
+/* Fades instead of `color: GrayText` (as #edit-save:disabled): GrayText is about the same gray as --muted, so the
+   button would look the same whether it can be pressed or not. */
+.icon-button:disabled,
+.icon-button:disabled:hover {
+  opacity: 0.35;
+  cursor: default;
+  border-color: transparent;
+  color: var(--muted);
+}
+
 details.menu {
   position: relative;
 }
