@@ -98,7 +98,8 @@ def test_labels_filter_the_list_with_all_of_them_and_stay_in_the_hash(page: Page
     """A label checked and a chip clicked narrow the list to tasks with both; the count, ratio, and reload follow."""
     open_page(page, server)
     expect(page.locator("#count")).to_have_text("4 件")
-    expect(page.locator("#filter-clear")).to_be_hidden()
+    expect(page.locator("#filter-clear")).to_be_visible()
+    expect(page.locator("#filter-clear")).to_be_disabled()
 
     check_label(page, "バグ")
     expect(page.locator("#filter-label > summary")).to_have_text("ラベル (1)")
@@ -121,8 +122,57 @@ def test_labels_filter_the_list_with_all_of_them_and_stay_in_the_hash(page: Page
     page.click("#filter-clear")
     expect_rows(page, [1, 2, 3, 4])
     expect(page.locator("#count")).to_have_text("4 件")
-    expect(page.locator("#filter-clear")).to_be_hidden()
+    expect(page.locator("#filter-clear")).to_be_visible()
+    expect(page.locator("#filter-clear")).to_be_disabled()
     assert hash_of(page) in ("", "#")
+
+
+def style_of(target: Locator, prop: str) -> str:
+    """Return a computed style property of an element."""
+    return target.evaluate("(el, prop) => getComputedStyle(el)[prop]", prop)
+
+
+@pytest.mark.usefixtures("four")
+def test_the_clear_button_is_an_icon_at_the_right_end_and_is_disabled_without_conditions(
+    page: Page, server: str
+) -> None:
+    """The clear button is always shown as a named icon at the bar's right end, faded and inert until a condition."""
+    open_page(page, server)
+    clear = page.locator("#filter-clear")
+    expect(clear).to_have_attribute("aria-label", "条件をクリア")
+    expect(clear).to_have_attribute("title", "条件をクリア")
+    expect(clear).to_have_class(re.compile(r"\bicon-button\b"))
+    assert clear.inner_text().strip() == ""
+    expect(clear.locator("svg")).to_have_count(1)
+    expect(page.get_by_role("button", name="条件をクリア")).to_have_count(1)
+    assert page.evaluate("document.querySelector('#filters').lastElementChild.id") == "filter-clear"
+    bar = page.locator("#filters").bounding_box()
+    box = clear.bounding_box()
+    assert bar is not None and box is not None
+    assert abs((bar["x"] + bar["width"]) - (box["x"] + box["width"])) <= 1
+
+    expect(clear).to_be_visible()
+    expect(clear).to_be_disabled()
+    assert style_of(clear, "opacity") == "0.35"
+    assert style_of(clear, "cursor") == "default"
+    page.click("#filter-clear", force=True)
+    assert hash_of(page) in ("", "#")
+    expect_rows(page, [1, 2, 3, 4])
+
+    check_label(page, "バグ")
+    expect_rows(page, [1, 2])
+    expect(clear).to_be_enabled()
+    assert style_of(clear, "opacity") == "1"
+    assert style_of(clear, "cursor") == "pointer"
+    clear.click()
+    expect_rows(page, [1, 2, 3, 4])
+    assert hash_of(page) in ("", "#")
+    expect(clear).to_be_disabled()
+    expect(page.locator("#filter-label > summary")).to_have_text("ラベル")
+
+    open_page(page, f"{server}#?status=closed")
+    expect(page.locator("#filter-status > summary")).to_have_text("状態: closed")
+    expect(clear).to_be_enabled()
 
 
 def test_the_status_menu_groups_open_and_closed_with_their_counts(
@@ -149,12 +199,13 @@ def test_the_status_menu_groups_open_and_closed_with_their_counts(
     page.locator("#filter-status .menu-group", has_text="closed").click()
     expect(page.locator("#filter-status > summary")).to_have_text("状態: closed")
     assert hash_of(page) == "#?status=closed"
-    expect(page.locator("#filter-clear")).to_be_visible()
+    expect(page.locator("#filter-clear")).to_be_enabled()
 
     choose(page, "filter-status", "open")
     expect(page.locator("#filter-status > summary")).to_have_text("状態: open")
     assert hash_of(page) in ("", "#")
-    expect(page.locator("#filter-clear")).to_be_hidden()
+    expect(page.locator("#filter-clear")).to_be_visible()
+    expect(page.locator("#filter-clear")).to_be_disabled()
 
     check_label(page, "バグ")
     page.click("#filter-status > summary")

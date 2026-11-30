@@ -74,7 +74,8 @@ def test_the_gear_opens_the_settings_with_every_label(page: Page, server: str, l
     assert hash_of(page) == ""
     expect(page.locator("#queue li")).to_have_count(2)
     expect(page.locator("#filters")).to_be_visible()
-    expect(page.locator("#filter-clear")).to_be_hidden()
+    expect(page.locator("#filter-clear")).to_be_visible()
+    expect(page.locator("#filter-clear")).to_be_disabled()
 
 
 def test_the_settings_without_labels_say_so(page: Page, server: str) -> None:
