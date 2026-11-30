@@ -1291,7 +1291,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - 2 つのジョブは `needs` を付けずに同時に走らせる（2026-12-01 決定、Issue #70）。1 つのジョブで直列に走らせると、所要時間が 2 つの pytest の和になり、`timeout-minutes: 15` に近づいていたため。片方が落ちても、もう片方は最後まで走る。lint が落ちても e2e がランナーの時間を使うが、自分専用のリポジトリなので受け入れる。
   - 準備の 3 手順は、2 つのジョブにそれぞれ書く（YAML のアンカーや再利用のワークフローには切り出さない）。3 手順だけで、そのほうが読みやすいため。準備を変えるときは 2 か所を直す。
   - ruff と ty は 2 秒ほどで終わるので、3 つ目のジョブにはせず `test` に置く（ジョブを分けると準備の時間とランナーが増えるだけのため）。
-  - 所要時間（実行の `createdAt` から `updatedAt` まで）：分ける前は、2026-11-30 の `main` への push の 5 回が中央値 12 分 41 秒（11 分 05 秒〜13 分 13 秒）。うち e2e 以外の pytest が 4〜7 分、e2e が 4〜6 分で、準備は約 15 秒、ruff と ty は約 2 秒。
+  - 所要時間（実行の `createdAt` から `updatedAt` まで）：分ける前は、2026-11-30 の `main` への push の 5 回が中央値 12 分 41 秒（11 分 05 秒〜13 分 13 秒）。うち e2e 以外の pytest が 4〜7 分、e2e が 4〜6 分で、準備は約 15 秒、ruff と ty は約 2 秒。分けた後は 7 分 19 秒（PR #71 の `b4afcea` の実行。`test` が 7 分 13 秒（うち pytest 6 分 50 秒）、`e2e` が 5 分 18 秒（うち pytest 4 分 59 秒）で、長いほうの `test` で決まる）。
   - Python は `uv sync --locked` に任せ、`.python-version` の 3.13 を uv が入れる（`actions/setup-python` は使わない）。`--locked` なので、`uv.lock` が `pyproject.toml` と合っていなければ失敗する。
   - git の設定（`user.name` など）は足さない。テストは `tests/conftest.py` の autouse の fixture で、`WORQUEUE_DATA` を一時ディレクトリにし、git をユーザーの設定から切り離し、コミットする人を環境変数で渡すため。`data/` はチェックアウトに無く、`.githooks` も有効にしない。
 - E2E（2026-11-25 決定）：`tests/e2e`（マーカー `e2e`）が Playwright と、入っている Chrome（`--browser-channel chrome`）で Web UI を操作する。`pyproject.toml` の `addopts` の `-m "not e2e"` で既定の `uv run -m pytest` からは外し、`-m e2e` で走らせる。windows-latest には Chrome が入っている。
