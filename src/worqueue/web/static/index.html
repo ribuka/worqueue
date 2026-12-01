@@ -19,7 +19,13 @@
     <span id="count" class="muted"></span>
     <span id="ratio"></span>
     <span id="suggest-count" class="suggest" hidden></span>
-    <button id="settings-button" type="button" aria-label="設定">⚙</button>
+    <button id="add-button" type="button" class="primary">追加</button>
+    <button id="settings-button" type="button" class="icon-button" aria-label="設定" title="設定">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6.9 1.5h2.2l.4 1.9 1.2.7 1.8-.6 1.1 1.9-1.4 1.3v1.4l1.4 1.3-1.1 1.9-1.8-.6-1.2.7-.4 1.9H6.9l-.4-1.9-1.2-.7-1.8.6-1.1-1.9 1.4-1.3V7.3L1.4 6l1.1-1.9 1.8.6 1.2-.7z"/>
+        <circle cx="8" cy="8" r="2"/>
+      </svg>
+    </button>
   </header>
   <div id="filters" class="filters">
     <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
@@ -51,17 +57,6 @@
   </div>
   <div id="label-links" class="label-links" hidden></div>
   <div id="error" class="error" role="alert" hidden></div>
-
-  <form id="add-form" class="add-form">
-    <input id="add-title" placeholder="タイトル" required>
-    <select id="add-kind" aria-label="種別">
-      <option value="implement">実装</option>
-      <option value="manage">管理</option>
-    </select>
-    <input id="add-assignee" value="me" aria-label="担当" size="8">
-    <input id="add-due" type="date" aria-label="期限">
-    <button id="add-submit" type="submit">追加</button>
-  </form>
 
   <main class="layout">
     <section id="list" class="queue-pane">

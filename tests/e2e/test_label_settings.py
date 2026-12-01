@@ -47,7 +47,7 @@ def write_and_wait(page: Page, button: Locator) -> None:
 
 
 def test_the_gear_opens_the_settings_with_every_label(page: Page, server: str, labels: None) -> None:
-    """⚙ opens #settings without the filter: the filter bar and the add form hide, and every label is a row."""
+    """⚙ opens #settings without the filter: the filter bar and 追加 hide, and every label is a row."""
     page.goto(f"{server}#?label=バグ")
     expect(page.locator("#label-links")).to_be_hidden()
 
@@ -56,7 +56,7 @@ def test_the_gear_opens_the_settings_with_every_label(page: Page, server: str, l
     assert hash_of(page) == "#settings"
     expect(page.locator("#settings")).to_be_visible()
     expect(page.locator("#filters")).to_be_hidden()
-    expect(page.locator("#add-form")).to_be_hidden()
+    expect(page.locator("#add-button")).to_be_hidden()
     expect(page.locator("#list")).to_be_hidden()
     for button in ("#view-list", "#view-board", "#view-graph"):
         expect(page.locator(button)).to_have_attribute("aria-pressed", "false")

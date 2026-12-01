@@ -1,10 +1,10 @@
-"""E2E tests of the top bar: it holds the view buttons and stays at the top of the screen, opaque and edge to edge, while the page scrolls."""
+"""E2E tests of the top bar: it holds the view buttons, 追加, and ⚙, and stays at the top of the screen, opaque and edge to edge, while the page scrolls."""
 
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import FloatRect, Page, expect
 
 from worqueue.store.ops import NewTask, add_task
 
@@ -113,3 +113,59 @@ def test_the_scrolled_top_bar_is_opaque_and_reaches_the_screen_edges(
     assert edges["width"] == edges["clientWidth"]
     assert edges["leftHit"]
     assert edges["rightHit"]
+
+
+def box_of(page: Page, selector: str) -> FloatRect:
+    """Return the box of an element in the viewport."""
+    box = page.locator(selector).bounding_box()
+    assert box is not None
+    return box
+
+
+def test_the_add_button_is_at_the_right_just_left_of_the_settings(page: Page, server: str) -> None:
+    """追加 sits right after the other contents of the bar, with ⚙ right next to it at the end."""
+    page.goto(server)
+
+    expect(page.locator("header.bar > #add-button + #settings-button")).to_have_count(1)
+    add = box_of(page, "#add-button")
+    settings = box_of(page, "#settings-button")
+    for other in ("#view-graph", "#count", "#ratio"):
+        assert box_of(page, other)["x"] + box_of(page, other)["width"] < add["x"]
+    assert add["x"] + add["width"] <= settings["x"]
+    bar = box_of(page, "header.bar")
+    assert settings["x"] + settings["width"] > bar["x"] + bar["width"] - 40
+
+
+def test_the_add_button_is_white_on_green(page: Page, server: str) -> None:
+    """追加 is GitHub's green with white text (here in the light scheme)."""
+    page.emulate_media(color_scheme="light")
+    page.goto(server)
+
+    style = page.evaluate(
+        "(() => { const s = getComputedStyle(document.querySelector('#add-button')); return [s.backgroundColor, s.color]; })()"
+    )
+    assert style == ["rgb(31, 136, 61)", "rgb(255, 255, 255)"]
+
+
+def test_the_settings_button_is_a_gear_icon_without_a_frame(page: Page, server: str) -> None:
+    """⚙ is an icon button (an SVG, no text) with a transparent border and background while not hovered."""
+    page.goto(server)
+
+    button = page.locator("#settings-button")
+    expect(button).to_have_class("icon-button")
+    expect(button.locator("svg")).to_have_count(1)
+    expect(button).to_have_text("")
+    style = page.evaluate(
+        "(() => { const s = getComputedStyle(document.querySelector('#settings-button')); return [s.borderTopColor, s.backgroundColor]; })()"
+    )
+    assert style == ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"]
+
+
+def test_the_settings_button_stays_at_the_right_end_on_the_settings(page: Page, server: str) -> None:
+    """On the settings, where 追加 is hidden, ⚙ is still at the right end of the bar."""
+    page.goto(f"{server}#settings")
+    expect(page.locator("#add-button")).to_be_hidden()
+
+    settings = box_of(page, "#settings-button")
+    bar = box_of(page, "header.bar")
+    assert settings["x"] + settings["width"] > bar["x"] + bar["width"] - 40
