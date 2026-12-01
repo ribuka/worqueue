@@ -14,6 +14,7 @@ import {
   moveTask,
   openLabelLink,
 } from "./api.js";
+import { scrollWhileDragging } from "./autoscroll.js";
 import { createBoard } from "./board.js";
 import { createClosedList } from "./closed.js";
 import { createDetail } from "./detail.js";
@@ -350,6 +351,7 @@ document.getElementById("add-button").addEventListener("click", () =>
   detail.openNew().catch((error) => showError(error.message)),
 );
 closeMenusOutside();
+scrollWhileDragging();
 for (const [name, button] of Object.entries(VIEWS)) {
   document.getElementById(button).addEventListener("click", () => pressView(name, () => hashOf(name, filter)));
 }
