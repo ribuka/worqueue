@@ -119,14 +119,18 @@ export function createDetail(run, showError) {
     onError: (error) => showError(error.message),
   });
 
-  // Shows the task in the panel to read, keeping nothing typed before; does nothing if another task was opened, or
-  // the panel closed, while it was being read, or if `keep()` is true once it has been read.
+  // Shows the task in the panel to read, keeping nothing typed before, at the panel's top unless it is the task shown;
+  // does nothing if another task was opened, or the panel closed, while it was being read, or if `keep()` is true once
+  // it has been read.
   async function open(id, keep = () => false) {
     const mine = ++generation;
     const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
       await getTask(id);
     if (mine !== generation || keep()) return;
     const initial = formFields(task, body);
+    // A reading again of the task shown (after a write) keeps where the panel was scrolled; another task starts at
+    // the panel's top.
+    const again = current?.id === id;
     draft = null;
     current = { id, version, initial, dependsOn };
     field("detail-title").textContent = `${task.id} ${task.title}`;
@@ -148,6 +152,7 @@ export function createDetail(run, showError) {
     field("reopen").hidden = !closed;
     setMode("view");
     panel.hidden = false;
+    if (!again) panel.scrollTop = 0;
   }
 
   // Shows, in place of what the panel showed, the draft of a new task made from task `id` (open or closed): the edit
@@ -163,6 +168,7 @@ export function createDetail(run, showError) {
     fillForm({ ...formFields(task, body), status: DRAFTED }, dependsOn, null);
     setMode("draft");
     panel.hidden = false;
+    panel.scrollTop = 0;
   }
 
   // Shows, in place of what the panel showed, an empty draft of a new task (EMPTY_DRAFT) with the focus on the title.
@@ -174,6 +180,7 @@ export function createDetail(run, showError) {
     fillForm(EMPTY_DRAFT, [], null);
     setMode("draft");
     panel.hidden = false;
+    panel.scrollTop = 0;
     field("edit-title").focus();
   }
 

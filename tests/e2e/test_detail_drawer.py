@@ -33,6 +33,11 @@ def add_many(data: Path, now: datetime) -> None:
         add(data, now, f"タスク {number}")
 
 
+def long_body() -> str:
+    """Return a body taller than the panel."""
+    return "\n\n".join(f"段落 {n}" for n in range(1, 101))
+
+
 def box(locator: Locator) -> dict[str, float]:
     """Return the box of an element in the viewport (``getBoundingClientRect``)."""
     return locator.evaluate(
@@ -126,7 +131,7 @@ def test_a_card_far_down_opens_the_panel_on_the_screen(page: Page, server: str, 
 
 def test_a_long_panel_scrolls_within_itself(page: Page, server: str, data: Path, now: datetime) -> None:
     """A body taller than the panel scrolls within the panel, down to its last controls."""
-    add(data, now, "長い本文", body="\n\n".join(f"段落 {n}" for n in range(1, 101)))
+    add(data, now, "長い本文", body=long_body())
     page.goto(f"{server}#kanban")
     page.locator('#board .card[data-id="1"]').click()
     expect(page.locator("#detail-body")).to_contain_text("段落 100")
@@ -150,3 +155,35 @@ def test_the_panel_follows_a_wrapped_top_bar(page: Page, server: str, data: Path
     open_last_card(page)
 
     assert abs(box(page.locator("#detail"))["top"] - bar_bottom(page) - GAP) <= TOLERANCE
+
+
+def test_another_task_opens_at_the_panels_top(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Opening another long task from a panel scrolled down shows the new task from the panel's top."""
+    add(data, now, "一つ目", body=long_body())
+    add(data, now, "二つ目", body=long_body())
+    page.goto(f"{server}#kanban")
+    page.locator('#board .card[data-id="1"]').click()
+    expect(page.locator("#detail-body")).to_contain_text("段落 100")
+    page.locator("#detail").evaluate("e => { e.scrollTop = e.scrollHeight; }")
+
+    page.locator('#board .card[data-id="2"]').click()
+
+    expect(page.locator("#detail-title")).to_contain_text("二つ目")
+    assert page.locator("#detail").evaluate("e => e.scrollTop") == 0
+    expect(page.locator("#detail-title")).to_be_in_viewport()
+
+
+def test_a_write_keeps_where_the_panel_was_scrolled(page: Page, server: str, data: Path, now: datetime) -> None:
+    """追記 at the panel's bottom reads the task again where the panel was scrolled, not from its top."""
+    add(data, now, "長い本文", body=long_body())
+    page.goto(f"{server}#kanban")
+    page.locator('#board .card[data-id="1"]').click()
+    expect(page.locator("#detail-body")).to_contain_text("段落 100")
+    panel = page.locator("#detail")
+    panel.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+
+    page.locator("#log-content").fill("進めた")
+    page.locator("#log-submit").click()
+
+    expect(page.locator("#history")).to_contain_text("進めた")
+    assert panel.evaluate("e => e.scrollTop") > 0
