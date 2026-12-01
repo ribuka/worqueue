@@ -14,7 +14,6 @@ import {
   moveTask,
   openLabelLink,
 } from "./api.js";
-import { setUpAddForm } from "./addform.js";
 import { createBoard } from "./board.js";
 import { createClosedList } from "./closed.js";
 import { createDetail } from "./detail.js";
@@ -79,7 +78,7 @@ function filterByLabel(name) {
 }
 
 // The views and their buttons. The graph does not narrow by the filter: it hides the filter bar. The settings
-// (opened from the top bar's ⚙, without a button among these) hide the filter bar and the form that adds a task.
+// (opened from the top bar's ⚙, without a button among these) hide the filter bar and the top bar's 追加.
 const VIEWS = { list: "view-list", board: "view-board", graph: "view-graph" };
 
 // Returns whether the view narrows by the filter (the list and the board).
@@ -288,7 +287,7 @@ function showView() {
   }
   document.getElementById("settings").hidden = view !== "settings";
   document.getElementById("filters").hidden = !filtersView();
-  document.getElementById("add-form").hidden = view === "settings";
+  document.getElementById("add-button").hidden = view === "settings";
   drawFilters();
   loadView().catch((error) => showError(error.message));
   if (view === "settings") settings.show(edit).catch((error) => showError(error.message));
@@ -347,7 +346,9 @@ const closedList = createClosedList(document.getElementById("queue"), document.g
 const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail });
 const filterBar = createFilterBar(document.getElementById("filters"), (next) => go({ filter: next }));
 const settings = createSettings(document.getElementById("settings"), { run, showError });
-setUpAddForm(detail.add);
+document.getElementById("add-button").addEventListener("click", () =>
+  detail.openNew().catch((error) => showError(error.message)),
+);
 closeMenusOutside();
 for (const [name, button] of Object.entries(VIEWS)) {
   document.getElementById(button).addEventListener("click", () => pressView(name, () => hashOf(name, filter)));

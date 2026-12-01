@@ -11,6 +11,9 @@
   --dirty: light-dark(#fff3b0, #5c4b00);
   /* A button that discards what was typed: read in white. */
   --danger: #cf222e;
+  /* A button that makes something new (the top bar's 追加), GitHub's green: read in white. */
+  --primary: light-dark(#1f883d, #238636);
+  --primary-hover: light-dark(#1a7f37, #2ea043);
   /* Label chips: a background per color (light and dark schemes), all read with --label-text. */
   --label-text: light-dark(#1f2328, #f0f6fc);
   --label-0: light-dark(#cfe5ff, #1d3f73);
@@ -64,14 +67,12 @@ body {
   border: 1px solid #d33;
 }
 
-.add-form,
 .inline {
   display: flex;
   gap: 8px;
   margin: 12px 0;
 }
 
-.add-form #add-title,
 .inline input {
   flex: 1;
 }
@@ -695,6 +696,20 @@ button.danger {
   color: #fff;
 }
 
+button.primary {
+  background: var(--primary);
+  border: 1px solid color-mix(in srgb, #000 15%, transparent);
+  border-radius: 6px;
+  padding: 4px 12px;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary:hover {
+  background: var(--primary-hover);
+}
+
 .detail-fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -1105,10 +1120,24 @@ button.danger {
   fill: var(--cycle);
 }
 
-/* The top bar's ⚙, at its right end: it opens the settings. */
-#settings-button {
+/* The top bar's 追加 and ⚙ (it opens the settings), in this order at its right end; ⚙ alone where 追加 is hidden
+   (the settings). */
+#add-button,
+#add-button[hidden] + #settings-button {
   margin-left: auto;
+}
+
+#add-button {
   align-self: center;
+}
+
+#settings-button {
+  align-self: center;
+}
+
+#settings-button > svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* The links of the filter's only label, below the filter bar, in a row. */
