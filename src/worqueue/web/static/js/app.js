@@ -68,6 +68,25 @@ function showError(message) {
   errorBar.hidden = message === null;
 }
 
+// The gap between the top bar's bottom and the detail panel's top once the page is scrolled, in CSS pixels.
+const DETAIL_GAP = 12;
+
+// Keeps --detail-top at where the fixed detail panel starts: the layout's top, so that it covers none of the
+// filter bar, the label links and the error bar above it, until the page scrolls them under the top bar, and then
+// DETAIL_GAP below the top bar. It is measured again on a scroll and on any change of the body's size (the top bar
+// or the filter bar wrapping, the error bar shown or hidden, the window resized).
+function followDetailTop() {
+  const bar = document.querySelector("header.bar");
+  const layout = document.querySelector("main.layout");
+  const write = () => {
+    const top = Math.max(bar.getBoundingClientRect().bottom + DETAIL_GAP, layout.getBoundingClientRect().top);
+    document.documentElement.style.setProperty("--detail-top", `${top}px`);
+  };
+  window.addEventListener("scroll", write, { passive: true });
+  new ResizeObserver(write).observe(document.body);
+  write();
+}
+
 // Shows the view and the filter of a hash, keeping the other when one is not given.
 function go({ view: nextView = view, filter: nextFilter = filter }) {
   location.hash = hashOf(nextView, nextFilter);
@@ -287,6 +306,7 @@ function showView() {
     document.getElementById(button).setAttribute("aria-pressed", String(view === name));
   }
   document.getElementById("settings").hidden = view !== "settings";
+  document.querySelector("main.layout").dataset.view = view;
   document.getElementById("filters").hidden = !filtersView();
   document.getElementById("add-button").hidden = view === "settings";
   drawFilters();
@@ -352,6 +372,7 @@ document.getElementById("add-button").addEventListener("click", () =>
 );
 closeMenusOutside();
 scrollWhileDragging();
+followDetailTop();
 for (const [name, button] of Object.entries(VIEWS)) {
   document.getElementById(button).addEventListener("click", () => pressView(name, () => hashOf(name, filter)));
 }

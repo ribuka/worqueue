@@ -1,5 +1,7 @@
 :root {
   color-scheme: light dark;
+  /* Where the detail panel starts down the screen, kept by followDetailTop (app.js); this is the value until it runs. */
+  --detail-top: 68px;
   --border: color-mix(in srgb, currentColor 18%, transparent);
   --muted: color-mix(in srgb, currentColor 60%, transparent);
   --accent: #2f6fde;
@@ -616,12 +618,31 @@ details.task-menu > .menu-body {
   margin: 12px 0;
 }
 
+/* The detail panel is fixed from the layout's top (once that is scrolled under the top bar, from below the bar) down
+   to the screen's bottom and scrolls within itself, so that it shows wherever the page is scrolled and covers none
+   of the filter bar and the error bar. Over the board it lies on the columns' right (mostly the closed column),
+   leaving their widths as they are; the list and the graph make room for it instead (below), as the right end of a
+   row holds its chips and its ⋯ menu, and the graph is wide. Its z-index is above the cards (an open ⋯ menu lifts
+   its card to 1) and below the filter popups (the .menu-body's 10) and the top bar (20). */
 .detail {
+  position: fixed;
+  top: var(--detail-top);
+  right: 16px;
+  bottom: 16px;
+  z-index: 5;
   width: 420px;
-  flex-shrink: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  background: Canvas;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+}
+
+/* The room for the open detail panel beside the list and the graph: its outer width (446px) and the layout's gap. */
+.layout:not([data-view="board"]):has(> .detail:not([hidden])) {
+  padding-right: 462px;
 }
 
 .detail-head {
