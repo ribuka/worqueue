@@ -133,7 +133,11 @@ export function createDetail(run, showError) {
     const again = current?.id === id;
     draft = null;
     current = { id, version, initial, dependsOn };
-    field("detail-title").textContent = `${task.id} ${task.title}`;
+    // The title, then the ID after it in gray and smaller (as GitHub's issues): the ID matters less than the title.
+    const number = document.createElement("span");
+    number.className = "detail-id";
+    number.textContent = `#${task.id}`;
+    field("detail-title").replaceChildren(task.title, " ", number);
     showFields(initial, dependsOn);
     if (body === "") {
       const none = document.createElement("p");

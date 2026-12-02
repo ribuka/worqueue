@@ -66,7 +66,7 @@ def test_a_closed_task_is_edited_without_its_status_and_can_be_logged(
     page.fill("#edit-title", "終えた作業")
     page.click("#edit-save")
 
-    expect(page.locator("#detail-title")).to_have_text("1 終えた作業")
+    expect(page.locator("#detail-title")).to_have_text("終えた作業 #1")
     assert read_task(data, 1).title == "終えた作業"
     assert read_task(data, 1).status == "done"
 

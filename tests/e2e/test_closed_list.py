@@ -64,7 +64,7 @@ def test_the_closed_tasks_are_listed_with_their_marks_without_drags(page: Page, 
     expect(page.locator("#closed-pager")).to_be_hidden()
 
     page.locator('#queue li[data-id="3"]').click()
-    expect(page.locator("#detail-title")).to_have_text("3 やめた")
+    expect(page.locator("#detail-title")).to_have_text("やめた #3")
 
     page.locator('#queue li[data-id="4"] .label', has_text="バグ").click()
     expect_row_ids(page, [4])

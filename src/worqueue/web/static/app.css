@@ -633,7 +633,8 @@ details.task-menu > .menu-body {
   width: 420px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px;
+  /* No padding on the top: the heading's row (.detail-head) sticks at the panel's top edge and pads itself. */
+  padding: 0 12px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: Canvas;
@@ -645,15 +646,32 @@ details.task-menu > .menu-body {
   padding-right: 462px;
 }
 
+/* The heading's row (the title and the buttons) stays at the panel's top while the panel scrolls. The negative margin
+   takes it over the panel's side padding, so that the scrolled content does not show beside it; its z-index is above
+   the popups in the panel (the .menu-body's 10). */
 .detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 11;
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  margin: 0 -12px;
+  padding: 12px;
+  background: Canvas;
+  border-bottom: 1px solid var(--border);
 }
 
 .detail-head h2 {
   margin: 0;
   font-size: 16px;
+}
+
+/* The task's ID after its title, in gray and smaller (as GitHub's issues). */
+.detail-id {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: normal;
 }
 
 .fields {

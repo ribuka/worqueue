@@ -160,10 +160,10 @@ def test_clicking_a_node_opens_its_task(page: Page, server: str, data: Path, now
     expect(page.locator("#detail")).to_be_hidden()
 
     node(page, 2).click()
-    expect(page.locator("#detail-title")).to_have_text("2 キューの中")
+    expect(page.locator("#detail-title")).to_have_text("キューの中 #2")
 
     node(page, 1).click()
-    expect(page.locator("#detail-title")).to_have_text("1 キューの外")
+    expect(page.locator("#detail-title")).to_have_text("キューの外 #1")
 
 
 def test_a_canceled_dependency_is_drawn_and_clicked_as_a_done_one(
@@ -183,7 +183,7 @@ def test_a_canceled_dependency_is_drawn_and_clicked_as_a_done_one(
     expect(edge(page, 1, 3)).to_have_count(1)
 
     node(page, 1).click()
-    expect(page.locator("#detail-title")).to_have_text("1 やめた")
+    expect(page.locator("#detail-title")).to_have_text("やめた #1")
     expect(page.locator("#detail-status")).to_have_text("⊘ canceled（中止）")
 
 
@@ -194,7 +194,7 @@ def test_a_dependency_saved_in_the_detail_is_drawn(page: Page, server: str, data
     expect(node(page, 2)).to_have_count(1)
 
     node(page, 2).click()
-    expect(page.locator("#detail-title")).to_have_text("2 二")
+    expect(page.locator("#detail-title")).to_have_text("二 #2")
     page.click("#detail-edit")
     page.click("#edit-depends")
     page.locator("#edit-depends-menu .picker-item", has_text="一").locator("input").check()
