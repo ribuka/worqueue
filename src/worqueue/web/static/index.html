@@ -27,31 +27,38 @@
       </svg>
     </button>
   </header>
-  <div id="filters" class="filters">
-    <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
-    <details id="filter-label" class="menu">
-      <summary>ラベル</summary>
-      <div class="menu-body picker">
-        <input id="filter-label-input" placeholder="ラベルを絞り込む" aria-label="ラベルを絞り込む" autocomplete="off">
-        <ul class="picker-list"></ul>
-      </div>
-    </details>
-    <details id="filter-assignee" class="menu">
-      <summary>担当</summary>
-      <div class="menu-body"><ul class="menu-list"></ul></div>
-    </details>
-    <details id="filter-kind" class="menu">
-      <summary>種別</summary>
-      <div class="menu-body"><ul class="menu-list"></ul></div>
-    </details>
-    <details id="filter-status" class="menu">
-      <summary>状態</summary>
-      <div class="menu-body"><ul class="menu-list"></ul></div>
-    </details>
-    <button id="filter-clear" type="button" class="icon-button" aria-label="条件をクリア" title="条件をクリア">
+  <div id="toolbar" class="toolbar">
+    <div id="filters" class="filters">
+      <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
+      <details id="filter-label" class="menu">
+        <summary>ラベル</summary>
+        <div class="menu-body picker">
+          <input id="filter-label-input" placeholder="ラベルを絞り込む" aria-label="ラベルを絞り込む" autocomplete="off">
+          <ul class="picker-list"></ul>
+        </div>
+      </details>
+      <details id="filter-assignee" class="menu">
+        <summary>担当</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
+      </details>
+      <details id="filter-kind" class="menu">
+        <summary>種別</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
+      </details>
+      <details id="filter-status" class="menu">
+        <summary>状態</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
+      </details>
+      <button id="filter-clear" type="button" class="icon-button" aria-label="条件をクリア" title="条件をクリア">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M1.5 2.5h11l-4.25 5v4.5l-2.5 1.5v-6z"/>
+          <path d="M11 10l3.5 3.5M14.5 10 11 13.5"/>
+        </svg>
+      </button>
+    </div>
+    <button id="detail-expand" type="button" class="icon-button" aria-label="詳細パネルを開く" title="詳細パネルを開く" disabled>
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M1.5 2.5h11l-4.25 5v4.5l-2.5 1.5v-6z"/>
-        <path d="M11 10l3.5 3.5M14.5 10 11 13.5"/>
+        <path d="M12 4 8 8l4 4M7.5 4l-4 4 4 4"/>
       </svg>
     </button>
   </div>
@@ -105,6 +112,11 @@
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>
               <path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>
+            </svg>
+          </button>
+          <button id="detail-collapse" type="button" class="icon-button" aria-label="詳細パネルを畳む" title="詳細パネルを畳む">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 4l4 4-4 4M8.5 4l4 4-4 4"/>
             </svg>
           </button>
           <button id="detail-close" type="button" class="icon-button" aria-label="閉じる" title="閉じる">

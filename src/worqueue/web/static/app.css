@@ -209,12 +209,31 @@ button.label {
 .label-6 { background: var(--label-6); }
 .label-7 { background: var(--label-7); }
 
-.filters {
+/* The row of the filter bar and the button that shows the folded detail panel again (#detail-expand) at its right. */
+.toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 12px 0 0;
+}
+
+.filters {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The graph hides the filter bar but keeps its place, so that #detail-expand stays where it is in the other views. */
+.toolbar[data-view="graph"] > .filters {
+  visibility: hidden;
+}
+
+#detail-expand {
+  flex-shrink: 0;
 }
 
 #filter-search {

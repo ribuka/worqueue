@@ -307,7 +307,11 @@ function showView() {
   }
   document.getElementById("settings").hidden = view !== "settings";
   document.querySelector("main.layout").dataset.view = view;
-  document.getElementById("filters").hidden = !filtersView();
+  // The graph hides the filter bar by CSS, keeping its place for #detail-expand; the settings hide the whole row (the
+  // detail panel is always closed there).
+  const toolbar = document.getElementById("toolbar");
+  toolbar.dataset.view = view;
+  toolbar.hidden = view === "settings";
   document.getElementById("add-button").hidden = view === "settings";
   drawFilters();
   loadView().catch((error) => showError(error.message));
@@ -370,6 +374,7 @@ const settings = createSettings(document.getElementById("settings"), { run, show
 document.getElementById("add-button").addEventListener("click", () =>
   detail.openNew().catch((error) => showError(error.message)),
 );
+document.getElementById("detail-expand").addEventListener("click", () => detail.expand());
 closeMenusOutside();
 scrollWhileDragging();
 followDetailTop();
