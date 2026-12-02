@@ -197,8 +197,10 @@
       </form>
 
       <div id="detail-record">
-        <h3>履歴</h3>
-        <div id="history" class="markdown"></div>
+        <details id="history-section">
+          <summary>履歴</summary>
+          <div id="history" class="markdown"></div>
+        </details>
         <form id="log-form" class="inline">
           <input id="log-content" placeholder="履歴に追記する内容" required>
           <button id="log-submit" type="submit">追記</button>
