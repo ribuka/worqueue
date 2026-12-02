@@ -83,6 +83,7 @@
 - タスクは表示名付きのリンクを持つ。1 つのリンクは場所（`url`）と任意の表示名（`title`）。CLI と Web UI で付け外しでき、詳細パネルの閲覧モードで、ウェブのリンクは新しいタブで、ローカルのリンクは `開く`・`フォルダを開く` のアイコンのボタンで開ける（下の「Web UI の詳細パネル」の「リンク」）。
   - 理由：タスクに関わる資料（ウェブのページ、手元の Excel や設計書のフォルダ）を本文に手で書き、コピーしてブラウザやエクスプローラーに貼っていた。タスクごとにリンクの欄を持ち、そのまま開きたくなった。
 - ファイルそのものは Worqueue に置かない（場所だけを持つ。添付はしない。ユーザーの判断）。
+  - 本文の画像は別で、`data/images/` に置く（下の「本文の画像」。2026-12-02 決定。Issue #83）。リンクの決まり（場所だけを持つ）は変えない。
 - 表示名は任意（ユーザーの判断。長いパスや URL を短く出す）。
 - 決まり（書くとき・読むとき。`store/task.py` の `check_link` が確かめ、`Link`（`url`・`title: str | None` の frozen dataclass）を返す）：
   - `url`：前後の空白を除いて、空でない・改行を含まない文字列。`http://` か `https://` で始まれば（大文字・小文字を区別しない）ウェブのリンク（`Link.is_web`）。それ以外は Windows の絶対パス（`PureWindowsPath(url).is_absolute()`：`C:\...`・`C:/...`・`\\server\share\...`）でなければならない。
@@ -147,6 +148,28 @@
 - `delete_label(data, name, lock_timeout=..., *, expected=())`：名前がどのタスクにも `labels.yml` にも無ければ `ラベル <名前> がありません`。ロックの下で、すべてのタスクのファイルからそのラベルを外し、`labels.yml` からそのラベルを消す（`labels.yml` に無ければ書かない）。履歴には書かない。1 コミット：`label delete <名前>`。戻り値は変えたタスクの ID（小さい順）。
 - 版の照合は `labels.yml` だけ（自動の判断。設定の画面はタスクのファイルを読まない。ロックの下で読み直すので、書いた内容は一貫する）。詳細パネルで同じタスクを編集中なら、そのタスクのファイルが変わるので、保存は今の決まりどおり 409 になる。
 - 取り消しは持たない（`data/` の git で戻す）。複数のラベルをまとめて変える・消す手段も持たない。
+
+### 本文の画像（2026-12-02 決定。Issue #83）
+
+- 本文にスクショなどの画像を入れられる。画像は `data/images/` に置き、本文から `![<alt>](../images/<名前>)`（`data/tasks/<ID>.md` から見た相対パス）で参照する。Web UI の本文の欄に貼り付けかドロップで入れ、保存（`保存`・`作成`）のときに本文と一緒に 1 コミットで書く（下の「Web UI の詳細パネル」の「本文の画像」）。
+  - 理由：手元の画像を本文に出したい。`![a](C:\work\x.png)` は壊れた画像、`file:` は `validateLink` に断られて文字のまま、`../images/x.png` は置き場が無く 404 だった（2026-12-02、`render_markdown` で確認）。`data/` に置けば `data/` の git で戻せ、エディタのプレビューでも出て、エージェントもファイルを読める。ローカルのパスをサーバーが中継して出す案と data URI の案は採らない。
+- 置き場は `data/images/` の 1 つ（タスクの ID ごとのフォルダは作らない）。理由：下書きはまだ ID が無く、「このタスクをもとに作る」で写した本文も同じ画像を指せるため。
+- 名前は `<stem>.<拡張子>`（`store/images.py` の `IMAGE_NAME`：`^[0-9]{8}T[0-9]{6}(-[1-9][0-9]*)?\.(png|jpg|gif|webp)$`）。
+  - `<stem>` は保存の時刻（`add_task`・`edit_task` に渡す `now`。履歴の行と同じ時刻）の `now.strftime("%Y%m%dT%H%M%S")`。例：`20261202T153012`。もう使われていれば `-2`・`-3` … を足す。「使われている」は、`data/images/` に同じ stem のファイルが拡張子を問わずあるか、同じ保存で先に決めた画像が使っていること。名前はロックの下で決める。1 回の保存の複数の画像は、要求の `images` の並び（貼った順）に決める。例：`20261202T153012.png`・`20261202T153012-2.png`・`20261202T153012-3.jpg`。
+  - 理由：人が読めて時刻の順に並ぶ。サーバーがロックの下で決めるのは、まとめてドラッグすると同じ秒に重なるため。同じ画像を 2 回貼ると 2 つになる、名前の順で `…-2.png` が `….png` より前に並ぶ、名前が貼った時刻でなく保存した時刻になる、のは受け入れる。元のファイル名は名前に使わない（日本語や空白を名前に入れない。ドロップしたファイルの名前は alt に残す）。
+- 形式は PNG・JPEG・GIF・WebP だけ。拡張子は中身の先頭のバイトから決める（`image_extension(content)`。ファイル名や MIME 型は当てにならないので見ない）：`89 50 4E 47 0D 0A 1A 0A` → `png`、`FF D8 FF` → `jpg`、`GIF87a`・`GIF89a` → `gif`、先頭 4 バイトが `RIFF` で 9〜12 バイト目が `WEBP` → `webp`。どれでもない（空も）ものはエラー。
+  - 理由：SVG は `/api/images/` を直接開くと中のスクリプトが動きうる（生の HTML を無効にしている `render_markdown` と同じ考え方）。縮小・圧縮・形式の変換はしない。
+- 大きさの上限は 1 枚 10MB（`MAX_IMAGE_BYTES` = `10 * 1024 * 1024` バイト以下）。理由：4K のスクショも通る。`data/` の git が重くなるのは受け入れる。
+- 保存の前、本文の中では仮の参照 `![<alt>](pending-image:<番号>)` にする（`<番号>` は `1` から始まる整数の文字列）。保存のとき、`store/images.py` の `place_images(data, body, images, now)` が、送られた各画像（`NewImage(id, content)`）について本文の中の文字列 `](pending-image:<番号>)` をすべて `](../images/<名前>)` に置き換え、書く画像を返す。
+  - その文字列が本文に無い画像は、確かめる前に除き、書かない（貼った後に本文から消した画像）。送られていない番号の `pending-image:` は文字のまま残す。
+  - 本文に参照のある画像の誤りはどれも `WorqueueError` で、何も書かない：`画像の番号は 1 以上の整数にしてください: <id>`（`^[1-9][0-9]*$` でない）・`画像の番号 <id> が重なっています`・`画像 <id> が大きすぎます（10MB まで）`・`画像 <id> は PNG・JPEG・GIF・WebP にしてください`。
+  - 理由：時計をサーバーだけにし、使われない画像を残さない（保存しなかった貼り付けはファイルにならない）。
+- 書くのは `NewTask.images`・`TaskEdit.images`（`TaskEdit` は `body` があるときだけ見る）。`add_task`・`edit_task` の `prepare`（ロックの下）で `place_images` を呼び、置き換えた本文で変わったかを決める（変わらなければ今どおり書かない）。
+  - 書く順は、画像（`write_images`。`data/images/` を作り、`store/atomic.py` の `write_bytes_atomic` で一時ファイルに書いてから `os.replace`）→ タスクのファイル（`add_task` はその後に `next_id` → `queue.md`）。理由：本文が無い画像を指す状態を読む側に見せない。
+  - 画像とタスクのファイルなどを 1 コミットにする。コミットのメッセージと履歴の行は今のまま（`edit <ID>: 本文を変更`、`add <ID>: <タイトル>`。画像の行は足さない）。
+- 本文から参照が消えた画像のファイルは消さない。理由：自動で消すと、写した本文や手で書いた参照を壊しうる。`data/images/` に溜まるのは受け入れる。
+- CLI から画像を入れる手段は持たない（スクショを貼るのは人の操作。要ると分かってから別の Issue）。エージェントは本文の `../images/<名前>` を data ディレクトリの `images/<名前>` として読める（`skills/worqueue/SKILL.md`）。
+- 表示の大きさを指定する書き方と、編集中のプレビューは持たない。
 
 ## 優先順位（2026-11-22 ユーザー判断）
 
@@ -247,6 +270,8 @@ data/
   .gitignore      中身は ".lock" の 1 行（最初の書き込みで作る）
   .lock           書き込みのロック（追跡しない。下の「同時の書き込み」）
   config.toml     設定（任意。wq は作らない。下の「設定」）
+  images/         本文の画像（Web UI で最初に画像を保存するときに作る。下の「本文の画像」）
+    20261202T153012.png
   labels.yml      ラベルのリンク（リンクを持つラベルだけ。最初にラベルのリンクを書くときに作る。上の「ラベルのリンク」）
   next_id         次に使う ID
   queue.md        キューの並び順（タスクの ID を上から並べる）
@@ -532,10 +557,18 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。押すとそのラベルのパネル。下の「Web UI の設定の画面」。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）。
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。本文は枠（`border: 1px solid var(--border)`・`border-radius: 6px`・`padding: 12px`）で囲み、空のときも `本文はありません` を枠の中に出す。履歴（`#history`）には枠を付けない（2026-11-30 決定。Issue #57。理由：本文と履歴が続けて並ぶと境目が分からない。見分けるには本文を囲めば足りる）。
   - 本文のタスクリストのチェックボックス（`input.task-list-item-checkbox[data-line]`。2026-11-30 決定。Issue #57。`js/detail.js` の `#detail-body` の `click`）：押すと、ブラウザの既定のチェックの切り替えは止め（`preventDefault`。表示は書き込みの後の読み直しで変わる）、開いたときの本文（`current.initial.body`）の `data-line` の行で最初の `[ ]`・`[x]`・`[X]` を、`[ ]` なら `[x]` に、`[x]`・`[X]` なら `[ ]` に置き換えた本文（`toggleTaskBox(body, line)`。行か印が無ければ `null` で何もしない）を、詳細パネルの書き込みとして `PATCH /api/tasks/{id}` に `{"version", "body"}` で送る（下の「詳細パネルの未保存の変更」）。詳細パネルの書き込みが 1 つでも終わっていない間（確認の間も。`js/detail.js` の実行中の数 `writes`）に押したものは何もしない。保存されるのは `編集` の `保存` で本文だけ変えたときと同じ（履歴の `本文を変更` の行が 1 つ、`data/` のコミットが 1 つ）。閉じたタスクでも押せる（編集モードで本文を変えられるので）。履歴のチェックボックスは `disabled` で押せない。理由：API が本文と版をもう返し、今の `PATCH` で送れるので重くない。押すたびに `本文を変更` とコミットが 1 つ増えるのは受け入れる（ユーザーの判断）。
+  - 本文と履歴の画像（`.markdown` の中の `img`。2026-12-02 決定。Issue #83。`js/images.js` の `openImagesOnClick` を `#detail-body` と `#history` につなぐ）：押すと `img.src` を新しいタブで開く（`window.open(src, "_blank", "noopener")`）。`cursor: zoom-in`。`<a>` の中の画像はリンクを優先して開かない（`cursor: pointer`）。表示の幅は今の `max-width: 100%` のまま。理由：幅に収めて表示し、小さな文字のスクショは原寸で読めるように。
 - 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先とラベルはポップアップで選ぶ。下の「詳細パネルの依存先」と「Web UI の絞り込みとラベル」の「詳細パネルのラベル」）。
   - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
   - `保存`：成功したら読み直して閲覧モード。何も変わっていなければ押せない（下の「詳細パネルの未保存の変更」。2026-11-29 決定。Issue #32）。400 なら編集モードのまま入力を残す（読み直さない）。409 なら読み直す（閲覧モードに戻り、入力は捨てる。確認は出さない。サーバーが断った後なので）。
   - 未保存の変更があるまま別のタスクを開く・閉じる・`キャンセル` する・見方を切り替える（2026-11-30 決定。Issue #60）と、先に確認を出す（下の「詳細パネルの未保存の変更」）。
+  - 本文の画像（2026-12-02 決定。Issue #83。上の「本文の画像」。`js/images.js` の `createImageInput`）：本文の欄（`#edit-body`。編集モードと下書き。空の下書きも）に、画像を貼り付けかドロップで入れる（ボタンは足さない）。
+    - `paste`：`clipboardData.files` に対象の型（`image/png`・`image/jpeg`・`image/gif`・`image/webp`）の画像があれば、既定の貼り付けを止めて仮の参照 `![](pending-image:<番号>)`（alt は空）を入れる。画像が無い貼り付け（文字など）は今のまま。
+    - `dragover`・`drop`：ファイルを含むドラッグ（`dataTransfer.types` に `Files`）では、既定の動き（ブラウザがファイルを開く）を止める。対象の型の画像は仮の参照 `![<ファイル名から最後の . 以降を除いたもの>](pending-image:<番号>)` を入れ（alt の中の `\`・`[`・`]`・`*`・`_`・`` ` ``・`~`・`&`・`<` はバックスラッシュでエスケープする。理由：角括弧などを含む名前で、画像にならない・alt が名前と変わるのを防ぐ。PR #86 のレビュー）、対象外のファイルはエラーの帯に `画像は PNG・JPEG・GIF・WebP にしてください: <ファイル名>` を出して入れない。文字のドラッグは今のまま。
+    - 10MB を超えるものは入れず、エラーの帯に `画像が大きすぎます（10MB まで）: <ファイル名か「貼り付けた画像」>` を出す。
+    - 1 回に複数の画像を入れたら、仮の参照を `\n` でつなぐ。ファイルを base64 に読み終えてから、仮の参照を今の選択の位置に入れ（選択は置き換える。`setRangeText`）、`input` のイベントを出す（`保存` の色と未保存の変更が今の決まりで描き直され、`本文` の変更になる）。読む間にフォームを初期化したら入れない。
+    - 番号から base64 への対応は `createImageInput` が持つ。番号は `1` から始まり、編集のフォームを初期化するたび（`fillForm`：開く・下書きを開く・`追加`・`キャンセル`・書き込みが成功した後の読み直し・409 の読み直し）に対応を捨てて 1 に戻る。400 のときは入力と一緒に残す。
+    - `保存`（`PATCH`）は、本文を送るときに、本文に `](pending-image:<番号>)` がある画像だけを `images` に入れる（無ければ `images` を送らない）。`作成`（`POST`）も同じ。
 - 履歴（`<div id="history" class="markdown">`）：`GET /api/tasks/{id}` の `history_html`。その下に履歴の追記のフォームと、閉じる・開き直すの操作。履歴・追記・閉じる・開き直すは閲覧モードでも編集モードでも出す（読みながら追記・閉じられるように）。履歴の追記は閉じたタスクにもできる（`wq log` と同じ）。
   - 履歴の折り畳み（2026-12-02 決定。Issue #82。理由：タスクを開いたときに主に読むのは項目と本文で、履歴は毎回は見ない。開くたびに履歴が出ると、追記・閉じる操作までが遠く、パネルが縦に長くなる。ユーザーの要望）：
     - 形：`<details id="history-section"><summary>履歴</summary><div id="history" class="markdown"></div></details>`。HTML に `open` 属性は書かない（初期値は畳んだ状態）。ネイティブの `<details>` で、JS なしに開閉でき、キーボードと支援技術にも既定で対応する。`class="menu"` は付けないので、`js/menu.js` の外のクリック・Esc で閉じる処理に入らない（展開した履歴はパネルの外のクリックでも Esc でも畳まれない）。見出しに `<h3>` は使わない（`summary` の中の見出しはボタンの役割と衝突しうるため）。
@@ -866,8 +899,9 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 | `POST /api/labels/{name}/delete` | `version`（`labels.yml` の版。必須） | `{"name": <名前>, "tasks": [<ID>, ...]}` |
 | `POST /api/labels/{name}/links/{index}/open` | `version`（`labels.yml` の版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...]}` |
-| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on` | 201 `{"task": ...}` |
-| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`・`reason` | `{"task": ..., "changed": [...]}` |
+| `GET /api/images/{name}` | — | `data/images/<name>` の画像（`Content-Type` は `image/png`・`image/jpeg`・`image/gif`・`image/webp`） |
+| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on`・`images` | 201 `{"task": ...}` |
+| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`・`images`・`reason` | `{"task": ..., "changed": [...]}` |
 | `POST /api/tasks/{id}/links/{index}/open` | `version`（タスクのファイルの版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `POST /api/tasks/{id}/log` | `version`・`content` | `{"task": ...}` |
 | `POST /api/tasks/{id}/close` | `version`、`status`（`done` か `canceled`。既定 `done`）、`reason` | `{"task": ...}`（`position` は `null`） |
@@ -900,6 +934,11 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 読むだけ：ロックを取らず、何も作らない（`data/` が無ければ `{"tasks": [], "missing": []}`）。`queue.md`・キューのタスクのファイル・依存先のファイルが壊れていれば 400（メッセージにファイル名を含む）。版は返さない（図からは書き込まない）。
   - 理由：`GET /api/queue` には閉じた依存先が無く、`GET /api/closed` はページに分けるので、図に要るタスクをどちらからも引けない。依存先の依存先までたどらないのは、矢印の片側が消えないようにしつつ、閉じたタスクが増え続けても図が広がらないようにするため。
 - `POST /api/tasks` の `based_on`（2026-11-29 決定。Issue #33）：もとにしたタスクの ID か、省略（`null`）。あれば履歴の行が `作成（<ID> をもとに）`。そのファイルが無ければ 400 `タスク <ID> がありません`（閉じたタスクでもよい）。ほかの項目は画面が全部送り、サーバーはもとのタスクの値を合わせない（`wq add --from` と違う）。`store/ops.py` の `NewTask.based_on` として渡し、`add_task` がロックの下でファイルがあることを確かめる。
+- `POST /api/tasks`・`PATCH /api/tasks/{id}` の `images`（2026-12-02 決定。Issue #83。上の「本文の画像」）：本文に貼り付け・ドロップした画像。形は `[{"id": "<番号>", "data": "<base64>"}, ...]`（`web/bodies.py` の `ImageBody`。ほかのキーは 422）。既定は `[]`。`PATCH` では `null` は 422（`_NOT_NULL_EDIT_FIELDS`）。例：`{"version": "...", "body": "図\n![](pending-image:1)", "images": [{"id": "1", "data": "iVBORw0KGgo..."}]}`。
+  - 本体は今どおり JSON で、`web/guard.py` は変えない。理由：「書き込みは JSON だけ」の守りを保つ。送る量が約 1.33 倍になるのは受け入れる。
+  - `web/bodies.py` が、本文（`body`）に `](pending-image:<番号>)` のある画像だけを `base64.b64decode(data, validate=True)` で bytes にし、`NewImage` として `store` に渡す（本文に参照の無い画像はデコードも確かめもしない。`PATCH` で `body` が無ければ `images` は使わない）。base64 として読めない（ASCII でない文字も）ものは 400 `画像 <id> を base64 として読めません`。番号・重複・大きさ・形式の誤りは `place_images` の 400。どれも何も書かない。
+  - 版の照合・409・応答の形は今のまま。置き換えた後の本文が今の本文と同じなら書かない。
+- `GET /api/images/{name}`（2026-12-02 決定。Issue #83）：`data/images/<name>` を返す（`FileResponse`）。`name` が `IMAGE_NAME` に合わないとき、またはファイルが無いときは 404 `{"error": "画像がありません: <name>"}`（`..%2Ftasks%2F1.md` のような名前は、Starlette が `%2F` を戻してからルートを選ぶので、ルートに合わずに 404）。`Content-Type` は拡張子から（`web/app.py` の `IMAGE_TYPES`）。読むだけで、ロックを取らず、何も作らない。
 - `GET /api/queue` は絞り込みを持たない。画面が手元で絞る。理由：キューは全件を読んでいるので、条件を変えるたびに読み直さずに済む。
 - `GET /api/tasks/{id}` の `dependencies`（2026-11-29 決定。Issue #27）：`depends_on` の並びの順に、ファイルのある依存先は `{"id": <ID>, "title": <タイトル>, "status": <状態>}`、ファイルの無い依存先は `{"id": <ID>, "title": null, "status": null}`。`store/ops.py` の `dependency_tasks(data, task)`（`depends_on` の順に `(ID, Task または None)`）で読む。依存先のファイルが壊れていれば、ファイル名を含む 400。理由：詳細パネルのチップにタイトルを出すため（`GET /api/queue` には閉じた依存先が無い）。
 - `GET /api/tasks/{id}` の `body_html` は `render_markdown(body, checkable=True)`（`body` は `body_of`。応答の `body` と同じ文字列なので、チェックボックスの `data-line` は `body` の行の番号。2026-11-30 決定。Issue #57）、`history_html` は `render_markdown(history_of(markdown))`（チェックボックスは `disabled`）（2026-11-29 決定。Issue #26）。`history_of`（`store/task.py`）は最初の `## 履歴` だけの行より後を、前後の空白を除いたもの（無ければ `""`）。
@@ -911,6 +950,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 生の HTML（`<script>` など）は無効で、文字としてエスケープされて出る。理由：自分専用でも、手で貼った HTML やエージェントが書いた文字でスクリプトが動かないように。本文に HTML を書いても効かないのは受け入れる。
   - リンクの URL は markdown-it-py の既定の `validateLink` に任せる（`javascript:`・`vbscript:`・`file:`・`data:`（画像以外）はリンクにならない）。
   - リンク（`<a>`）にはすべて `target="_blank" rel="noopener noreferrer"` を付ける（`link_open` の描画の規則）。理由：詳細パネルのページを離れないため。
+  - 画像（2026-12-02 決定。Issue #83）：`src` が `../images/<名前>`（名前は `store/images.py` の `IMAGE_NAME` に合うもの）なら `/api/images/<名前>` に書き換える（`image` の描画の規則）。それ以外の `src`（ウェブの URL、名前の合わない `../images/x.png` など）は今のまま。本文（`body_html`）と履歴（`history_html`）の両方に効く。理由：本文の参照はタスクのファイルから見た相対パスなので、エディタのプレビューでも出る。画面はその画像を API から読む。
   - `linkify`（URL だけの文字の自動リンク）はしない。理由：`linkify-it-py` の依存がもう 1 つ要る。`<https://...>` と `[文字](URL)` はリンクになる。脚注は持たない（依存が増えるため。2026-11-30 決定。Issue #57）。
 - 本体は pydantic（`web/bodies.py`）。未知のキーは 422。`PATCH` で省いた項目は変えない。`due: null` は期限を消す。それ以外の項目の `null` は 422（`links` も。2026-11-29 決定。Issue #30）。`labels` は文字列のリスト（`POST` の既定は `[]`）。`links` は `{"url": <場所>, "title": <表示名>}`（`title` は省くか `null` で表示名なし。ほかのキーは 422）のリスト（`POST` の既定は `[]`。`web/bodies.py` の `LinkBody`）。
 - `PATCH` の `depends_on` は依存先の全体。`TaskEdit.depends_on` として渡し、`edit_task` がロックの下で版を照合した後に読んだファイルの依存先との差を、外す ID と足す ID にする（残る ID は今の順のまま、足す ID は指定の順で後ろに続く）。確かめるのは足す ID だけ。今からある依存先を確かめ直さないという `wq edit` の決まりを保つため。サーバーが照合の前にファイルを読まないので、画面を開いた後にファイルが消えたり壊れたりしても 409 になる。
@@ -1424,8 +1464,9 @@ src/worqueue/
   store/           データの層。cli を import しない
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError
     paths.py       data/ の場所（WORQUEUE_DATA）
-    atomic.py      一時ファイル + os.replace での書き込み
+    atomic.py      一時ファイル + os.replace での書き込み（バイト列と文字列）
     task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルの名前の確かめ（check_label）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルの名前の読み方（links_as_written、is_label_as_written、link_fields。labels.yml と共有）、すべてのタスクのファイルを ID の大きい順に読む（all_tasks）
+    images.py      本文の画像（data/images/）：形式の判定、名前の決め方、本文の仮の参照の置き換え、書き込み
     labels.py      labels.yml（ラベルのリンクと色）の読み書き、色の確かめ（check_color）
     queue.py       queue.md の読み書き
     ids.py         next_id
@@ -1467,6 +1508,7 @@ src/worqueue/
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
       js/svg.js    SVG の要素の組み立て（依存関係の図と、リンクのアイコンのボタン）
       js/detail.js 詳細パネル（閲覧モードと編集モード、依存先・ラベル・リンクの付け外し・追記・完了、空の下書きともとにしたタスクからの下書き、未保存の変更）
+      js/images.js 本文の画像（本文の欄への貼り付け・ドロップと仮の参照、送る画像の対応、閲覧モードの画像を新しいタブで開く）
 ```
 
 - `store` と `web` は `cli` を import しない。`tests/test_layers.py` が、ソースの import 文（`ast`）でこの向きを確かめる。

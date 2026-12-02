@@ -215,3 +215,18 @@ def test_other_quotes_are_not_alerts(text: str) -> None:
     assert "<blockquote>" in html
     assert "[!" in html
     assert "markdown-alert" not in html
+
+
+@pytest.mark.parametrize("checkable", [False, True])
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        ("![a](../images/20261202T153012.png)", '<p><img src="/api/images/20261202T153012.png" alt="a" /></p>\n'),
+        ("![a](../images/x.png)", '<p><img src="../images/x.png" alt="a" /></p>\n'),
+        ("![a](https://example.com/x.png)", '<p><img src="https://example.com/x.png" alt="a" /></p>\n'),
+    ],
+    ids=["saved-image", "other-name", "web"],
+)
+def test_only_an_image_of_data_images_is_shown_from_the_api(text: str, html: str, checkable: bool) -> None:
+    """``../images/<name>`` with a name of a saved image becomes ``/api/images/<name>``; other images stay as they are."""
+    assert render_markdown(text, checkable=checkable) == html

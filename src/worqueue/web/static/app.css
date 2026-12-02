@@ -946,6 +946,12 @@ button.primary:hover {
 
 .markdown img {
   max-width: 100%;
+  /* A click opens the image at its full size in a new tab (images.js); one in a link opens the link. */
+  cursor: zoom-in;
+}
+
+.markdown a img {
+  cursor: pointer;
 }
 
 .markdown a {

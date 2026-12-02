@@ -1,16 +1,19 @@
 """Bodies of the Web UI's write requests, and how they become the data layer's inputs."""
 
+import base64
 from datetime import date
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from worqueue.store.errors import WorqueueError
+from worqueue.store.images import NewImage, pending_reference
 from worqueue.store.label_ops import LabelEdit
 from worqueue.store.ops import NewTask, TaskEdit
 from worqueue.store.task import MY_ASSIGNEE, Link
 from worqueue.web.opener import OpenAction
 
-_NOT_NULL_EDIT_FIELDS = ("title", "status", "kind", "assignee", "depends_on", "labels", "links", "body", "reason")
+_NOT_NULL_EDIT_FIELDS = ("title", "status", "kind", "assignee", "depends_on", "labels", "links", "body", "images", "reason")
 
 
 class _Body(BaseModel):
@@ -41,6 +44,32 @@ def _links(bodies: list[LinkBody]) -> tuple[Link, ...]:
     return tuple(body.to_link() for body in bodies)
 
 
+class ImageBody(_Body):
+    """An image pasted or dropped into a body: the number of its pending reference and its content in base64."""
+
+    id: str
+    data: str
+
+
+def _images(body: str | None, bodies: list[ImageBody]) -> tuple[NewImage, ...]:
+    """Return the images ``body`` refers to, decoded; the others are left out unchecked (as ``place_images`` does).
+
+    Raises ``WorqueueError`` if one of them is not base64.
+    """
+    if body is None:
+        return ()
+    images = []
+    for image in bodies:
+        if pending_reference(image.id) not in body:
+            continue
+        try:
+            content = base64.b64decode(image.data, validate=True)
+        except ValueError as error:  # binascii.Error, or a character that is not ASCII
+            raise WorqueueError(f"画像 {image.id} を base64 として読めません") from error
+        images.append(NewImage(image.id, content))
+    return tuple(images)
+
+
 class NewTaskBody(_Body):
     """``POST /api/tasks``: the task to create, as ``wq add`` takes it, and the task it is made from."""
 
@@ -54,6 +83,7 @@ class NewTaskBody(_Body):
     status: str = "todo"
     body: str = ""
     based_on: int | None = None
+    images: list[ImageBody] = []
 
     def to_new_task(self) -> NewTask:
         """Return the task for ``add_task``.
@@ -61,7 +91,12 @@ class NewTaskBody(_Body):
         Returns
         -------
         NewTask
-            The same values.
+            The same values, with the images the body refers to decoded.
+
+        Raises
+        ------
+        WorqueueError
+            If an image the body refers to is not base64.
         """
         return NewTask(
             title=self.title,
@@ -74,6 +109,7 @@ class NewTaskBody(_Body):
             status=self.status,
             body=self.body,
             based_on=self.based_on,
+            images=_images(self.body, self.images),
         )
 
 
@@ -82,7 +118,7 @@ class EditBody(_Body):
 
     ``due`` may be null (remove the due date); the other fields may not.
     ``depends_on`` is the whole new list of dependencies, ``labels`` of labels,
-    ``links`` of links.
+    ``links`` of links. ``images`` are those pasted or dropped into ``body``.
     """
 
     version: str
@@ -95,6 +131,7 @@ class EditBody(_Body):
     labels: list[str] | None = None
     links: list[LinkBody] | None = None
     body: str | None = None
+    images: list[ImageBody] = []
     reason: str | None = None
 
     @model_validator(mode="after")
@@ -114,6 +151,12 @@ class EditBody(_Body):
             The fields given, with ``due: null`` as ``clear_due``. ``depends_on``,
             ``labels``, and ``links`` are passed whole: ``edit_task`` resolves them
             against the file it reads under the lock, after checking the version.
+            The images the body refers to are decoded.
+
+        Raises
+        ------
+        WorqueueError
+            If an image the body refers to is not base64.
         """
         return TaskEdit(
             title=self.title,
@@ -126,6 +169,7 @@ class EditBody(_Body):
             labels=None if self.labels is None else tuple(self.labels),
             links=None if self.links is None else _links(self.links),
             body=self.body,
+            images=_images(self.body, self.images),
         )
 
 

@@ -1,5 +1,6 @@
 """Tests of the Web UI's API: the JSON it returns and the writes it makes."""
 
+import base64
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -9,6 +10,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from worqueue.store.images import MAX_IMAGE_BYTES
 from worqueue.store.ops import (
     NewTask,
     TaskEdit,
@@ -1088,3 +1090,124 @@ def test_renaming_or_deleting_with_a_malformed_body_is_422(client: TestClient, d
     """A body without its required keys, or with an unknown key, is 422."""
     assert client.post(path, json=body).status_code == 422
     assert not data.exists()
+
+
+def b64(content: bytes) -> str:
+    """Return ``content`` in base64, as the page sends an image."""
+    return base64.b64encode(content).decode("ascii")
+
+
+@pytest.mark.parametrize(
+    ("images", "message"),
+    [
+        ([{"id": "0", "data": b64(b"GIF89a")}], "画像の番号は 1 以上の整数にしてください: 0"),
+        ([{"id": "1", "data": b64(b"GIF89a")}, {"id": "1", "data": b64(b"GIF89a")}], "画像の番号 1 が重なっています"),
+        ([{"id": "1", "data": "あ"}], "画像 1 を base64 として読めません"),
+        ([{"id": "1", "data": "a*b="}], "画像 1 を base64 として読めません"),
+        ([{"id": "1", "data": b64(b"GIF89a" + bytes(MAX_IMAGE_BYTES))}], "画像 1 が大きすぎます（10MB まで）"),
+        ([{"id": "1", "data": b64("テキスト".encode())}], "画像 1 は PNG・JPEG・GIF・WebP にしてください"),
+    ],
+    ids=["number", "duplicate", "not-ascii", "not-base64", "too-large", "text"],
+)
+def test_editing_with_an_invalid_image_is_400_and_writes_nothing(
+    client: TestClient, data: Path, git: Git, images: list[dict], message: str
+) -> None:
+    """An invalid image the body refers to is refused with its message; nothing is written or committed."""
+    add(client, "タスク", body="本文")
+    before = (data / "tasks" / "1.md").read_bytes()
+    body = "図\n" + "".join(f"![](pending-image:{image['id']})" for image in images)
+
+    response = client.patch("/api/tasks/1", json={"version": version_of(client, 1), "body": body, "images": images})
+
+    assert response.status_code == 400
+    assert response.json() == {"error": message}
+    assert (data / "tasks" / "1.md").read_bytes() == before
+    assert commit_count(git, data) == 1
+    assert not (data / "images").exists()
+
+
+def test_editing_with_images_the_body_does_not_refer_to_leaves_them_out_unchecked(
+    client: TestClient, data: Path
+) -> None:
+    """An image without its reference in the body is not decoded or checked."""
+    add(client, "タスク")
+
+    response = client.patch(
+        "/api/tasks/1", json={"version": version_of(client, 1), "body": "本文", "images": [{"id": "1", "data": "!"}]}
+    )
+
+    assert response.status_code == 200
+    assert not (data / "images").exists()
+
+
+def test_editing_with_null_images_is_422(client: TestClient) -> None:
+    """``images`` may not be null."""
+    add(client, "タスク")
+
+    response = client.patch("/api/tasks/1", json={"version": version_of(client, 1), "body": "x", "images": None})
+
+    assert response.status_code == 422
+
+
+def test_adding_a_task_with_an_image_writes_it(client: TestClient, data: Path, image_contents: dict[str, bytes]) -> None:
+    """``POST /api/tasks`` saves the images its body refers to, which then refers to their places."""
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "図",
+            "kind": "implement",
+            "body": "![](pending-image:1)",
+            "images": [{"id": "1", "data": b64(image_contents["png"])}],
+        },
+    )
+
+    assert response.status_code == 201
+    body = client.get("/api/tasks/1").json()["body"]
+    name = body.removeprefix("![](../images/").removesuffix(")")
+    assert body == f"![](../images/{name})"
+    assert (data / "images" / name).read_bytes() == image_contents["png"]
+
+
+@pytest.mark.parametrize(
+    ("extension", "media_type"),
+    [("png", "image/png"), ("jpg", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp")],
+)
+def test_an_image_saved_is_served_with_its_type(
+    client: TestClient, image_contents: dict[str, bytes], extension: str, media_type: str
+) -> None:
+    """``GET /api/images/{name}`` returns an image saved with a body, with the media type of its extension."""
+    add(client, "タスク")
+    client.patch(
+        "/api/tasks/1",
+        json={
+            "version": version_of(client, 1),
+            "body": "![](pending-image:1)",
+            "images": [{"id": "1", "data": b64(image_contents[extension])}],
+        },
+    )
+    body = client.get("/api/tasks/1").json()["body"]
+    name = body.removeprefix("![](../images/").removesuffix(")")
+
+    response = client.get(f"/api/images/{name}")
+
+    assert name.endswith(f".{extension}")
+    assert response.status_code == 200
+    assert response.content == image_contents[extension]
+    assert response.headers["content-type"] == media_type
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["20261202T153012.png", "..%2Ftasks%2F1.md", "x.svg", "20261202T153012.svg", "20261202T153012-01.png", "1.md"],
+)
+def test_an_image_missing_or_of_another_name_is_404(client: TestClient, data: Path, name: str) -> None:
+    """Only an existing file of data/images/ named as an image is served."""
+    add(client, "タスク")
+    images = data / "images"
+    images.mkdir()
+    for other in ("x.svg", "20261202T153012.svg", "20261202T153012-01.png", "1.md"):
+        (images / other).write_bytes(b"<svg></svg>")
+
+    response = client.get(f"/api/images/{name}")
+
+    assert response.status_code == 404
