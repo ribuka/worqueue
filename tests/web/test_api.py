@@ -51,6 +51,14 @@ def test_the_page_and_its_files_are_served(client: TestClient) -> None:
     assert client.get("/static/js/app.js").status_code == 200
 
 
+def test_the_page_links_its_icon_and_the_icon_is_served(client: TestClient) -> None:
+    """The page's icon is ``/static/favicon.svg``, served as SVG."""
+    assert '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">' in client.get("/").text
+    icon = client.get("/static/favicon.svg")
+    assert icon.status_code == 200
+    assert icon.headers["content-type"].startswith("image/svg+xml")
+
+
 def test_the_server_tells_it_is_a_worqueue_and_its_data_without_creating_it(client: TestClient, data: Path) -> None:
     """``GET /api/server`` answers the app's name and the resolved data/, and creates nothing."""
     response = client.get("/api/server")
