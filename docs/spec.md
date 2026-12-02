@@ -1376,7 +1376,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 - エージェントに CLI の使い方を教えるスキル `worqueue` を、このリポジトリのルートの `skills/worqueue/SKILL.md` に置く（ユーザーの判断）。
   - 理由：CLI と一緒に変えるので、CLI と同じリポジトリの同じ変更で直せるようにする。`repos/agent-skills/skills/<名前>` を置き、ユーザーのスキルのフォルダからリンクする、ユーザーの今のスキルの管理と同じ形にする。
-- 読ませ方：`~/.claude/skills/worqueue`（Claude Code）と `~/.agents/skills/worqueue`（Codex）から、メインのチェックアウトの `skills/worqueue` へリンク（ジャンクション）を張る（ユーザーの判断。手順は README）。
+- 読ませ方：`~/.claude/skills/worqueue`（Claude Code）と `~/.agents/skills/worqueue`（Codex）から、メインのチェックアウトの `skills/worqueue` へリンク（ジャンクション）を張る（ユーザーの判断。手順は [docs/agent-skill.md](agent-skill.md)）。
   - GitHub Copilot（CLI・VS Code のエージェントモード）は、個人のスキルを `~/.copilot/skills` と `~/.agents/skills` から読む（2026-11-30 に GitHub のドキュメント「Adding agent skills」で確認）。`~/.agents/skills` のリンクで読めるので、`~/.copilot/skills` には張らない。
   - リポジトリの中の `.claude/skills/`・`.agents/skills/`（Codex と Copilot はこのリポジトリで起動すれば読む）には置かない。理由：エージェントごとに読む場所が違い、このリポジトリの git は `core.symlinks` が `false`（Windows）でリンクを追跡できないので、中身が 2 つに分かれる。`.claude/skills/` は `.gitignore` の `.claude/*` の除外も外すことになる。
   - リンク先を worktree でなくメインのチェックアウトにするのは、worktree が消えることがあるため。
@@ -1442,9 +1442,10 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - 再実行：手順 3・4 はどちらも、もうあれば何もしない。手順 4 で落ちた後に `workflow_dispatch` で走らせ直すと、残ったタグを使って Release だけを作る。タグも Release もある版での実行は、何も変えずに成功する。
   - ファイルは添付しない（wheel・sdist も）。Release には GitHub が付ける Source code の zip・tar.gz だけが載る。理由：クローンして `uv run wq` で使い、PyPI にも出さないため（mloom と同じ）。
 - Source code のアーカイブ（`git archive` で作られる）から、`.gitattributes` の `export-ignore` で開発用のファイルを除く：
-  - 除くもの：`/.github/`（CI とリリースのワークフロー、`copilot-instructions.md`）・`/.agents/`・`/.claude/`・`/AGENTS.md`・`/CLAUDE.md`（エージェント向けの指示）・`/tests/`・`/docs/`（設計判断の記録。今は `spec.md` だけ）・`/.githooks/`（worktree の `data` などのリンクを張るフック。アーカイブは git のチェックアウトではないので使わない）・`/.gitattributes`。`/.claude/` は今は追跡していないが、`.gitignore` が `.claude/settings.json` を追跡できるようにしているので、別リポジトリと同じく入れておく。
-  - 残すもの：`src/`・`README.md`・`pyproject.toml`・`uv.lock`・`VERSION`・`.python-version`・`.gitignore`・`skills/`（エージェントに CLI の使い方を教えるスキル。使う人が使う）・`config/`（追跡する設定を足したとき）。`uv.lock`・`.python-version` は `uv sync` で同じ依存と Python を入れるのに要る。
-  - アーカイブの中では、除いたファイルへの参照が切れることを受け入れる（GitHub 上では開ける）：README の `docs/spec.md` へのリンクと、git でクローンした人向けの `.githooks` の手順、`skills/worqueue/SKILL.md` の「細部は `docs/spec.md` を読む」。README とスキルはクローンして使う前提で書いてあり、アーカイブ向けに書き分けると同じことを 2 通り保つことになるため。
+  - 除くもの：`/.github/`（CI とリリースのワークフロー、`copilot-instructions.md`）・`/.agents/`・`/.claude/`・`/AGENTS.md`・`/CLAUDE.md`（エージェント向けの指示）・`/tests/`・`/.githooks/`（worktree の `data` などのリンクを張るフック。アーカイブは git のチェックアウトではないので使わない）・`/.gitattributes`。`/.claude/` は今は追跡していないが、`.gitignore` が `.claude/settings.json` を追跡できるようにしているので、別リポジトリと同じく入れておく。
+  - 残すもの：`src/`・`README.md`・`pyproject.toml`・`uv.lock`・`VERSION`・`.python-version`・`.gitignore`・`skills/`（エージェントに CLI の使い方を教えるスキル。使う人が使う）・`docs/`（使う人向けの文書と設計判断の記録）・`config/`（追跡する設定を足したとき）。`uv.lock`・`.python-version` は `uv sync` で同じ依存と Python を入れるのに要る。
+  - `docs/` を残す理由（2026-12-03 ユーザー判断）：README は入口だけにして、細部は `docs/` へのリンクにする（`.agents/docs/docs.md`）。除くと、アーカイブでは README のリンクがすべて切れる。開発者向けの `spec.md` も一緒に入るが、困ることはない。
+  - アーカイブの中では、除いたファイルへの参照が切れることを受け入れる（GitHub 上では開ける）：`docs/development.md` の `.githooks` の手順（git でクローンした人向け）。アーカイブ向けに書き分けると、同じことを 2 通り保つことになるため。
   - リポジトリ直下に開発用のファイルやディレクトリを新しく足すときは、同じ PR で `.gitattributes` の一覧とこの節を直す。
 
 ## パッケージ構成（2026-11-24 ユーザー判断）
