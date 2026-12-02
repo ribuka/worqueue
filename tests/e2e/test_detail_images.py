@@ -98,6 +98,18 @@ def test_a_dropped_image_has_its_file_name_as_alt_text(page: Page, server: str, 
     expect(page.locator("#detail-body img")).to_have_attribute("alt", "構成図")
 
 
+def test_the_markdown_syntax_of_a_dropped_name_is_escaped(page: Page, server: str, task: None, png: dict) -> None:
+    """Brackets and other syntax in a dropped file's name are escaped: the image is shown with that name as alt."""
+    open_editing(page, server)
+
+    dispatch(page, "drop", [{**png, "name": "[図]*強調*_a_`b`~~c~~&amp;<d>.png"}])
+
+    expect(page.locator("#edit-body")).to_have_value(r"![\[図\]\*強調\*\_a\_\`b\`\~\~c\~\~\&amp;\<d>](pending-image:1)")
+    page.click("#edit-save")
+    expect_saved_image(page)
+    expect(page.locator("#detail-body img")).to_have_attribute("alt", "[図]*強調*_a_`b`~~c~~&amp;<d>")
+
+
 def test_an_image_pasted_in_an_empty_draft_is_created_with_it(page: Page, server: str, png: dict) -> None:
     """作成 of an empty draft sends the images its body refers to."""
     page.goto(server)

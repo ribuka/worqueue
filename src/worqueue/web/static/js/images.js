@@ -15,10 +15,15 @@ function pendingReference(id) {
   return `](pending-image:${id})`;
 }
 
-// Returns the alt text of a dropped file: its name without the last `.` and what follows.
+// The characters of a file's name that Markdown would read as syntax in an image's alt text (brackets would end it or
+// make a link; the others emphasis, code, strikethrough, an entity, or an autolink): each is escaped by a backslash.
+const MARKDOWN_SYNTAX = /[\\[\]*_`~&<]/g;
+
+// Returns the alt text of a dropped file, as Markdown: its name without the last `.` and what follows, with the
+// characters of MARKDOWN_SYNTAX escaped so that the image shows that name as its alt text.
 function altOf(name) {
   const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(0, dot) : name;
+  return (dot > 0 ? name.slice(0, dot) : name).replace(MARKDOWN_SYNTAX, "\\$&");
 }
 
 // Returns a Promise of the content of `file` in base64.
