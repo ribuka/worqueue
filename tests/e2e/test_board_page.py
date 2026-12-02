@@ -148,7 +148,7 @@ def test_the_closed_column_marks_done_and_canceled_and_moves_tasks_in_and_out(
     assert read_task(data, 2).status == "done"
 
     card(page, "closed", 2).click()
-    expect(page.locator("#detail-title")).to_have_text("2 タスク 2")
+    expect(page.locator("#detail-title")).to_have_text("タスク 2 #2")
 
     for status in ("todo", "doing", "waiting", "closed"):
         expect(column(page, status)).to_be_visible()

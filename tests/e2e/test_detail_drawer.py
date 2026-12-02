@@ -143,6 +143,43 @@ def test_a_long_panel_scrolls_within_itself(page: Page, server: str, data: Path,
     expect(page.locator("#close-form")).to_be_in_viewport()
 
 
+def test_the_heading_stays_at_the_panels_top(page: Page, server: str, data: Path, now: datetime) -> None:
+    """The title and the buttons stay at the panel's top edge while a long panel is scrolled, and still work."""
+    add(data, now, "長い本文", body=long_body())
+    page.goto(f"{server}#kanban")
+    page.locator('#board .card[data-id="1"]').click()
+    expect(page.locator("#detail-body")).to_contain_text("段落 100")
+    panel = page.locator("#detail")
+
+    panel.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+
+    assert panel.evaluate("e => e.scrollTop") > 0
+    head = page.locator(".detail-head")
+    inner_top = panel.evaluate("e => e.getBoundingClientRect().top + e.clientTop")
+    assert abs(box(head)["top"] - inner_top) <= TOLERANCE
+    page.locator("#detail-edit").click()
+    expect(page.locator("#edit-form")).to_be_visible()
+
+
+def test_the_id_follows_the_title_in_gray_and_smaller(page: Page, server: str, data: Path, now: datetime) -> None:
+    """The heading shows the title, then the ID as "#<ID>" in the muted color and a smaller font (as GitHub's issues)."""
+    add(data, now, "見出しのタスク")
+    page.goto(f"{server}#kanban")
+
+    page.locator('#board .card[data-id="1"]').click()
+
+    expect(page.locator("#detail-title")).to_have_text("見出しのタスク #1")
+    number = page.locator("#detail-title .detail-id")
+    expect(number).to_have_text("#1")
+    style = number.evaluate(
+        "e => { const s = getComputedStyle(e), t = getComputedStyle(e.parentElement);"
+        " return {size: parseFloat(s.fontSize), titleSize: parseFloat(t.fontSize),"
+        " color: s.color, titleColor: t.color}; }"
+    )
+    assert style["size"] < style["titleSize"]
+    assert style["color"] != style["titleColor"]
+
+
 def test_the_panel_follows_a_wrapped_top_bar(page: Page, server: str, data: Path, now: datetime) -> None:
     """When the top bar wraps to more lines on a narrow screen, the scrolled panel's top stays below it."""
     add_many(data, now)

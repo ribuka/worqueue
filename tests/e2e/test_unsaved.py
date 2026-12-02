@@ -32,7 +32,7 @@ def open_editing(page: Page, server: str, task_id: int) -> None:
     """Open the page and the task's row in the detail panel, in the edit mode."""
     page.goto(server)
     row(page, task_id).locator(".issue-title").click()
-    expect(page.locator("#detail-title")).to_contain_text(f"{task_id} ")
+    expect(page.locator("#detail-title")).to_contain_text(f" #{task_id}")
     page.click("#detail-edit")
 
 
@@ -80,17 +80,17 @@ def test_opening_another_task_asks_before_discarding(page: Page, server: str, da
     page.click("#confirm-back")
 
     expect(dialog).to_be_hidden()
-    expect(page.locator("#detail-title")).to_have_text("1 一つ目")
+    expect(page.locator("#detail-title")).to_have_text("一つ目 #1")
     expect(page.locator("#edit-form")).to_be_visible()
     expect(page.locator("#edit-title")).to_have_value("変えたタイトル")
 
     row(page, 2).locator(".issue-title").click()
     page.click("#confirm-proceed")
-    expect(page.locator("#detail-title")).to_have_text("2 二つ目")
+    expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
     assert (data / "tasks" / "1.md").read_bytes() == before
 
     row(page, 1).locator(".issue-title").click()
-    expect(page.locator("#detail-title")).to_have_text("1 一つ目")
+    expect(page.locator("#detail-title")).to_have_text("一つ目 #1")
     expect(dialog).to_be_hidden()
 
 
@@ -142,7 +142,7 @@ def test_save_asks_before_discarding_an_entry_of_the_history(page: Page, server:
     expect(page.locator("#confirm-message")).to_have_text("履歴の追記")
     page.click("#confirm-proceed")
 
-    expect(page.locator("#detail-title")).to_have_text("1 変えたタイトル")
+    expect(page.locator("#detail-title")).to_have_text("変えたタイトル #1")
     expect(page.locator("#log-content")).to_have_value("")
     assert "メモ" not in read_task(data, 1).markdown
 
@@ -221,7 +221,7 @@ def test_a_write_outside_the_panel_keeps_what_is_typed(page: Page, server: str, 
     expect(page.locator("#edit-title")).to_have_value("変えたタイトル")
 
     page.click("#edit-save")
-    expect(page.locator("#detail-title")).to_have_text("1 変えたタイトル")
+    expect(page.locator("#detail-title")).to_have_text("変えたタイトル #1")
     expect(page.locator("#error")).to_be_hidden()
     assert read_task(data, 1).title == "変えたタイトル"
 
@@ -254,6 +254,6 @@ def test_what_is_typed_while_the_panel_is_read_again_is_kept(page: Page, server:
     expect(page.locator("#log-content")).to_have_value("メモ")
     page.fill("#log-content", "")
     page.click("#edit-save")
-    expect(page.locator("#detail-title")).to_have_text("1 変えたタイトル")
+    expect(page.locator("#detail-title")).to_have_text("変えたタイトル #1")
     expect(page.locator("#error")).to_be_hidden()
     assert read_task(data, 1).title == "変えたタイトル"

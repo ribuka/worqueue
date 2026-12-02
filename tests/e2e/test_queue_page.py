@@ -28,7 +28,7 @@ def add_on_page(page: Page, title: str, kind: str = "implement") -> None:
     open_new(page, title, kind)
     page.click("#edit-save")
     expect(page.locator("#queue li", has_text=title)).to_have_count(1)
-    expect(page.locator("#detail-title")).to_have_text(re.compile(rf"^\d+ {re.escape(title)}$"))
+    expect(page.locator("#detail-title")).to_have_text(re.compile(rf"^{re.escape(title)} #\d+$"))
     expect(page.locator("#detail-view")).to_be_visible()
 
 
@@ -51,7 +51,7 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, serve
     assert read_queue(data) == [2, 1]
 
     row(page, 1).click()
-    expect(page.locator("#detail-title")).to_have_text("1 一つ目")
+    expect(page.locator("#detail-title")).to_have_text("一つ目 #1")
     expect(page.locator("#detail-view")).to_be_visible()
     page.click("#detail-edit")
     page.select_option("#edit-status", "doing")
@@ -120,14 +120,14 @@ def test_a_late_read_of_another_task_does_not_replace_the_open_one(page: Page, s
     wait_held(page, held)
 
     row(page, 2).click()
-    expect(page.locator("#detail-title")).to_have_text("2 二つ目")
+    expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
     expect(page.locator("#detail-view")).to_be_visible()
     page.click("#detail-edit")
     page.fill("#edit-title", "入力中")
     held[0].continue_()
     page.wait_for_load_state("networkidle")
 
-    expect(page.locator("#detail-title")).to_have_text("2 二つ目")
+    expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
     expect(page.locator("#edit-title")).to_have_value("入力中")
 
 
@@ -219,7 +219,7 @@ def test_creating_the_empty_draft_adds_the_task_as_typed(page: Page, server: str
     page.click("#edit-save")
 
     expect(page.locator("#detail-view")).to_be_visible()
-    expect(page.locator("#detail-title")).to_have_text("2 新しく作る")
+    expect(page.locator("#detail-title")).to_have_text("新しく作る #2")
     expect(row(page, 2)).to_have_count(1)
     assert read_queue(data) == [1, 2]
     task = read_task(data, 2)
@@ -264,7 +264,7 @@ def test_adding_asks_before_discarding_what_the_panel_has_typed(
     expect(page.locator("#confirm-proceed")).to_have_text("破棄して移る")
     page.click("#confirm-back")
     expect(page.locator("#confirm-dialog")).to_be_hidden()
-    expect(page.locator("#detail-title")).to_have_text("1 一つ目")
+    expect(page.locator("#detail-title")).to_have_text("一つ目 #1")
     expect(page.locator("#edit-title")).to_have_value("変えたタイトル")
 
     page.click("#add-button")
@@ -332,7 +332,7 @@ def test_a_task_opened_while_adding_is_not_replaced_by_the_added_one(
 
     expect(row(page, 2)).to_have_count(1)
     page.wait_for_load_state("networkidle")
-    expect(page.locator("#detail-title")).to_have_text("1 既存")
+    expect(page.locator("#detail-title")).to_have_text("既存 #1")
     expect(page.locator("#edit-title")).to_have_value("入力中")
 
 

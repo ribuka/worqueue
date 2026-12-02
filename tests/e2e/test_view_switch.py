@@ -46,7 +46,7 @@ def node(page: Page, task_id: int) -> Locator:
 def expect_opened(page: Page, task_id: int) -> None:
     """Wait until the detail panel shows the task."""
     expect(page.locator("#detail")).to_be_visible()
-    expect(page.locator("#detail-title")).to_contain_text(f"{task_id} ")
+    expect(page.locator("#detail-title")).to_contain_text(f" #{task_id}")
 
 
 def open_row(page: Page, task_id: int) -> None:
@@ -105,7 +105,7 @@ def test_a_change_of_the_filter_keeps_the_panel_open(page: Page, server: str, ta
     expect(page.locator("#count")).to_have_text("2 件 / 全 2 件")
     expect(row(page, 1)).to_be_visible()
     expect(page.locator("#detail")).to_be_visible()
-    expect(page.locator("#detail-title")).to_have_text("1 一つ目")
+    expect(page.locator("#detail-title")).to_have_text("一つ目 #1")
     expect(page.locator("#confirm-dialog")).to_be_hidden()
 
 
@@ -271,6 +271,6 @@ def test_back_while_another_dialog_is_open_keeps_the_view_and_its_dialog(page: P
     expect(page.locator("#list")).to_be_visible()
     expect(page.locator("#confirm-dialog")).to_be_visible()
     page.click("#confirm-proceed")
-    expect(page.locator("#detail-title")).to_have_text("2 二つ目")
+    expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
     expect(page.locator("#confirm-dialog")).to_be_hidden()
     assert page.evaluate("window.shownModals") == 1

@@ -73,7 +73,7 @@ def test_the_draft_from_a_row_is_created_at_the_bottom_and_opened_to_read(
     page.locator("#edit-title").fill("月次の報告（12 月）")
     page.locator("#edit-save").click()
 
-    expect(page.locator("#detail-title")).to_have_text("3 月次の報告（12 月）")
+    expect(page.locator("#detail-title")).to_have_text("月次の報告（12 月） #3")
     expect(page.locator("#detail-view")).to_be_visible()
     expect(page.locator("#history li")).to_contain_text(f"作成（{source} をもとに）")
     expect(page.locator("#queue li").last).to_have_attribute("data-id", "3")
@@ -131,7 +131,7 @@ def test_the_draft_opens_from_a_card_and_from_the_detail_panel(page: Page, serve
 
     card(page, "todo", 2).locator(".card-title").click()
     page.locator("#confirm-proceed").click()  # the draft is discarded
-    expect(page.locator("#detail-title")).to_have_text("2 ほかのタスク")
+    expect(page.locator("#detail-title")).to_have_text("ほかのタスク #2")
     page.locator("#detail-base").click()
 
     expect(page.locator("#detail-title")).to_have_text("新しいタスク（2 をもとに）")
