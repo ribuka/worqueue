@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The tab's icon: a white W on a forest green rounded square, lighter in dark mode (docs/spec.md, "Web UI のアイコン"). -->
+  <style>
+    .tile { fill: #2f5d4a; }
+    .mark { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #5c967c; }
+    }
+  </style>
+  <rect class="tile" x="1" y="1" width="30" height="30" rx="7"/>
+  <path class="mark" d="M6 9 L11 23 L16 12 L21 23 L26 9"/>
+</svg>
