@@ -104,14 +104,16 @@ def test_edit_cancel_and_save_switch_between_the_modes(page: Page, server: str, 
     expect(page.locator("#error")).to_be_hidden()
 
 
-def test_the_heading_has_the_icon_buttons_edit_base_and_close(page: Page, server: str, data: Path, now: datetime) -> None:
-    """To read, the heading has only icons (編集, このタスクをもとに作る, 閉じる); to edit, only 閉じる."""
+def test_the_heading_has_the_icon_buttons_edit_base_collapse_and_close(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """To read, the heading has only icons (編集, このタスクをもとに作る, 詳細パネルを畳む, 閉じる); to edit, 畳む and 閉じる."""
     add_task(data, NewTask(title="タスク", kind="implement"), now)
     open_task(page, server, 1)
     buttons = page.locator(".detail-actions > button:visible")
-    names = ["編集", "このタスクをもとに作る", "閉じる"]
+    names = ["編集", "このタスクをもとに作る", "詳細パネルを畳む", "閉じる"]
 
-    expect(buttons).to_have_count(3)
+    expect(buttons).to_have_count(4)
     for index, name in enumerate(names):
         expect(buttons.nth(index)).to_have_attribute("aria-label", name)
         expect(buttons.nth(index)).to_have_attribute("title", name)
@@ -120,10 +122,11 @@ def test_the_heading_has_the_icon_buttons_edit_base_and_close(page: Page, server
     expect(page.locator("#detail .task-menu")).to_have_count(0)
 
     page.click("#detail-edit")
-    expect(buttons).to_have_count(1)
-    expect(buttons.first).to_have_id("detail-close")
+    expect(buttons).to_have_count(2)
+    expect(buttons.first).to_have_id("detail-collapse")
+    expect(buttons.last).to_have_id("detail-close")
     page.click("#edit-cancel")
-    expect(buttons).to_have_count(3)
+    expect(buttons).to_have_count(4)
 
 
 def test_close_turns_red_on_hover_and_the_other_icons_do_not(

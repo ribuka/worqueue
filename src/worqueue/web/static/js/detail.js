@@ -87,8 +87,8 @@ function formFields(task, body) {
   };
 }
 
-// Returns the panel's controller: open(id), openDraft(id), openNew(), reloadUnlessUnsaved(),
-// closeAfterAsking() (also used by app.js when the view changes), and the forms' handlers.
+// Returns the panel's controller: open(id), openDraft(id), openNew(), expand() (#detail-expand, wired by app.js),
+// reloadUnlessUnsaved(), closeAfterAsking() (also used by app.js when the view changes), and the forms' handlers.
 // `run(action, reloadDetail)` runs a write and refreshes the page, reading the panel by `reloadDetail`;
 // `showError(message)` shows an error; app.js gives them.
 export function createDetail(run, showError) {
@@ -96,6 +96,11 @@ export function createDetail(run, showError) {
   const field = (id) => document.getElementById(id);
   let current = null; // the task shown: {id, version, initial, dependsOn}
   let draft = null; // the draft shown instead: {basedOn} (null for an empty draft)
+  // Whether the panel open (a task or a draft) is folded away by 畳む: hidden, with all it shows and all typed kept,
+  // until #detail-expand, or the user opening a task or a draft, shows it again. Reads and writes keep it folded.
+  let collapsed = false;
+  // Where the panel was scrolled when folded, put back when it is shown again (a hidden element may lose it).
+  let foldedScroll = 0;
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
   // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
@@ -155,8 +160,8 @@ export function createDetail(run, showError) {
     field("close-form").hidden = closed;
     field("reopen").hidden = !closed;
     setMode("view");
-    panel.hidden = false;
-    if (!again) panel.scrollTop = 0;
+    panel.hidden = collapsed;
+    if (!again) scrollToTop();
   }
 
   // Shows, in place of what the panel showed, the draft of a new task made from task `id` (open or closed): the edit
@@ -171,8 +176,8 @@ export function createDetail(run, showError) {
     field("detail-title").textContent = `新しいタスク（${id} をもとに）`;
     fillForm({ ...formFields(task, body), status: DRAFTED }, dependsOn, null);
     setMode("draft");
-    panel.hidden = false;
-    panel.scrollTop = 0;
+    panel.hidden = collapsed;
+    scrollToTop();
   }
 
   // Shows, in place of what the panel showed, an empty draft of a new task (EMPTY_DRAFT) with the focus on the title.
@@ -183,9 +188,46 @@ export function createDetail(run, showError) {
     field("detail-title").textContent = DRAFT_NAME;
     fillForm(EMPTY_DRAFT, [], null);
     setMode("draft");
-    panel.hidden = false;
-    panel.scrollTop = 0;
+    panel.hidden = collapsed;
+    scrollToTop();
     field("edit-title").focus();
+  }
+
+  // Puts the panel at its top, also where it is shown again at when folded.
+  function scrollToTop() {
+    panel.scrollTop = 0;
+    foldedScroll = 0;
+  }
+
+  // Folds the panel open away (畳む): hides it, keeping what it shows and all typed, and closes its popups; the focus
+  // goes to #detail-expand, which shows it again.
+  function collapse() {
+    foldedScroll = panel.scrollTop;
+    for (const menu of panel.querySelectorAll("details.menu[open]")) menu.open = false;
+    setCollapsed(true);
+    panel.hidden = true;
+    field("detail-expand").focus();
+  }
+
+  // Shows the folded panel again as it was (#detail-expand), with the focus on 畳む; does nothing unless folded.
+  function expand() {
+    if (!collapsed) return;
+    unfold();
+    field("detail-collapse").focus();
+  }
+
+  // Shows the folded panel again where it was scrolled; does nothing unless folded.
+  function unfold() {
+    if (!collapsed) return;
+    setCollapsed(false);
+    panel.hidden = false;
+    panel.scrollTop = foldedScroll;
+  }
+
+  // Keeps whether the panel is folded; #detail-expand can be pressed only while it is.
+  function setCollapsed(value) {
+    collapsed = value;
+    field("detail-expand").disabled = !value;
   }
 
   // Shows the fields of the task in the reading mode, its dependencies ([{id, title}]) with their titles.
@@ -300,11 +342,13 @@ export function createDetail(run, showError) {
     return current === null ? Promise.resolve() : open(current.id);
   }
 
-  // Hides the panel, discarding a draft.
+  // Hides the panel, discarding a draft; a folded panel is closed too (#detail-expand can no longer show it).
   function close() {
     generation++;
     current = null;
     draft = null;
+    setCollapsed(false);
+    foldedScroll = 0;
     panel.hidden = true;
   }
 
@@ -347,17 +391,24 @@ export function createDetail(run, showError) {
   }
 
   // Opens task `id` (or the draft of a new task made from it) in place of what the panel shows, after asking when
-  // something typed would be lost; also when it is the task shown, which is read again.
+  // something typed would be lost; also when it is the task shown, which is read again. A folded panel is shown
+  // again once asked (the user wants to see what they open); 編集に戻る leaves it folded.
   async function openAfterAsking(id) {
-    if (await mayDiscard()) await open(id);
+    if (!(await mayDiscard())) return;
+    unfold();
+    await open(id);
   }
   async function openDraftAfterAsking(id) {
-    if (await mayDiscard()) await openDraft(id);
+    if (!(await mayDiscard())) return;
+    unfold();
+    await openDraft(id);
   }
   // Opens an empty draft in place of what the panel shows, after asking as openAfterAsking does (a draft shown is
   // always unsaved).
   async function openNewAfterAsking() {
-    if (await mayDiscard()) openNew();
+    if (!(await mayDiscard())) return;
+    unfold();
+    openNew();
   }
 
   // Closes the panel after asking when something typed would be lost; returns a Promise of whether it was closed
@@ -389,6 +440,7 @@ export function createDetail(run, showError) {
   field("reopen").addEventListener("click", () =>
     write(() => editTask(current.id, { version: current.version, status: REOPENED }), []),
   );
+  field("detail-collapse").addEventListener("click", collapse);
   field("detail-close").addEventListener("click", closeAfterAsking);
   field("detail-edit").addEventListener("click", () => setMode("edit"));
   field("detail-body").addEventListener("click", (event) => {
@@ -418,6 +470,7 @@ export function createDetail(run, showError) {
     open: openAfterAsking,
     openDraft: openDraftAfterAsking,
     openNew: openNewAfterAsking,
+    expand,
     closeAfterAsking,
     reloadUnlessUnsaved,
   };
