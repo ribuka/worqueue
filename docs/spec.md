@@ -1372,6 +1372,12 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - `links` はリンクのリスト（付けた順）。1 つは `{"url": <場所>, "title": <表示名か null>}`。無ければ `[]`。`labels` と同じく、`--json` と API の応答のすべてに出る（2026-11-29 決定。Issue #30）。`wq list` の人向けの表には出さない（長くなるため）。
 - `due` はなければ `null`。本文と履歴は含めない。`wq show` だけは、最後に `"markdown"`（本文と履歴）を足す（上の「`wq show <ID>`」）。
 
+## エージェント向けの指示（2026-12-03 ユーザー判断）
+
+- 指示は `AGENTS.md` に書く。`CLAUDE.md` は `@AGENTS.md` の 1 行にする。`.github/copilot-instructions.md` は置かない。
+  - 理由：GitHub Copilot（CLI・VS Code）は `AGENTS.md` を自分で読む（2026-12-03 に GitHub のドキュメント「Adding custom instructions for GitHub Copilot CLI」と VS Code のドキュメント「Custom instructions」で確認）。
+- Copilot だけの癖への指示（端末のコマンドを `;`・`&&` でつながない、`Set-Location` を前に付けない など）は、このリポジトリに限らないので、ユーザーの `~/.copilot/copilot-instructions.md` に置く。
+
 ## エージェント向けのスキル（2026-11-30 決定）
 
 - エージェントに CLI の使い方を教えるスキル `worqueue` を、このリポジトリのルートの `skills/worqueue/SKILL.md` に置く（ユーザーの判断）。
@@ -1442,7 +1448,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - 再実行：手順 3・4 はどちらも、もうあれば何もしない。手順 4 で落ちた後に `workflow_dispatch` で走らせ直すと、残ったタグを使って Release だけを作る。タグも Release もある版での実行は、何も変えずに成功する。
   - ファイルは添付しない（wheel・sdist も）。Release には GitHub が付ける Source code の zip・tar.gz だけが載る。理由：クローンして `uv run wq` で使い、PyPI にも出さないため（mloom と同じ）。
 - Source code のアーカイブ（`git archive` で作られる）から、`.gitattributes` の `export-ignore` で開発用のファイルを除く：
-  - 除くもの：`/.github/`（CI とリリースのワークフロー、`copilot-instructions.md`）・`/.agents/`・`/.claude/`・`/AGENTS.md`・`/CLAUDE.md`（エージェント向けの指示）・`/tests/`・`/.githooks/`（worktree の `data` などのリンクを張るフック。アーカイブは git のチェックアウトではないので使わない）・`/.gitattributes`。`/.claude/` は今は追跡していないが、`.gitignore` が `.claude/settings.json` を追跡できるようにしているので、別リポジトリと同じく入れておく。
+  - 除くもの：`/.github/`（CI とリリースのワークフロー）・`/.agents/`・`/.claude/`・`/AGENTS.md`・`/CLAUDE.md`（エージェント向けの指示）・`/tests/`・`/.githooks/`（worktree の `data` などのリンクを張るフック。アーカイブは git のチェックアウトではないので使わない）・`/.gitattributes`。`/.claude/` は今は追跡していないが、`.gitignore` が `.claude/settings.json` を追跡できるようにしているので、別リポジトリと同じく入れておく。
   - 残すもの：`src/`・`README.md`・`pyproject.toml`・`uv.lock`・`VERSION`・`.python-version`・`.gitignore`・`skills/`（エージェントに CLI の使い方を教えるスキル。使う人が使う）・`docs/`（使う人向けの文書と設計判断の記録）・`config/`（追跡する設定を足したとき）。`uv.lock`・`.python-version` は `uv sync` で同じ依存と Python を入れるのに要る。
   - `docs/` を残す理由（2026-12-03 ユーザー判断）：README は入口だけにして、細部は `docs/` へのリンクにする（`.agents/docs/docs.md`）。除くと、アーカイブでは README のリンクがすべて切れる。開発者向けの `spec.md` も一緒に入るが、困ることはない。
   - アーカイブの中では、除いたファイルへの参照が切れることを受け入れる（GitHub 上では開ける）：`docs/development.md` の `.githooks` の手順（git でクローンした人向け）。アーカイブ向けに書き分けると、同じことを 2 通り保つことになるため。
