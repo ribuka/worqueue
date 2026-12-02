@@ -286,3 +286,99 @@ def test_an_alert_has_its_title_and_icon(page: Page, server: str, data: Path, no
     expect(alert.locator(".markdown-alert-title svg")).to_have_count(1)
     expect(alert).to_contain_text("気をつける")
     expect(alert).not_to_contain_text("[!WARNING]")
+
+
+def history_section(page: Page) -> Locator:
+    """Return the folding of the history (``<details id="history-section">``)."""
+    return page.locator("#history-section")
+
+
+def toggle_history(page: Page) -> None:
+    """Click the heading of the history, which unfolds or folds it."""
+    page.click("#history-section > summary")
+
+
+def test_the_history_is_folded_when_a_task_is_opened_and_its_heading_unfolds_and_folds_it(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Opening a task shows the heading 履歴 with the history folded; a click unfolds it, another folds it."""
+    add_task(data, NewTask(title="履歴のあるタスク", kind="implement"), now)
+
+    open_task(page, server, 1)
+
+    expect(history_section(page)).to_have_js_property("open", False)
+    expect(page.locator("#history")).to_be_hidden()
+    expect(page.locator("#history-section > summary")).to_be_visible()
+    expect(page.locator("#history-section > summary")).to_have_text("履歴")
+
+    toggle_history(page)
+    expect(page.locator("#history li")).to_be_visible()
+    expect(page.locator("#history li")).to_contain_text("作成")
+
+    toggle_history(page)
+    expect(page.locator("#history")).to_be_hidden()
+
+
+def test_the_log_and_close_forms_work_with_the_history_folded(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """With the history folded, the entry and 完了にする are shown; logging writes the entry and keeps it folded."""
+    add_task(data, NewTask(title="追記するタスク", kind="implement"), now)
+    open_task(page, server, 1)
+
+    for name in ("#log-content", "#log-submit", "#close-done"):
+        expect(page.locator(name)).to_be_visible()
+    page.fill("#log-content", "畳んだまま追記")
+    page.click("#log-submit")
+
+    expect(page.locator("#history")).to_contain_text("畳んだまま追記")
+    expect(page.locator("#log-content")).to_have_value("")
+    expect(page.locator("#history")).to_be_hidden()
+    expect(history_section(page)).to_have_js_property("open", False)
+
+
+def test_a_reading_again_keeps_the_history_unfolded(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Logging with the history unfolded reads the task again and keeps it unfolded, showing the line logged."""
+    add_task(data, NewTask(title="展開して追記するタスク", kind="implement"), now)
+    open_task(page, server, 1)
+    toggle_history(page)
+    expect(page.locator("#history")).to_be_visible()
+
+    page.fill("#log-content", "展開して追記")
+    page.click("#log-submit")
+
+    expect(page.locator("#history li", has_text="展開して追記")).to_be_visible()
+    expect(page.locator("#log-content")).to_have_value("")
+    expect(history_section(page)).to_have_js_property("open", True)
+
+
+def test_opening_another_task_folds_the_history(page: Page, server: str, data: Path, now: datetime) -> None:
+    """The history unfolded for a task is folded when another task is opened."""
+    add_task(data, NewTask(title="一つ目", kind="implement"), now)
+    add_task(data, NewTask(title="二つ目", kind="implement"), now)
+    open_task(page, server, 1)
+    toggle_history(page)
+    expect(history_section(page)).to_have_js_property("open", True)
+
+    page.locator('#queue li[data-id="2"] .issue-title').click()
+
+    expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
+    expect(history_section(page)).to_have_js_property("open", False)
+
+
+def test_esc_and_a_click_outside_the_panel_keep_the_history_unfolded(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The history is not a drop-down menu: Esc and a click on the list's empty room leave it unfolded."""
+    add_task(data, NewTask(title="外をクリックするタスク", kind="implement"), now)
+    open_task(page, server, 1)
+    toggle_history(page)
+    expect(history_section(page)).to_have_js_property("open", True)
+
+    page.keyboard.press("Escape")
+    row = page.locator('#queue li[data-id="1"]').bounding_box()
+    assert row is not None
+    page.mouse.click(row["x"] + 10, row["y"] + row["height"] + 40)
+
+    expect(history_section(page)).to_have_js_property("open", True)
+    expect(page.locator("#detail-title")).to_have_text("外をクリックするタスク #1")

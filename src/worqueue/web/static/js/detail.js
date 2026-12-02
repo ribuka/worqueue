@@ -153,6 +153,8 @@ export function createDetail(run, showError) {
       field("detail-body").innerHTML = bodyHtml;
     }
     field("history").innerHTML = historyHtml;
+    // The history is folded when another task is opened, and kept as it was on a reading again (to see a line logged).
+    if (!again) field("history-section").open = false;
     fillForm(initial, dependsOn, id);
     field("log-content").value = "";
     field("close-reason").value = "";

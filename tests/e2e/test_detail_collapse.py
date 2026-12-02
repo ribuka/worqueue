@@ -149,6 +149,22 @@ def test_folding_keeps_the_edit_form_as_typed(page: Page, server: str, data: Pat
     expect(page.locator("#edit-title")).to_have_value("変えたタイトル")
 
 
+def test_folding_keeps_the_history_unfolded(page: Page, server: str, data: Path, now: datetime) -> None:
+    """The history unfolded stays unfolded after folding the panel and showing it again (it is not a popup)."""
+    add(data, now, "履歴を開くタスク")
+    open_view(page, server, "list")
+    open_task(page, "list", 1, "履歴を開くタスク")
+    page.click("#history-section > summary")
+    expect(page.locator("#history li")).to_be_visible()
+
+    fold(page)
+    unfold(page)
+
+    expect(page.locator("#history-section")).to_have_js_property("open", True)
+    expect(page.locator("#history li")).to_contain_text("作成")
+    expect(page.locator("#history li")).to_be_visible()
+
+
 def test_folding_keeps_a_draft_as_typed(page: Page, server: str) -> None:
     """A draft of 追加 stays as typed after folding and showing again, with no dialog."""
     page.goto(server)
