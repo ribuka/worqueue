@@ -1,5 +1,6 @@
 """Shared test setup: a temporary data/, a git isolated from the user's configuration, and a recording opener."""
 
+import base64
 import subprocess
 from collections.abc import Callable
 from datetime import datetime
@@ -50,6 +51,21 @@ def git() -> Callable[..., str]:
 
     return run
 
+
+
+# A PNG image of 1 x 1 pixel, which a browser can show.
+PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+@pytest.fixture
+def image_contents() -> dict[str, bytes]:
+    """Return content of each type of image the bodies take, by extension: a real PNG, and the others' first bytes."""
+    return {
+        "png": base64.b64decode(PNG_BASE64),
+        "jpg": bytes.fromhex("ffd8ffe0") + b"jpeg",
+        "gif": b"GIF89a gif",
+        "webp": b"RIFF" + bytes(4) + b"WEBPVP8 ",
+    }
 
 
 class RecordingOpener:

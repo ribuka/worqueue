@@ -3,10 +3,12 @@
 // its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
 // shows the draft of a new task, empty (on 追加 of the top bar) or made from one (the same form, filled with its
 // fields), and creates it. Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
-// A checkbox of a task list in the body sends the body with that item checked or unchecked.
+// A checkbox of a task list in the body sends the body with that item checked or unchecked. Images pasted or dropped
+// into the body field are sent with the body (images.js), and an image shown is opened in a new tab when clicked.
 
 import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
+import { createImageInput, openImagesOnClick } from "./images.js";
 import { createLabelPanel } from "./labelpanel.js";
 import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
@@ -113,6 +115,7 @@ export function createDetail(run, showError) {
     drawSave,
   );
   const links = createLinkRows(field("edit-links"), field("add-link"), drawSave);
+  const images = createImageInput(field("edit-body"), showError);
   // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
   const labelPanel = createLabelPanel({
     load: getLabels,
@@ -265,6 +268,7 @@ export function createDetail(run, showError) {
     labels.reset(values.labels);
     links.reset(values.links);
     field("edit-body").value = values.body;
+    images.reset();
     field("edit-reason").value = "";
   }
 
@@ -369,10 +373,17 @@ export function createDetail(run, showError) {
     };
   }
 
+  // Returns `fields` with the images their body refers to, if any.
+  function withImages(fields) {
+    const sent = "body" in fields ? images.sent(fields.body) : [];
+    return sent.length === 0 ? fields : { ...fields, images: sent };
+  }
+
   // Sends the fields changed from when the task was opened (保存 is disabled while none are).
   function save() {
     const reason = field("edit-reason").value.trim();
-    return editTask(current.id, { version: current.version, ...editedFields(), ...(reason ? { reason } : {}) });
+    const fields = withImages(editedFields());
+    return editTask(current.id, { version: current.version, ...fields, ...(reason ? { reason } : {}) });
   }
 
   // Creates the task of the draft from all the fields of the form, and shows it to read unless another task or draft
@@ -380,7 +391,7 @@ export function createDetail(run, showError) {
   async function create() {
     const mine = generation;
     const basedOn = draft.basedOn === null ? {} : { based_on: draft.basedOn };
-    const { task } = await addTask({ ...formValues(), ...basedOn });
+    const { task } = await addTask({ ...withImages(formValues()), ...basedOn });
     if (mine === generation) await open(task.id);
   }
 
@@ -451,6 +462,8 @@ export function createDetail(run, showError) {
     event.preventDefault();
     toggleBox(box);
   });
+  openImagesOnClick(field("detail-body"));
+  openImagesOnClick(field("history"));
   field("detail-base").addEventListener("click", () =>
     openDraftAfterAsking(current.id).catch((error) => showError(error.message)),
   );

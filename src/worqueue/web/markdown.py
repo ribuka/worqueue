@@ -2,7 +2,8 @@
 
 CommonMark with tables and strikethrough, a line break for each newline in a paragraph, and GitHub's task lists
 (``- [ ] a``, as checkboxes) and alerts (``> [!NOTE]``), with GitHub's class names. Raw HTML is escaped, links
-whose URL is not safe (``javascript:`` and the like) are left as text, and every link opens in a new tab.
+whose URL is not safe (``javascript:`` and the like) are left as text, and every link opens in a new tab. An image
+of data/images/ (``../images/<name>``, relative to the task's file) is shown from ``GET /api/images/<name>``.
 """
 
 import re
@@ -12,6 +13,8 @@ from markdown_it.renderer import RendererHTML
 from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
+
+from worqueue.store.images import IMAGE_NAME, IMAGES_DIR
 
 _PARSER = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(
     ["table", "strikethrough"]
@@ -70,6 +73,15 @@ def _open_link_in_new_tab(
     tokens[idx].attrSet("target", "_blank")
     tokens[idx].attrSet("rel", "noopener noreferrer")
     return self.renderToken(tokens, idx, options, env)
+
+
+def _image_from_api(self: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
+    """Render an image, with ``src`` ``/api/images/<name>`` for ``../images/<name>`` (a name of ``IMAGE_NAME``)."""
+    src = str(tokens[idx].attrGet("src") or "")
+    prefix = f"../{IMAGES_DIR}/"
+    if src.startswith(prefix) and IMAGE_NAME.fullmatch(src.removeprefix(prefix)):
+        tokens[idx].attrSet("src", f"/api/images/{src.removeprefix(prefix)}")
+    return self.image(tokens, idx, options, env)
 
 
 def _mark_task_items(state: StateCore) -> None:
@@ -154,6 +166,7 @@ def _make_alert(tokens: list[Token], start: int) -> None:
 
 
 _PARSER.add_render_rule("link_open", _open_link_in_new_tab)
+_PARSER.add_render_rule("image", _image_from_api)
 _PARSER.core.ruler.before("inline", "task_items", _mark_task_items)
 _PARSER.core.ruler.before("inline", "alerts", _make_alerts)
 _PARSER.core.ruler.after("inline", "task_checkboxes", _insert_checkboxes)

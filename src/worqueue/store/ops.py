@@ -14,6 +14,7 @@ from typing import Literal
 from worqueue.store.config import load_config
 from worqueue.store.errors import WorqueueError
 from worqueue.store.ids import next_id, write_next_id
+from worqueue.store.images import NewImage, place_images, write_images
 from worqueue.store.list_edit import (
     ListEdit,
     check_list_options,
@@ -80,6 +81,8 @@ class NewTask:
     based_on : int or None
         ID of an existing task (open or closed) this task is made from, for the
         history entry ``作成（<ID> をもとに）``. None for a task made from scratch.
+    images : tuple of NewImage
+        Images the body refers to by pending references, saved as ``place_images`` does.
     """
 
     title: str
@@ -92,6 +95,7 @@ class NewTask:
     status: str = "todo"
     body: str = ""
     based_on: int | None = None
+    images: tuple[NewImage, ...] = ()
 
 
 def add_task(
@@ -119,8 +123,8 @@ def add_task(
     ------
     WorqueueError
         If the title, a label, or a link is invalid, a dependency or the task it is based on
-        does not exist, data/ is malformed, git is unusable, the lock is not acquired, or the
-        commit fails.
+        does not exist, an image the body refers to is invalid, data/ is malformed, git is
+        unusable, the lock is not acquired, or the commit fails.
     """
     title = _one_line("タイトル", new.title)
     assignee = _one_line("担当", new.assignee)
@@ -139,6 +143,7 @@ def add_task(
             raise WorqueueError(f"タスク {new.based_on} がありません")
         queue = read_queue(data)
         position = len(_shown_tasks(data, queue)) + 1
+        body, images = place_images(data, new.body.strip(), new.images, now)
         task = Task(
             id=next_id(data),
             title=title,
@@ -150,11 +155,12 @@ def add_task(
             labels=labels,
             links=links,
             created=now.astimezone().replace(microsecond=0).isoformat(),
-            markdown=initial_markdown(new.body.strip(), now, _creation(new.based_on)),
+            markdown=initial_markdown(body, now, _creation(new.based_on)),
         )
 
         def write() -> list[Path]:
             return [
+                *write_images(images),
                 write_task(data, task),
                 write_next_id(data, task.id + 1),
                 write_queue(data, [*queue, task.id]),
@@ -742,6 +748,9 @@ class TaskEdit:
     body : str or None
         New body, replacing the Markdown before the history. Surrounding whitespace
         is removed; empty for none.
+    images : tuple of NewImage
+        Images ``body`` refers to by pending references, saved as ``place_images`` does.
+        Ignored without ``body``.
     """
 
     title: str | None = None
@@ -763,6 +772,7 @@ class TaskEdit:
     clear_links: bool = False
     links: tuple[Link, ...] | None = None
     body: str | None = None
+    images: tuple[NewImage, ...] = ()
 
 
 EDIT_FIELDS = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "links", "body")
@@ -850,7 +860,8 @@ def edit_task(
         If a value, a label name, or a link is invalid, a label or a link's location
         is both added and removed,
         a dependency to add is the task itself, does not
-        exist, or makes a cycle, the task does not exist, data/ is malformed, git is
+        exist, or makes a cycle, an image the body refers to is invalid, the task does
+        not exist, data/ is malformed, git is
         unusable, the lock is not acquired, or the commit fails.
         ``StaleError`` (a subclass) if a file of ``expected`` changed.
     ValueError
@@ -877,6 +888,10 @@ def edit_task(
         task = _existing_task(data, task_id)
         resolved = _resolved(edit, task)
         _check_new_dependencies(data, task_id, resolved.add_depends_on)
+        images: list[tuple[Path, bytes]] = []
+        if resolved.body is not None:
+            body, images = place_images(data, resolved.body, resolved.images, now)
+            resolved = replace(resolved, body=body)
         edited = _edited(task, resolved)
         changed = tuple(name for name in EDIT_FIELDS if _field_value(task, name) != _field_value(edited, name))
         queue = read_queue(data)
@@ -889,7 +904,7 @@ def edit_task(
         position = _position(_shown_ids(data, new_queue, edited), task_id)
 
         def write() -> list[Path]:
-            written = [write_task(data, edited)]
+            written = [*write_images(images), write_task(data, edited)]
             if reopened:
                 written.append(write_queue(data, new_queue))
             return written

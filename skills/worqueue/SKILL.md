@@ -73,6 +73,10 @@ A task in JSON:
   `unblocked` (all dependencies are closed), `stale` (a member's task with no
   history entry for `days` days, since `since`), `blocking` (`blocked_ids`:
   tasks higher in the queue that wait for this one).
+- Images in a body (pasted in the Web UI) are written as
+  `![<alt>](../images/<name>)`: the file is `images/<name>` in the data
+  directory (`data/`, or `WORQUEUE_DATA`). To see an image's content, read
+  that file. `wq` has no command to add images.
 
 ## Writing
 

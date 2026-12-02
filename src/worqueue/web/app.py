@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from worqueue.store.errors import StaleError, WorqueueError
+from worqueue.store.images import IMAGE_NAME, IMAGES_DIR
 from worqueue.store.label_ops import (
     delete_label,
     edit_label,
@@ -78,6 +79,8 @@ STATIC = Path(__file__).parent / "static"
 CLOSED_PER_PAGE = 100
 # The ``app`` of ``GET /api/server``: tells ``wq serve`` that a server on the port is a Worqueue.
 SERVER_APP = "worqueue"
+# The media type of each extension of an image of data/images/.
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
 
 def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = None) -> FastAPI:
@@ -111,6 +114,7 @@ def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = 
         return FileResponse(STATIC / "index.html")
 
     _add_read_routes(app, data, now)
+    _add_image_route(app, data)
     _add_write_routes(app, data, now)
     _add_label_write_routes(app, data)
     _add_open_route(app, data, SystemOpener() if opener is None else opener)
@@ -205,6 +209,19 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
                 for i, d in dependency_tasks(data, found)
             ],
         }
+
+
+def _add_image_route(app: FastAPI, data: Path) -> None:
+    """Add the route that reads an image of the bodies from data/images/: no lock, nothing created."""
+
+    @app.get("/api/images/{name}", response_model=None)
+    def image(name: str) -> FileResponse | JSONResponse:
+        # Only a name of IMAGE_NAME: no other file of data/ can be named.
+        match = IMAGE_NAME.fullmatch(name)
+        path = data / IMAGES_DIR / name
+        if match is None or not path.is_file():
+            return JSONResponse({"error": f"画像がありません: {name}"}, status_code=404)
+        return FileResponse(path, media_type=IMAGE_TYPES[match.group(2)])
 
 
 def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
