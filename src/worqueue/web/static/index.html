@@ -188,7 +188,18 @@
           <ul id="edit-links" class="link-rows"></ul>
           <button id="add-link" type="button">リンクを追加</button>
         </div>
-        <label class="wide">本文 <textarea id="edit-body" rows="6"></textarea></label>
+        <div class="wide body-field">
+          <div class="body-field-head">
+            <label for="edit-body">本文</label>
+            <button id="edit-table" type="button" class="icon-button" aria-label="表を挿入・編集" title="表を挿入・編集">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
+                <path d="M2 6.5h12M6 6.5v7M10 6.5v7"/>
+              </svg>
+            </button>
+          </div>
+          <textarea id="edit-body" rows="6"></textarea>
+        </div>
         <label id="edit-reason-field" class="wide">理由（任意） <input id="edit-reason"></label>
         <div class="wide form-actions">
           <button id="edit-save" type="submit">保存</button>
@@ -215,6 +226,15 @@
       </div>
     </aside>
   </main>
+
+  <dialog id="table-dialog" class="table-dialog" aria-labelledby="table-dialog-title">
+    <h2 id="table-dialog-title">表の編集</h2>
+    <div id="table-grid"></div>
+    <div class="form-actions">
+      <button id="table-ok" type="button" class="primary">OK</button>
+      <button id="table-cancel" type="button">キャンセル</button>
+    </div>
+  </dialog>
 
   <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
     <form method="dialog">

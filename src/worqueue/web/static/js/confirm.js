@@ -18,7 +18,14 @@ export function confirmAction({ title, message, back, proceed }) {
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "proceed"), { once: true });
+    // The `close` event comes in a later task: one of the dialog closed just before it was shown again (asking again
+    // at once) reaches this listener while the dialog is open, and is not its answer.
+    const answer = () => {
+      if (dialog.open) return;
+      dialog.removeEventListener("close", answer);
+      resolve(dialog.returnValue === "proceed");
+    };
+    dialog.addEventListener("close", answer);
   });
 }
 

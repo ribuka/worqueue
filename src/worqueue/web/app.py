@@ -66,12 +66,13 @@ from worqueue.web.bodies import (
     LabelEditBody,
     LabelRenameBody,
     LogBody,
+    MarkdownTablesBody,
     MoveBody,
     NewTaskBody,
     OpenLinkBody,
 )
 from worqueue.web.guard import RequestGuard
-from worqueue.web.markdown import render_markdown
+from worqueue.web.markdown import render_markdown, table_ranges
 from worqueue.web.opener import Opener, SystemOpener, open_link
 
 STATIC = Path(__file__).parent / "static"
@@ -115,6 +116,7 @@ def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = 
 
     _add_read_routes(app, data, now)
     _add_image_route(app, data)
+    _add_markdown_route(app)
     _add_write_routes(app, data, now)
     _add_label_write_routes(app, data)
     _add_open_route(app, data, SystemOpener() if opener is None else opener)
@@ -222,6 +224,18 @@ def _add_image_route(app: FastAPI, data: Path) -> None:
         if match is None or not path.is_file():
             return JSONResponse({"error": f"画像がありません: {name}"}, status_code=404)
         return FileResponse(path, media_type=IMAGE_TYPES[match.group(2)])
+
+
+def _add_markdown_route(app: FastAPI) -> None:
+    """Add the route that finds the tables of a body typed, for the table dialog: it reads nothing of data/."""
+
+    @app.post("/api/markdown/tables")
+    def tables(body: MarkdownTablesBody) -> dict:
+        return {
+            "tables": [
+                {"start": table.start, "end": table.end, "nested": table.nested} for table in table_ranges(body.text)
+            ]
+        }
 
 
 def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:

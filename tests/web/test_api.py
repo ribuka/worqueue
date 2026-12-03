@@ -266,6 +266,30 @@ def test_only_the_checkboxes_of_the_body_can_be_checked(client: TestClient, data
     assert "data-line" not in response["history_html"]
 
 
+def test_the_tables_of_a_text_are_found(client: TestClient, data: Path) -> None:
+    """``POST /api/markdown/tables`` gives the lines of each table of the text, and reads nothing of data/."""
+    text = "メモ\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n- 項目\n\n  | c |\n  | - |\n"
+
+    response = client.post("/api/markdown/tables", json={"text": text})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "tables": [{"start": 1, "end": 4, "nested": False}, {"start": 7, "end": 9, "nested": True}]
+    }
+    assert not data.exists()
+
+
+def test_a_text_without_tables_has_none(client: TestClient) -> None:
+    """A text without tables gives an empty list."""
+    assert client.post("/api/markdown/tables", json={"text": "本文"}).json() == {"tables": []}
+
+
+@pytest.mark.parametrize("body", [{}, {"text": "a", "unknown": 1}], ids=["no-text", "unknown-key"])
+def test_a_malformed_request_for_tables_is_422(client: TestClient, body: dict) -> None:
+    """A body without ``text``, or with an unknown key, is refused."""
+    assert client.post("/api/markdown/tables", json=body).status_code == 422
+
+
 def test_a_task_has_its_dependencies_with_their_titles_and_statuses(client: TestClient, data: Path) -> None:
     """``dependencies`` follows ``depends_on``, with null title and status for one without a file."""
     for title in ("a", "b", "c"):

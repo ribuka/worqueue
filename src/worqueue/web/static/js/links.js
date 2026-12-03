@@ -2,7 +2,7 @@
 // a local one with icon buttons that ask the server to open it), in a list of one line a link or in a row (the
 // filter bar's label links), and a task's to edit as rows of a location and a name.
 
-import { svgElement } from "./svg.js";
+import { lineIcon } from "./svg.js";
 
 // Whether `url` is a web link, as the server tells them apart (`http://` or `https://` in any case); any other link
 // is a local path.
@@ -160,7 +160,7 @@ function kindIcon(kind) {
   element.className = `link-kind link-kind-${kind}`;
   element.dataset.kind = kind;
   element.setAttribute("aria-hidden", "true");
-  element.append(icon(KIND_ICONS[kind]));
+  element.append(lineIcon(KIND_ICONS[kind]));
   return element;
 }
 
@@ -191,28 +191,9 @@ function iconButton(className, name, paths, onClick) {
   const element = button(`icon-button ${className}`, "", onClick);
   element.setAttribute("aria-label", name);
   element.title = name;
-  element.append(icon(paths));
+  element.append(lineIcon(paths));
   return element;
 }
-
-// Returns the svg of an icon drawn by the paths `paths`.
-function icon(paths) {
-  const svg = svgElement("svg", ICON_ATTRIBUTES);
-  svg.append(...paths.map((d) => svgElement("path", { d })));
-  return svg;
-}
-
-// The attributes of an icon's svg (as those of the icons in index.html): lines of the text's color, its size set
-// by the CSS.
-const ICON_ATTRIBUTES = {
-  viewBox: "0 0 16 16",
-  fill: "none",
-  stroke: "currentColor",
-  "stroke-width": "1.5",
-  "stroke-linecap": "round",
-  "stroke-linejoin": "round",
-  "aria-hidden": "true",
-};
 
 // Returns a button of `className` that calls `onClick`.
 function button(className, text, onClick) {

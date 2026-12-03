@@ -737,6 +737,165 @@ details.task-menu > .menu-body {
   color: GrayText;
 }
 
+/* The body field: its name, with the table button on the right, above the field (as a label of .fields). */
+.body-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.body-field > textarea {
+  color: CanvasText;
+}
+
+.body-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.body-field-head > .icon-button {
+  padding: 2px;
+}
+
+/* The table dialog (tabledialog.js): the grid of the cells, with the handles of the columns above it and of the rows
+   on its left, and the ＋ of a column at its right and of a row at its bottom. */
+.table-dialog {
+  max-width: min(90vw, 960px);
+  max-height: 90vh;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.table-dialog h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+/* A wide grid, or a menu below the last row, scrolls with the dialog (a modal dialog scrolls by itself). */
+#table-grid {
+  margin-bottom: 12px;
+}
+
+.table-editor {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content 16px;
+  grid-template-rows: auto 16px;
+  gap: 2px;
+  width: max-content;
+  --table-rule: light-dark(#d1d9e0, #3d444d);
+}
+
+.table-edit-grid {
+  border-collapse: collapse;
+}
+
+.table-edit-grid td.cell {
+  padding: 0;
+  border: 1px solid var(--table-rule);
+  vertical-align: top;
+}
+
+.table-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 8em;
+  border: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: CanvasText;
+}
+
+.header-row .table-cell {
+  font-weight: 600;
+}
+
+.row-handle-cell,
+.column-handle-cell {
+  padding: 0;
+  text-align: center;
+}
+
+/* A handle shows only for the row or the column under the pointer (.hovered), when focused, or with its menu open. */
+.table-handle {
+  padding: 0 2px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+  cursor: grab;
+  opacity: 0;
+}
+
+.table-handle.hovered,
+.table-handle:focus-visible,
+.table-handle[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.table-handle:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* The ＋ along an edge: transparent until hovered or focused. */
+.table-add {
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: CanvasText;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.table-add:hover,
+.table-add:focus-visible {
+  opacity: 1;
+}
+
+#table-add-column {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+#table-add-row {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.table-edit-grid tr.drop-before > td.cell {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.table-edit-grid tr.drop-after > td.cell {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.table-edit-grid td.cell.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.table-edit-grid td.cell.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+
+.table-menu {
+  top: 0;
+  min-width: 160px;
+}
+
+.table-menu .menu-item:disabled {
+  color: GrayText;
+  cursor: default;
+}
+
 .confirm-dialog {
   max-width: 360px;
   border: 1px solid var(--border);
@@ -852,6 +1011,31 @@ button.primary:hover {
   margin: 0 0 12px;
 }
 
+/* A top-level table of the body, with its edit button (bodytables.js) at its top right: the button stays there when
+   the table scrolls sideways, and shows on hover. The wrap takes the table's margin. */
+.markdown .table-wrap {
+  position: relative;
+  margin: 0 0 12px;
+}
+
+.markdown .table-wrap > table {
+  margin: 0;
+}
+
+.table-wrap > .table-edit {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  border-color: var(--border);
+  background: Canvas;
+  opacity: 0;
+}
+
+.table-wrap:hover > .table-edit,
+.table-wrap:focus-within > .table-edit {
+  opacity: 1;
+}
+
 /* After the margins above, which they override. */
 .markdown > :first-child {
   margin-top: 0;
@@ -927,7 +1111,12 @@ button.primary:hover {
   font-size: 100%;
 }
 
+/* A table wider than the panel scrolls sideways by itself, as GitHub's. */
 .markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
   border-collapse: collapse;
 }
 
@@ -935,7 +1124,10 @@ button.primary:hover {
   font-weight: 600;
 }
 
+/* A cell is at least 5em wide: Japanese breaks between any two characters, so without it the cells of a table with
+   many columns shrink to a character or two per line instead of the table scrolling. */
 .markdown :is(th, td) {
+  min-width: 5em;
   padding: 6px 13px;
   border: 1px solid var(--markdown-rule);
 }

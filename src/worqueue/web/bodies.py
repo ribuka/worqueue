@@ -1,4 +1,4 @@
-"""Bodies of the Web UI's write requests, and how they become the data layer's inputs."""
+"""Bodies of the Web UI's requests (its writes, and the finding of a body's tables), and how they become the data layer's inputs."""
 
 import base64
 from datetime import date
@@ -261,3 +261,9 @@ class MoveBody(_Body):
 
     version: str
     before: int | None
+
+
+class MarkdownTablesBody(_Body):
+    """The Markdown whose tables to find: the body typed in the edit form."""
+
+    text: str

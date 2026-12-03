@@ -77,6 +77,10 @@ A task in JSON:
   `![<alt>](../images/<name>)`: the file is `images/<name>` in the data
   directory (`data/`, or `WORQUEUE_DATA`). To see an image's content, read
   that file. `wq` has no command to add images.
+- A table in a body is a GFM table; each cell is one line. Write a line break
+  in a cell as `<br>` (e.g. `・a<br>・b` for a list in a cell); other HTML is
+  shown as text. The Web UI edits top-level tables in a dialog and writes them
+  back compact (`| a | b |`, `| --- | :---: |`), without aligning widths.
 
 ## Writing
 
