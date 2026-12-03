@@ -20,6 +20,8 @@ MAX_PORT = 65535
 
 # The settings one file sets: table name to {key: value}, already checked.
 Partial = dict[str, dict[str, int]]
+# The bounds of the integer of each key of ``[serve]``, both included.
+SERVE_BOUNDS = {"port": (1, MAX_PORT)}
 
 
 @dataclass(frozen=True)
@@ -82,8 +84,8 @@ def load_settings(config: Path) -> Settings:
     ------
     WorqueueError
         On a file that is not UTF-8, a TOML syntax error, an unknown table or key,
-        or a port that is not an integer from 1 to 65535. The message names the file
-        and, for a key, the key.
+        or a value out of its key's bounds (``SERVE_BOUNDS``) or not an integer. The
+        message names the file and, for a key, the key.
     """
     merged: Partial = {}
     for name in (SETTINGS_FILE, LOCAL_SETTINGS_FILE):
@@ -121,9 +123,12 @@ def _serve(name: str, table: object) -> dict[str, int]:
     unknown = [f"serve.{key}" for key in table if key not in known]
     if unknown:
         raise WorqueueError(f"{name} に未知のキーがあります: {', '.join(unknown)}")
-    if "port" not in table:
-        return {}
-    port = table["port"]
-    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= MAX_PORT:
-        raise WorqueueError(f"{name} の serve.port は 1 から {MAX_PORT} の整数にしてください: {port!r}")
-    return {"port": port}
+    values: dict[str, int] = {}
+    for key, (low, high) in SERVE_BOUNDS.items():
+        if key not in table:
+            continue
+        value = table[key]
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise WorqueueError(f"{name} の serve.{key} は {low} から {high} の整数にしてください: {value!r}")
+        values[key] = value
+    return values
