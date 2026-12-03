@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, Request, Route, expect
 
-from worqueue.store.ops import NewTask, add_task
+from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import body_of, read_task, write_task
 
 pytestmark = pytest.mark.e2e
@@ -26,6 +26,16 @@ def open_task(page: Page, server: str, task_id: int) -> None:
 def field_value(page: Page, name: str) -> Locator:
     """Return the value of a field of the reading mode, by its name."""
     return page.locator("#detail-fields dt", has_text=name).locator("xpath=following-sibling::dd[1]")
+
+
+def history_section(page: Page) -> Locator:
+    """Return the folding of the history (``<details id="history-section">``)."""
+    return page.locator("#history-section")
+
+
+def toggle_history(page: Page) -> None:
+    """Click the heading of the history, which unfolds or folds it."""
+    page.click("#history-section > summary")
 
 
 def test_the_panel_opens_to_read_with_the_body_and_history_as_html(
@@ -221,6 +231,7 @@ def test_a_checkbox_asks_before_discarding_an_unsaved_entry(page: Page, server: 
     add_task(data, NewTask(title="タスク", kind="implement", body="- [ ] 一つ目"), now)
     before = (data / "tasks" / "1.md").read_bytes()
     open_task(page, server, 1)
+    toggle_history(page)
     page.fill("#log-content", "打ちかけ")
 
     page.locator("#detail-body .task-list-item-checkbox").click()
@@ -244,6 +255,7 @@ def test_a_checkbox_does_nothing_while_any_write_of_the_panel_runs(
     page.route("**/api/tasks/1/log", lambda route: held.append(route))
     edits: list[Request] = []
     page.on("request", lambda request: edits.append(request) if request.method == "PATCH" else None)
+    toggle_history(page)
     page.fill("#log-content", "一回目")
     page.click("#log-submit")
     page.click("#log-submit")
@@ -288,16 +300,6 @@ def test_an_alert_has_its_title_and_icon(page: Page, server: str, data: Path, no
     expect(alert).not_to_contain_text("[!WARNING]")
 
 
-def history_section(page: Page) -> Locator:
-    """Return the folding of the history (``<details id="history-section">``)."""
-    return page.locator("#history-section")
-
-
-def toggle_history(page: Page) -> None:
-    """Click the heading of the history, which unfolds or folds it."""
-    page.click("#history-section > summary")
-
-
 def test_the_history_is_folded_when_a_task_is_opened_and_its_heading_unfolds_and_folds_it(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
@@ -319,22 +321,59 @@ def test_the_history_is_folded_when_a_task_is_opened_and_its_heading_unfolds_and
     expect(page.locator("#history")).to_be_hidden()
 
 
-def test_the_log_and_close_forms_work_with_the_history_folded(
+def test_the_log_form_is_folded_with_the_history_and_close_is_not(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """With the history folded, the entry and 完了にする are shown; logging writes the entry and keeps it folded."""
+    """Folded, the entry is hidden and 完了にする shown; unfolded, the entry is under the history and logs into it."""
     add_task(data, NewTask(title="追記するタスク", kind="implement"), now)
     open_task(page, server, 1)
 
-    for name in ("#log-content", "#log-submit", "#close-done"):
+    for name in ("#log-content", "#log-submit"):
+        expect(page.locator(name)).to_be_hidden()
+    expect(page.locator("#close-done")).to_be_visible()
+
+    toggle_history(page)
+    expect(page.locator("#history-section > #history + #log-form")).to_have_count(1)
+    for name in ("#log-content", "#log-submit"):
         expect(page.locator(name)).to_be_visible()
-    page.fill("#log-content", "畳んだまま追記")
+    page.fill("#log-content", "展開して追記")
     page.click("#log-submit")
 
-    expect(page.locator("#history")).to_contain_text("畳んだまま追記")
+    expect(page.locator("#history li", has_text="展開して追記")).to_be_visible()
     expect(page.locator("#log-content")).to_have_value("")
-    expect(page.locator("#history")).to_be_hidden()
+    expect(history_section(page)).to_have_js_property("open", True)
+
+
+def test_reopen_is_shown_with_the_history_folded(page: Page, server: str, data: Path, now: datetime) -> None:
+    """For a closed task with the history folded, 開き直す is shown and the entry is hidden."""
+    add_task(data, NewTask(title="終えた", kind="implement"), now)
+    close_task(data, 1, "done", None, now)
+    open_task(page, f"{server}#?status=closed", 1)
+
     expect(history_section(page)).to_have_js_property("open", False)
+    expect(page.locator("#reopen")).to_be_visible()
+    expect(page.locator("#log-content")).to_be_hidden()
+
+
+def test_an_entry_typed_and_folded_is_kept_and_asked_about(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Folding keeps a typed entry; closing the panel asks about it, and 編集に戻る keeps it and the history folded."""
+    add_task(data, NewTask(title="打ちかけのタスク", kind="implement"), now)
+    open_task(page, server, 1)
+    toggle_history(page)
+    page.fill("#log-content", "打ちかけ")
+    toggle_history(page)
+    expect(page.locator("#log-content")).to_be_hidden()
+
+    page.click("#detail-close")
+
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    expect(page.locator("#confirm-message")).to_have_text("履歴の追記")
+    page.click("#confirm-back")
+    expect(page.locator("#confirm-dialog")).to_be_hidden()
+    expect(page.locator("#detail")).to_be_visible()
+    expect(history_section(page)).to_have_js_property("open", False)
+    toggle_history(page)
+    expect(page.locator("#log-content")).to_have_value("打ちかけ")
 
 
 def test_a_reading_again_keeps_the_history_unfolded(page: Page, server: str, data: Path, now: datetime) -> None:
@@ -353,7 +392,7 @@ def test_a_reading_again_keeps_the_history_unfolded(page: Page, server: str, dat
 
 
 def test_opening_another_task_folds_the_history(page: Page, server: str, data: Path, now: datetime) -> None:
-    """The history unfolded for a task is folded when another task is opened."""
+    """The history and its entry unfolded for a task are folded when another task is opened."""
     add_task(data, NewTask(title="一つ目", kind="implement"), now)
     add_task(data, NewTask(title="二つ目", kind="implement"), now)
     open_task(page, server, 1)
@@ -364,6 +403,8 @@ def test_opening_another_task_folds_the_history(page: Page, server: str, data: P
 
     expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
     expect(history_section(page)).to_have_js_property("open", False)
+    expect(page.locator("#history")).to_be_hidden()
+    expect(page.locator("#log-content")).to_be_hidden()
 
 
 def test_esc_and_a_click_outside_the_panel_keep_the_history_unfolded(

@@ -1148,7 +1148,8 @@ button.primary:hover {
   margin: 0;
 }
 
-/* The heading of the history, folded when a task is opened: looks as `.detail h3`, with the browser's own marker. */
+/* The heading of the history and its log form, folded when a task is opened: looks as `.detail h3`, with the browser's
+   own marker. */
 #history-section > summary {
   margin: 16px 0 4px;
   font-size: 14px;

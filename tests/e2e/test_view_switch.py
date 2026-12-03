@@ -195,6 +195,7 @@ def test_an_entry_of_the_history_and_a_draft_ask_first(page: Page, server: str, 
     """An entry of the history typed and a draft also ask; 破棄して移る discards the draft, adding no task."""
     page.goto(server)
     open_row(page, 1)
+    page.click("#history-section > summary")
     page.fill("#log-content", "メモ")
 
     page.click("#view-board")
