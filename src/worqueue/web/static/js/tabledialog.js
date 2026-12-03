@@ -1,6 +1,7 @@
 // The dialog that edits a table of the body as a grid of cells: `＋` at its right and bottom edges adds a column or a
 // row, the handle (⋮⋮) of a row or a column moves it by a drag and opens its menu (add, remove, align), and Tab moves
-// between the cells. It asks before discarding changes, and a click outside it does nothing.
+// between the cells. It asks before discarding changes (also when the page is left), and a click outside it does
+// nothing.
 
 import {
   addColumn,
@@ -13,7 +14,7 @@ import {
   sameTable,
   setCell,
 } from "./table.js";
-import { confirmDiscard } from "./unsaved.js";
+import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
 const dialog = document.getElementById("table-dialog");
 const grid = document.getElementById("table-grid");
@@ -357,6 +358,8 @@ function columnItems(column) {
   ];
 }
 
+// The changes of the dialog are only here until OK: the body field and the panel do not hold them yet.
+confirmBeforeUnload(() => dialog.open && !sameTable(initial, table));
 document.getElementById("table-ok").addEventListener("click", () => close(table));
 document.getElementById("table-cancel").addEventListener("click", cancel);
 // Esc closes an open menu first, then asks as キャンセル does; the dialog never closes by itself.

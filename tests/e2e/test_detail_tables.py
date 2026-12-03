@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Dialog, Locator, Page, expect
 
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import body_of, read_task, write_task
@@ -393,3 +393,55 @@ def test_a_wide_table_scrolls_inside_the_panel(page: Page, server: str, data: Pa
 
     assert sizes["scroll"] > sizes["client"]
     assert sizes["right"] <= sizes["frame"]
+
+
+def unload_dialogs(page: Page) -> list[str]:
+    """Record the types of the page's dialogs, dismissing each; return the list they are added to."""
+    types: list[str] = []
+
+    def dismiss(dialog: Dialog) -> None:
+        types.append(dialog.type)
+        dialog.dismiss()
+
+    page.on("dialog", dismiss)
+    return types
+
+
+
+def open_dialog_from_a_table_shown(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Make task 1 with a table, open it to read, and open the dialog from the table, with the focus in a cell."""
+    add_task(data, NewTask(title="表", kind="implement", body="| a |\n| - |"), now)
+    open_task(page, server)
+    page.hover("#detail-body table")
+    page.click("#detail-body .table-edit")
+    cell(page, -1, 0).click()
+
+
+def test_leaving_the_page_with_changes_in_the_dialog_asks_the_browser(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """A table changed in the dialog (not yet OK: nothing in the panel is unsaved) makes leaving the page ask."""
+    types = unload_dialogs(page)
+    open_dialog_from_a_table_shown(page, server, data, now)
+    page.keyboard.type("変更")
+
+    page.close(run_before_unload=True)
+    for _ in range(100):
+        if types:
+            break
+        page.wait_for_timeout(50)
+
+    assert types == ["beforeunload"]
+
+
+def test_leaving_the_page_with_an_unchanged_dialog_does_not_ask(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """With the dialog open and its table unchanged, the page closes without a dialog."""
+    types = unload_dialogs(page)
+    open_dialog_from_a_table_shown(page, server, data, now)
+
+    with page.expect_event("close"):
+        page.close(run_before_unload=True)
+
+    assert types == []
