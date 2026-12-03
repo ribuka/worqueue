@@ -1,13 +1,15 @@
-"""E2E tests of the sidebar: its place, the assignees, the labels, the ratio, and its folding.
+"""E2E tests of the sidebar: its place, the assignees, the labels, the ratio, its folding, and its footer.
 
 The suggestions of the sidebar are tested with the other suggestions, in ``test_suggestions.py``.
 """
 
+import importlib.metadata
+import re
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Browser, Page, Route, expect
 
 from worqueue.store.label_ops import LabelEdit, edit_label
 from worqueue.store.ops import NewTask, add_task, close_task
@@ -17,6 +19,9 @@ pytestmark = pytest.mark.e2e
 # The label of two open tasks and one closed task, and a label no task has.
 BUG = "バグ"
 EMPTY = "空"
+# The version the footer shows, and the bytes of a megabyte it counts the memory in.
+VERSION = importlib.metadata.version("worqueue")
+MB = 1024 * 1024
 
 
 @pytest.fixture
@@ -209,3 +214,104 @@ def test_a_narrow_window_starts_folded(browser: Browser, server: str) -> None:
         expect(page.locator("#sidebar-toggle")).to_have_attribute("aria-expanded", "false")
     finally:
         context.close()
+
+
+
+def count_status_reads(page: Page) -> list[str]:
+    """Record each request of ``GET /api/status`` the page sends, and return the list it grows."""
+    reads: list[str] = []
+    page.on("request", lambda request: reads.append(request.url) if request.url.endswith("/api/status") else None)
+    return reads
+
+
+def answer_status(page: Page, answers: list[int | None]) -> None:
+    """Answer the reads of ``GET /api/status`` in turn: each item a memory in bytes, or None for a 500; the last repeats."""
+    left = list(answers)
+
+    def handle(route: Route) -> None:
+        memory = left.pop(0) if len(left) > 1 else left[0]
+        if memory is None:
+            route.fulfill(status=500, json={"error": "失敗"})
+        else:
+            route.fulfill(json={"version": VERSION, "memory_bytes": memory, "memory_refresh_seconds": 1})
+
+    page.route("**/api/status", handle)
+
+
+def test_the_footer_shows_the_version_and_the_memory_and_folds_away(page: Page, server: str) -> None:
+    """The bottom of the sidebar shows the version and the server's memory; folding the sidebar hides it."""
+    open_page(page, server)
+
+    footer = page.locator("#sidebar-footer")
+    expect(footer).to_have_text(re.compile(rf"^v{re.escape(VERSION)} · メモリ \d+ MB$"))
+
+    page.click("#sidebar-toggle")
+    expect(footer).to_be_hidden()
+
+
+@pytest.mark.parametrize("memory_refresh_seconds", [1])
+def test_the_memory_is_read_again_at_each_interval(page: Page, server: str) -> None:
+    """With an interval of 1 second, a new memory shows within a few seconds."""
+    answer_status(page, [10 * MB, 20 * MB])
+
+    page.goto(server)
+
+    footer = page.locator("#sidebar-footer")
+    expect(footer).to_have_text(f"v{VERSION} · メモリ 10 MB")
+    expect(footer).to_have_text(f"v{VERSION} · メモリ 20 MB", timeout=3000)
+
+
+@pytest.mark.parametrize("memory_refresh_seconds", [0])
+def test_an_interval_of_zero_shows_no_memory_and_reads_once(page: Page, server: str) -> None:
+    """With an interval of 0, only the version shows and the status is not read again."""
+    reads = count_status_reads(page)
+
+    open_page(page, server)
+    expect(page.locator("#sidebar-footer")).to_have_text(f"v{VERSION}")
+    page.wait_for_timeout(2000)
+
+    assert len(reads) == 1
+
+
+@pytest.mark.parametrize("memory_refresh_seconds", [1])
+def test_a_failed_read_shows_no_memory_until_the_next_one(page: Page, server: str) -> None:
+    """A failed read shows "メモリ —" without the error bar, and the next read shows the memory again."""
+    answer_status(page, [10 * MB, None, 30 * MB])
+
+    page.goto(server)
+
+    footer = page.locator("#sidebar-footer")
+    expect(footer).to_have_text(f"v{VERSION} · メモリ 10 MB")
+    expect(footer).to_have_text(f"v{VERSION} · メモリ —", timeout=3000)
+    expect(page.locator("#error")).to_be_hidden()
+    expect(footer).to_have_text(f"v{VERSION} · メモリ 30 MB", timeout=3000)
+
+
+@pytest.mark.parametrize("memory_refresh_seconds", [1])
+def test_a_hidden_tab_reads_nothing_until_shown_again(page: Page, server: str) -> None:
+    """While the tab is hidden no read is sent; shown again, it reads at once.
+
+    The visibility is replaced in the page with its event: the browser's own hiding of a tab (and its throttling of
+    timers) is not exercised.
+    """
+    open_page(page, server)
+    expect(page.locator("#sidebar-footer")).to_have_text(re.compile("MB$"))
+    page.evaluate(
+        """() => {
+            window.shownState = "hidden";
+            Object.defineProperty(document, "visibilityState", { configurable: true, get: () => window.shownState });
+            document.dispatchEvent(new Event("visibilitychange"));
+        }"""
+    )
+    reads = count_status_reads(page)
+    page.wait_for_timeout(2000)
+    assert reads == []
+
+    page.evaluate(
+        """() => {
+            window.shownState = "visible";
+            document.dispatchEvent(new Event("visibilitychange"));
+        }"""
+    )
+    page.wait_for_timeout(300)
+    assert len(reads) == 1

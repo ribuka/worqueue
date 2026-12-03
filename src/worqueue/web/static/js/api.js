@@ -30,6 +30,10 @@ async function request(method, path, body) {
 // as the server shows it, and whether it is in a list or a quote. Reads nothing of data/.
 export const getTableRanges = (text) => request("POST", "/api/markdown/tables", { text });
 
+// Returns {version, memory_bytes, memory_refresh_seconds}: the server's version, its resident memory in bytes (null
+// when the interval is 0), and the seconds between two reads of it. Reads nothing of data/.
+export const getStatus = () => request("GET", "/api/status");
+
 // Returns {tasks, version, task_versions}: the queue from the top, the version of queue.md, and of each task file.
 export const getQueue = () => request("GET", "/api/queue");
 

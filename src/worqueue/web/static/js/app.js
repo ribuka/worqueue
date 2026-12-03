@@ -36,6 +36,7 @@ import { createGraph } from "./graph.js";
 import { withLabelColors } from "./labels.js";
 import { closeMenusOutside } from "./menu.js";
 import { renderQueue } from "./queue.js";
+import { watchServerStatus } from "./serverstatus.js";
 import { createSettings } from "./settings.js";
 import { createSidebar } from "./sidebar.js";
 import { OPEN_STATUSES } from "./status.js";
@@ -411,3 +412,4 @@ document.getElementById("settings-button").addEventListener("click", () =>
 window.addEventListener("hashchange", onHashChange);
 showView();
 loadLabels().catch((error) => showError(error.message));
+watchServerStatus(document.getElementById("sidebar-footer"));

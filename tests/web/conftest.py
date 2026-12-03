@@ -12,7 +12,14 @@ from worqueue.web.opener import Opener
 
 
 @pytest.fixture
-def client(data: Path, now: datetime, opener: Opener) -> Iterator[TestClient]:
+def memory_refresh_seconds() -> int:
+    """Return the interval of the memory's reads the app is made with (a test overrides it to change it)."""
+    return 30
+
+
+@pytest.fixture
+def client(data: Path, now: datetime, opener: Opener, memory_refresh_seconds: int) -> Iterator[TestClient]:
     """Return a client of the app on ``data``, as from 127.0.0.1, with the clock at ``now``, opening links with ``opener``."""
-    with TestClient(create_app(data, lambda: now, opener), base_url="http://127.0.0.1") as client:
+    app = create_app(data, lambda: now, opener, memory_refresh_seconds=memory_refresh_seconds)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         yield client

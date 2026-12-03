@@ -41,7 +41,7 @@ def test_config_dir_is_the_one_of_the_repository_without_the_environment(monkeyp
 
 def test_missing_files_and_directory_are_the_defaults(tmp_path: Path) -> None:
     """Without config/ or either file, every setting has its default."""
-    assert load_settings(tmp_path / "config") == Settings(serve=ServeSettings(port=8765))
+    assert load_settings(tmp_path / "config") == Settings(serve=ServeSettings(port=8765, memory_refresh_seconds=30))
 
 
 def test_a_table_without_keys_is_the_defaults(config: Path) -> None:
@@ -92,18 +92,51 @@ def test_a_dangling_link_of_the_local_file_counts_as_missing(config: Path, track
         ("[serve]\nport = 65536\n", "{name} の serve.port は 1 から 65535 の整数にしてください: 65536"),
         ('[serve]\nport = "8765"\n', "{name} の serve.port は 1 から 65535 の整数にしてください: '8765'"),
         ("[serve]\nport = 1.5\n", "{name} の serve.port は 1 から 65535 の整数にしてください: 1.5"),
+        (
+            "[serve]\nmemory_refresh_seconds = -1\n",
+            "{name} の serve.memory_refresh_seconds は 0 から 86400 の整数にしてください: -1",
+        ),
+        (
+            "[serve]\nmemory_refresh_seconds = 86401\n",
+            "{name} の serve.memory_refresh_seconds は 0 から 86400 の整数にしてください: 86401",
+        ),
+        (
+            "[serve]\nmemory_refresh_seconds = true\n",
+            "{name} の serve.memory_refresh_seconds は 0 から 86400 の整数にしてください: True",
+        ),
+        (
+            '[serve]\nmemory_refresh_seconds = "30"\n',
+            "{name} の serve.memory_refresh_seconds は 0 から 86400 の整数にしてください: '30'",
+        ),
     ],
 )
 def test_an_invalid_key_is_an_error_naming_the_file_and_the_key(
     config: Path, name: str, content: str, message: str
 ) -> None:
-    """An unknown table or key, or a port out of 1 to 65535 or not an integer, is an error."""
+    """An unknown table or key, or a value out of its key's bounds or not an integer, is an error."""
     (config / name).write_text(content, encoding="utf-8")
 
     with pytest.raises(WorqueueError) as raised:
         load_settings(config)
 
     assert str(raised.value) == message.format(name=name)
+
+
+@pytest.mark.parametrize("name", ["settings.toml", "settings.local.toml"])
+@pytest.mark.parametrize("seconds", [0, 86400])
+def test_the_bounds_of_the_memory_refresh_are_valid(config: Path, name: str, seconds: int) -> None:
+    """0 (no memory shown) and 86400 (a day) are intervals of the memory's reads."""
+    (config / name).write_text(f"[serve]\nmemory_refresh_seconds = {seconds}\n", encoding="utf-8")
+
+    assert load_settings(config).serve.memory_refresh_seconds == seconds
+
+
+def test_the_local_file_overrides_the_memory_refresh_key_by_key(config: Path) -> None:
+    """``settings.local.toml`` overrides the interval of ``settings.toml`` and keeps its port."""
+    (config / "settings.toml").write_text("[serve]\nport = 9100\nmemory_refresh_seconds = 10\n", encoding="utf-8")
+    (config / "settings.local.toml").write_text("[serve]\nmemory_refresh_seconds = 60\n", encoding="utf-8")
+
+    assert load_settings(config).serve == ServeSettings(port=9100, memory_refresh_seconds=60)
 
 
 @pytest.mark.parametrize("name", ["settings.toml", "settings.local.toml"])

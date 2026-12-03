@@ -17,11 +17,13 @@ CONFIG_ENV = "WORQUEUE_CONFIG"
 SETTINGS_FILE = "settings.toml"
 LOCAL_SETTINGS_FILE = "settings.local.toml"
 MAX_PORT = 65535
+# The longest wait between two reads of the memory: a browser's timer fires at once past about 24.8 days.
+MAX_MEMORY_REFRESH_SECONDS = 86400
 
 # The settings one file sets: table name to {key: value}, already checked.
 Partial = dict[str, dict[str, int]]
 # The bounds of the integer of each key of ``[serve]``, both included.
-SERVE_BOUNDS = {"port": (1, MAX_PORT)}
+SERVE_BOUNDS = {"port": (1, MAX_PORT), "memory_refresh_seconds": (0, MAX_MEMORY_REFRESH_SECONDS)}
 
 
 @dataclass(frozen=True)
@@ -32,9 +34,12 @@ class ServeSettings:
     ----------
     port : int
         The port ``wq serve`` listens on when ``--port`` is not given.
+    memory_refresh_seconds : int
+        Seconds between two reads of the server's memory by the sidebar; 0 shows no memory.
     """
 
     port: int = 8765
+    memory_refresh_seconds: int = 30
 
 
 @dataclass(frozen=True)

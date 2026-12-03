@@ -10,11 +10,13 @@ its routes take it with Starlette's ``path`` convertor, because the server decod
 ``%2F`` before routing and a plain parameter matches no ``/``.
 """
 
+import importlib.metadata
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
+import psutil
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -84,7 +86,9 @@ SERVER_APP = "worqueue"
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
 
-def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = None) -> FastAPI:
+def create_app(
+    data: Path, now: Callable[[], datetime], opener: Opener | None = None, *, memory_refresh_seconds: int
+) -> FastAPI:
     """Return the Web UI's application for a data/ directory.
 
     Parameters
@@ -97,6 +101,9 @@ def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = 
     opener : Opener or None
         Opens the tasks' local links; None for ``SystemOpener`` (Explorer and the
         default applications). Tests pass one that records the calls.
+    memory_refresh_seconds : int
+        Seconds between two reads of the server's memory by the sidebar (from the
+        settings of ``wq serve``); 0 shows no memory and ``/api/status`` reads none.
 
     Returns
     -------
@@ -115,12 +122,24 @@ def create_app(data: Path, now: Callable[[], datetime], opener: Opener | None = 
         return FileResponse(STATIC / "index.html")
 
     _add_read_routes(app, data, now)
+    _add_status_route(app, memory_refresh_seconds)
     _add_image_route(app, data)
     _add_markdown_route(app)
     _add_write_routes(app, data, now)
     _add_label_write_routes(app, data)
     _add_open_route(app, data, SystemOpener() if opener is None else opener)
     return app
+
+
+def _add_status_route(app: FastAPI, memory_refresh_seconds: int) -> None:
+    """Add the route of the server's status, shown at the bottom of the sidebar: its version and memory."""
+    version = importlib.metadata.version("worqueue")
+
+    @app.get("/api/status")
+    def status() -> dict:
+        # Reads nothing of data/, so it answers even without one.
+        memory = None if memory_refresh_seconds == 0 else psutil.Process().memory_info().rss
+        return {"version": version, "memory_bytes": memory, "memory_refresh_seconds": memory_refresh_seconds}
 
 
 def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
