@@ -118,6 +118,7 @@ def test_close_cancel_and_the_panels_writes_ask_first(page: Page, server: str, d
 
     page.click("#detail-edit")
     page.fill("#edit-title", "変えたタイトル")
+    page.click("#history-section > summary")
     page.fill("#log-content", "メモ")
     page.click("#log-submit")
     expect(page.locator("#confirm-message")).to_have_text("タイトル")
@@ -136,6 +137,7 @@ def test_save_asks_before_discarding_an_entry_of_the_history(page: Page, server:
     """保存 reads the panel again after it, so an entry typed for the history is named first."""
     open_editing(page, server, 1)
     page.fill("#edit-title", "変えたタイトル")
+    page.click("#history-section > summary")
     page.fill("#log-content", "メモ")
 
     page.click("#edit-save")
@@ -229,6 +231,7 @@ def test_a_write_outside_the_panel_keeps_what_is_typed(page: Page, server: str, 
 def test_what_is_typed_while_the_panel_is_read_again_is_kept(page: Page, server: str, data: Path, tasks: None) -> None:
     """Typing before the read after a write from outside is answered keeps what is typed and its version."""
     open_editing(page, server, 1)
+    page.click("#history-section > summary")
     held: list[Route] = []
 
     def hold_first(route: Route) -> None:

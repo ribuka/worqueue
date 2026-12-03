@@ -216,6 +216,7 @@ def test_a_write_keeps_where_the_panel_was_scrolled(page: Page, server: str, dat
     page.goto(f"{server}#kanban")
     page.locator('#board .card[data-id="1"]').click()
     expect(page.locator("#detail-body")).to_contain_text("段落 100")
+    page.locator("#history-section > summary").click()
     panel = page.locator("#detail")
     panel.evaluate("e => { e.scrollTop = e.scrollHeight; }")
 

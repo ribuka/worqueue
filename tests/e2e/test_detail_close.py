@@ -70,6 +70,7 @@ def test_a_closed_task_is_edited_without_its_status_and_can_be_logged(
     assert read_task(data, 1).title == "終えた作業"
     assert read_task(data, 1).status == "done"
 
+    page.click("#history-section > summary")
     page.fill("#log-content", "あとで振り返る")
     page.click("#log-submit")
     expect(page.locator("#history")).to_contain_text("あとで振り返る")
