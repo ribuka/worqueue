@@ -3,6 +3,7 @@
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -37,13 +38,6 @@ def ids_in(page: Page, status: str) -> list[int]:
     return [int(i) for i in column(page, status).locator(".card").evaluate_all("cards => cards.map(c => c.dataset.id)")]
 
 
-def lower_half(target: Locator) -> Position:
-    """Return a position in the lower half of an element."""
-    box = target.bounding_box()
-    assert box is not None
-    return {"x": 10, "y": box["height"] - 3}
-
-
 def open_board(page: Page, server: str) -> None:
     """Open the page on the board and wait for it to be drawn."""
     page.goto(f"{server}#kanban")
@@ -66,7 +60,9 @@ def test_dropping_on_the_upper_half_of_a_card_puts_the_task_before_it(
     expect(page.locator("#error")).to_be_hidden()
 
 
-def test_dropping_below_the_last_card_puts_the_task_after_it(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_dropping_below_the_last_card_puts_the_task_after_it(
+    page: Page, server: str, data: Path, now: datetime, lower_half: Callable[[Locator], Position]
+) -> None:
     """Below the column's last card, the task goes just after it, past a task of another column in between."""
     add(data, now, "todo", "doing", "todo")
     open_board(page, server)

@@ -2,12 +2,13 @@
 
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 import uvicorn
+from playwright.sync_api import Locator, Position
 
 from worqueue.web.app import create_app
 from worqueue.web.opener import Opener
@@ -19,6 +20,24 @@ START_TIMEOUT_SECONDS = 10
 def memory_refresh_seconds() -> int:
     """Return the interval of the memory's reads the server is made with (a test overrides it to change it)."""
     return 30
+
+
+@pytest.fixture
+def lower_half() -> Callable[[Locator], Position]:
+    """Return the function that gives the position a drag drops on, in the lower half of an element.
+
+    Returns
+    -------
+    Callable[[Locator], Position]
+        A function that returns, for an element, the position 10px from its left edge and 3px above its bottom edge.
+    """
+
+    def position(target: Locator) -> Position:
+        box = target.bounding_box()
+        assert box is not None
+        return {"x": 10, "y": box["height"] - 3}
+
+    return position
 
 
 @pytest.fixture

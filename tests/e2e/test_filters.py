@@ -4,6 +4,7 @@ Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go 
 """
 
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
@@ -75,13 +76,6 @@ def check_label(page: Page, name: str) -> None:
         page.click("#filter-label > summary")
     page.locator("#filter-label .picker-item", has_text=name).locator("input").check()
     page.keyboard.press("Escape")
-
-
-def lower_half(target: Locator) -> Position:
-    """Return a position in the lower half of an element."""
-    box = target.bounding_box()
-    assert box is not None
-    return {"x": 10, "y": box["height"] - 3}
 
 
 @pytest.fixture
@@ -268,7 +262,9 @@ def between(data: Path, now: datetime) -> None:
 
 
 @pytest.mark.usefixtures("between")
-def test_a_row_dropped_below_the_last_row_shown_goes_just_after_it(page: Page, server: str, data: Path) -> None:
+def test_a_row_dropped_below_the_last_row_shown_goes_just_after_it(
+    page: Page, server: str, data: Path, lower_half: Callable[[Locator], Position]
+) -> None:
     """While filtered, below the last row shown, the row goes after it, before the next task of the queue."""
     open_page(page, f"{server}#?label=バグ")
     target = page.locator('#queue li[data-id="3"]')
@@ -293,7 +289,9 @@ def test_a_row_dropped_on_the_upper_half_of_a_row_shown_goes_before_it(page: Pag
 
 
 @pytest.mark.usefixtures("between")
-def test_a_card_dropped_below_the_last_card_shown_goes_just_after_it(page: Page, server: str, data: Path) -> None:
+def test_a_card_dropped_below_the_last_card_shown_goes_just_after_it(
+    page: Page, server: str, data: Path, lower_half: Callable[[Locator], Position]
+) -> None:
     """While filtered, below a column's last card shown, the card goes after it, before the next task of the queue."""
     open_page(page, f"{server}#kanban?label=バグ")
     expect_cards(page, "todo", [1, 3])

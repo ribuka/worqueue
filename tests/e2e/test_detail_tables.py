@@ -7,12 +7,13 @@ Hovers and drags are Playwright's synthetic mouse operations (``hover``, ``drag_
 drag and drop.
 """
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Dialog, Locator, Page, expect
+from playwright.sync_api import Dialog, Locator, Page, Position, expect
 
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import body_of, read_task, write_task
@@ -233,16 +234,16 @@ def test_the_only_column_cannot_be_removed(page: Page, server: str, data: Path, 
     expect(page.locator("#table-dialog")).to_be_visible()
 
 
-def test_a_drag_of_a_handle_moves_its_row_or_column(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_a_drag_of_a_handle_moves_its_row_or_column(
+    page: Page, server: str, data: Path, now: datetime, lower_half: Callable[[Locator], Position]
+) -> None:
     """A row's handle dropped on the lower half of a row goes after it; a column's on the left half of one, before it."""
     open_dialog_on(page, server, data, now, "| a | b | c |\n| - | :-: | - |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |", 0)
     first_row = cell(page, 0, 0)
     last_cell = cell(page, 1, 0)
 
-    box = last_cell.bounding_box()
-    assert box is not None
     first_row.hover()
-    handle(page, "row", 0).drag_to(last_cell, target_position={"x": 10, "y": box["height"] - 3})
+    handle(page, "row", 0).drag_to(last_cell, target_position=lower_half(last_cell))
     cell(page, 0, 0).hover()
     handle(page, "column", 1).drag_to(cell(page, 0, 0), target_position={"x": 3, "y": 5})
     page.click("#table-ok")
