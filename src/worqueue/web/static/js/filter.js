@@ -122,6 +122,17 @@ export function withLabel(filter, name) {
   return filter.labels.includes(name) ? filter : withConditions(filter, { labels: [...filter.labels, name] });
 }
 
+// Returns the filter with the assignee `name`, or with no assignee when it has that one (on the sidebar).
+export function toggleAssignee(filter, name) {
+  return withConditions(filter, { assignee: filter.assignee === name ? null : name });
+}
+
+// Returns the filter without a label when it has it, else with it added (on the sidebar).
+export function toggleLabel(filter, name) {
+  const labels = filter.labels.includes(name) ? filter.labels.filter((l) => l !== name) : [...filter.labels, name];
+  return withConditions(filter, { labels });
+}
+
 // Wires the filter bar inside `root` once and returns {render(filter, {labels, assignees, counts})}: `labels` from
 // GET /api/labels, `assignees` the names to choose from, `counts` how many tasks of each status match the filter but
 // its status. `onChange(filter)` runs with the filter a control sets.

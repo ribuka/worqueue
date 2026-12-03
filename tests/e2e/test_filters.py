@@ -95,7 +95,7 @@ def four(data: Path, now: datetime) -> None:
 
 @pytest.mark.usefixtures("four")
 def test_labels_filter_the_list_with_all_of_them_and_stay_in_the_hash(page: Page, server: str) -> None:
-    """A label checked and a chip clicked narrow the list to tasks with both; the count, ratio, and reload follow."""
+    """A label checked and a chip clicked narrow the list to tasks with both; the count and reload follow."""
     open_page(page, server)
     expect(page.locator("#count")).to_have_text("4 件")
     expect(page.locator("#filter-clear")).to_be_visible()
@@ -105,7 +105,6 @@ def test_labels_filter_the_list_with_all_of_them_and_stay_in_the_hash(page: Page
     expect(page.locator("#filter-label > summary")).to_have_text("ラベル (1)")
     expect_rows(page, [1, 2])
     expect(page.locator("#count")).to_have_text("2 件 / 全 4 件")
-    expect(page.locator("#ratio")).to_have_text("管理 1（50%） / 実装 1（50%）")
     assert hash_of(page) == "#?label=バグ"
 
     page.locator('#queue li[data-id="1"] .label', has_text="画面").click()

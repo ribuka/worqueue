@@ -186,7 +186,7 @@ def test_the_panel_follows_a_wrapped_top_bar(page: Page, server: str, data: Path
     page.goto(f"{server}#kanban")
     expect(page.locator('#board .card[data-id="1"]')).to_be_visible()
     wide = bar_bottom(page)
-    page.set_viewport_size({"width": 600, "height": 720})
+    page.set_viewport_size({"width": 400, "height": 720})
     page.wait_for_function(f"document.querySelector('header.bar').getBoundingClientRect().bottom > {wide}")
 
     open_last_card(page)

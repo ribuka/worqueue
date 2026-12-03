@@ -1,5 +1,5 @@
 // Wires the page together: switches between the views (the settings among them) and the filter in the URL's hash,
-// loads them, and runs each write with its error shown and the page refreshed.
+// loads them with the sidebar, and runs each write with its error shown and the page refreshed.
 // When the view changes (by any way: its button, ⚙, a link, the browser's back), the detail panel closes, after
 // asking when something typed there would be lost; 編集に戻る keeps the view and its URL.
 
@@ -28,13 +28,16 @@ import {
   NO_FILTER,
   parseHash,
   settingsHash,
+  toggleAssignee,
+  toggleLabel,
   withLabel,
 } from "./filter.js";
 import { createGraph } from "./graph.js";
 import { withLabelColors } from "./labels.js";
 import { closeMenusOutside } from "./menu.js";
-import { ratioText, renderQueue } from "./queue.js";
+import { renderQueue } from "./queue.js";
 import { createSettings } from "./settings.js";
+import { createSidebar } from "./sidebar.js";
 import { OPEN_STATUSES } from "./status.js";
 import { reasonsById } from "./suggest.js";
 
@@ -73,14 +76,16 @@ const DETAIL_GAP = 12;
 
 // Keeps --detail-top at where the fixed detail panel starts: the layout's top, so that it covers none of the
 // filter bar, the label links and the error bar above it, until the page scrolls them under the top bar, and then
-// DETAIL_GAP below the top bar. It is measured again on a scroll and on any change of the body's size (the top bar
-// or the filter bar wrapping, the error bar shown or hidden, the window resized).
+// DETAIL_GAP below the top bar. Keeps --bar-height at the top bar's height, under which the sidebar stays. Both are
+// measured again on a scroll and on any change of the body's size (the top bar or the filter bar wrapping, the error
+// bar shown or hidden, the window resized).
 function followDetailTop() {
   const bar = document.querySelector("header.bar");
   const layout = document.querySelector("main.layout");
   const write = () => {
     const top = Math.max(bar.getBoundingClientRect().bottom + DETAIL_GAP, layout.getBoundingClientRect().top);
     document.documentElement.style.setProperty("--detail-top", `${top}px`);
+    document.documentElement.style.setProperty("--bar-height", `${bar.offsetHeight}px`);
   };
   window.addEventListener("scroll", write, { passive: true });
   new ResizeObserver(write).observe(document.body);
@@ -148,7 +153,7 @@ function drawList() {
   drawFilters();
 }
 
-// Draws the list, the count, and the ratio (of the tasks that match the filter of the view) from the queue read last.
+// Draws the list and the count (of the tasks that match the filter of the view) from the queue read last.
 function drawQueue() {
   const { tasks, version } = queue;
   const shown = shownTasks();
@@ -166,14 +171,9 @@ function drawQueue() {
   document.getElementById("count").textContent = isFiltered(viewFilter())
     ? `${shown.length} 件 / 全 ${tasks.length} 件`
     : `${tasks.length} 件`;
-  const ratio = document.getElementById("ratio");
-  ratio.hidden = false;
-  ratio.textContent = ratioText(shown);
-  drawSuggestCount(shown, tasks);
 }
 
-// Draws the list of the page of closed tasks read last, with its count on the top bar. The ratio and the count of
-// the suggestions are hidden: both are of the queue.
+// Draws the list of the page of closed tasks read last, with its count on the top bar.
 function drawClosed() {
   closedList.render(closed);
   const empty = document.getElementById("queue-empty");
@@ -181,21 +181,36 @@ function drawClosed() {
   const none = closed.counts.done + closed.counts.canceled === 0 && !isFiltered({ ...filter, status: null });
   empty.textContent = none ? "閉じたタスクはありません" : "条件に合うタスクはありません";
   document.getElementById("count").textContent = `closed ${closed.total} 件`;
-  document.getElementById("ratio").hidden = true;
-  document.getElementById("suggest-count").hidden = true;
 }
 
-// Draws how many tasks have suggestions (of those shown, and of the whole queue when filtered), or hides the count
-// when the suggestions could not be read. Only the tasks of the queue count: a suggestion for a task the queue no
-// longer has is left out.
-function drawSuggestCount(shown, tasks) {
-  const count = document.getElementById("suggest-count");
-  count.hidden = reasons === null;
-  if (reasons === null) return;
-  const suggested = (list) => list.filter((task) => reasons.has(task.id)).length;
-  count.textContent = isFiltered(viewFilter())
-    ? `指摘 ${suggested(shown)} 件 / 全 ${suggested(tasks)} 件`
-    : `指摘 ${suggested(tasks)} 件`;
+// Draws the sidebar from the queue, its suggestions, and the labels read last, with the conditions of the hash pressed.
+function drawSidebar() {
+  sidebar.render({ tasks: queue.tasks, reasons, labels, filter });
+}
+
+// Opens a suggested task of the sidebar in the detail panel, scrolling to its row or card when the view shows it.
+// The settings, where the panel is always closed, leave for the list first (shown at once, so that the hashchange
+// that follows finds the list and keeps the panel open).
+function openSuggested(id) {
+  if (view === "settings") {
+    leaveView(() => {
+      location.hash = hashOf("list", NO_FILTER);
+      showView();
+      openDetail(id);
+    });
+    return;
+  }
+  // The row or card of the task, when the view draws the open tasks (none on the graph and the closed tasks' list).
+  const selector = { list: listsClosed() ? null : `#queue > li[data-id="${id}"]`, board: `.card[data-id="${id}"]` }[view];
+  if (selector) document.querySelector(selector)?.scrollIntoView({ block: "center" });
+  openDetail(id);
+}
+
+// Runs a press of an assignee or a label of the sidebar: the list and the board take the filter `change` makes of
+// theirs; the graph and the settings, which do not narrow, go to the list with it (from the hash's filter).
+function pressCondition(change) {
+  if (filtersView()) go({ filter: change(filter) });
+  else pressView("list", () => hashOf("list", change(filter)));
 }
 
 // Draws the board from the queue and the closed tasks read last.
@@ -221,6 +236,7 @@ async function loadLabels() {
   if (mine !== labelReads) return;
   ({ labels, version: labelsVersion } = answer);
   drawFilters();
+  drawSidebar();
 }
 
 // Reads the suggestions; returns {reasons} (see reasonsById), or {error} when they could not be read.
@@ -252,6 +268,7 @@ async function loadView() {
   reasons = suggestRead.reasons ?? null;
   if (suggestRead.error !== undefined && errorBar.hidden) showError(suggestRead.error.message);
   drawList();
+  drawSidebar();
   if (onGraph) graph.render(graphRead);
   if (view === "board") drawBoard();
 }
@@ -314,6 +331,7 @@ function showView() {
   toolbar.hidden = view === "settings";
   document.getElementById("add-button").hidden = view === "settings";
   drawFilters();
+  drawSidebar();
   loadView().catch((error) => showError(error.message));
   if (view === "settings") settings.show(edit).catch((error) => showError(error.message));
   shownUrl = location.href;
@@ -371,6 +389,12 @@ const closedList = createClosedList(document.getElementById("queue"), document.g
 const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail });
 const filterBar = createFilterBar(document.getElementById("filters"), (next) => go({ filter: next }));
 const settings = createSettings(document.getElementById("settings"), { run, showError });
+const sidebar = createSidebar(document.getElementById("sidebar"), {
+  onTask: openSuggested,
+  onAssignee: (name) => pressCondition((current) => toggleAssignee(current, name)),
+  onLabel: (name) => pressCondition((current) => toggleLabel(current, name)),
+  onEditLabel: (name) => pressView("settings", () => settingsHash(name)),
+});
 document.getElementById("add-button").addEventListener("click", () =>
   detail.openNew().catch((error) => showError(error.message)),
 );

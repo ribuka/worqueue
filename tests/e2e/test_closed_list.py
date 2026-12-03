@@ -59,8 +59,6 @@ def test_the_closed_tasks_are_listed_with_their_marks_without_drags(page: Page, 
         expect(page.locator("#queue li").nth(index)).not_to_have_attribute("draggable", "true")
     expect(page.locator("#queue .issue-suggest")).to_have_count(0)
     expect(page.locator("#count")).to_have_text("closed 3 件")
-    expect(page.locator("#ratio")).to_be_hidden()
-    expect(page.locator("#suggest-count")).to_be_hidden()
     expect(page.locator("#closed-pager")).to_be_hidden()
 
     page.locator('#queue li[data-id="3"]').click()
@@ -77,7 +75,6 @@ def test_the_closed_tasks_are_listed_with_their_marks_without_drags(page: Page, 
 
     page.click("#filter-clear")
     expect_row_ids(page, [1])
-    expect(page.locator("#ratio")).to_be_visible()
     expect(page.locator("#count")).to_have_text("1 件")
 
 

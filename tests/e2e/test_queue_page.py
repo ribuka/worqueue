@@ -44,7 +44,7 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, serve
 
     add_on_page(page, "一つ目", "manage")
     add_on_page(page, "二つ目")
-    expect(page.locator("#ratio")).to_have_text("管理 1（50%） / 実装 1（50%）")
+    expect(page.locator("#sidebar-ratio .sidebar-ratio-text")).to_have_text("管理 1（50%） / 実装 1（50%）")
 
     row(page, 2).drag_to(row(page, 1), target_position={"x": 20, "y": 2})
     expect(page.locator("#queue li").first).to_have_attribute("data-id", "2")
