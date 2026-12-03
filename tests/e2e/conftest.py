@@ -16,9 +16,16 @@ START_TIMEOUT_SECONDS = 10
 
 
 @pytest.fixture
-def server(data: Path, now: datetime, opener: Opener) -> Iterator[str]:
+def memory_refresh_seconds() -> int:
+    """Return the interval of the memory's reads the server is made with (a test overrides it to change it)."""
+    return 30
+
+
+@pytest.fixture
+def server(data: Path, now: datetime, opener: Opener, memory_refresh_seconds: int) -> Iterator[str]:
     """Serve the app on ``data`` in a thread until the test ends, and return its URL."""
-    config = uvicorn.Config(create_app(data, lambda: now, opener), host="127.0.0.1", port=0, log_level="warning")
+    app = create_app(data, lambda: now, opener, memory_refresh_seconds=memory_refresh_seconds)
+    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

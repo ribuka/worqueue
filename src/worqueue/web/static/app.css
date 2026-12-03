@@ -114,10 +114,25 @@ button {
   height: calc(100vh - var(--bar-height));
   margin: 0 0 -16px -16px;
   padding: 8px 8px 8px 12px;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: Canvas;
   border-right: 1px solid var(--border);
+}
+
+.sidebar-sections {
+  flex-shrink: 0;
+}
+
+/* The server's version and memory (js/serverstatus.js), at the sidebar's bottom even when its sections are short. */
+.sidebar-footer {
+  flex-shrink: 0;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
 }
 
 .sidebar[data-collapsed] {
@@ -126,6 +141,7 @@ button {
 }
 
 .sidebar[data-collapsed] .sidebar-sections,
+.sidebar[data-collapsed] .sidebar-footer,
 .sidebar:not([data-collapsed]) .sidebar-badge {
   display: none;
 }

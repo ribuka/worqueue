@@ -80,7 +80,8 @@ def run(args: argparse.Namespace) -> None:
     if not args.no_browser:
         webbrowser.open(url)
     if started:
-        uvicorn.run(create_app(data, lambda: clock.now()), host=HOST, port=port)
+        app = create_app(data, lambda: clock.now(), memory_refresh_seconds=settings.serve.memory_refresh_seconds)
+        uvicorn.run(app, host=HOST, port=port)
 
 
 def find_running(port: int) -> Path | None:

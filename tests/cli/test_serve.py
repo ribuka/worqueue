@@ -47,7 +47,9 @@ def config(tmp_path: Path) -> Path:
 def serve_worqueue(data: Path, now: datetime) -> Iterator[int]:
     """Serve the app on ``data`` in a thread on a free port until the generator closes, and yield the port."""
     server = uvicorn.Server(
-        uvicorn.Config(create_app(data, lambda: now), host="127.0.0.1", port=0, log_level="warning")
+        uvicorn.Config(
+            create_app(data, lambda: now, memory_refresh_seconds=30), host="127.0.0.1", port=0, log_level="warning"
+        )
     )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -257,6 +259,19 @@ def test_serve_takes_its_default_port_from_the_settings(
 
     assert result.code == 0
     assert started["run"][0][1] == {"host": "127.0.0.1", "port": port}
+
+
+def test_serve_gives_the_app_the_memory_refresh_of_the_settings(
+    wq: Callable, started: dict[str, list], config: Path
+) -> None:
+    """The app served answers the interval of ``settings.toml`` in ``GET /api/status``."""
+    (config / "settings.toml").write_text("[serve]\nmemory_refresh_seconds = 5\n", encoding="utf-8")
+
+    result = wq("serve", "--no-browser")
+
+    assert result.code == 0
+    with TestClient(started["run"][0][0], base_url="http://127.0.0.1") as client:
+        assert client.get("/api/status").json()["memory_refresh_seconds"] == 5
 
 
 @pytest.mark.parametrize("name", ["settings.toml", "settings.local.toml"])

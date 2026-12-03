@@ -401,12 +401,14 @@ Web UI のポート番号のような、データではなくアプリそのも�
 
   ```toml
   [serve]
-  port = 8765   # wq serve の既定のポート（--port が上書きする）
+  port = 8765                  # wq serve の既定のポート（--port が上書きする）
+  memory_refresh_seconds = 30  # サイドバーの下端のメモリ使用量を読み直す間隔（秒）。0 でメモリを出さない（2026-12-04 決定。Issue #96）
   ```
 
-- 確かめ方は、2 つのファイルのそれぞれについて `data/config.toml` と同じ。未知のテーブル・キー、TOML の文法の誤り、UTF-8 でないファイルはエラーにする（キーの名前を含む）。`port` は 1 以上 65535 以下の整数（`true` などの真偽値は不可）。
-  - エラーは `WorqueueError` で、メッセージに誤りのあったファイルの名前（`settings.toml` か `settings.local.toml`）を含める。例：`settings.local.toml の serve.port は 1 から 65535 の整数にしてください: 0`、`settings.toml に未知のキーがあります: serve.host`。
-- 読むのは `wq serve` だけ。ほかのコマンドは読まない（壊れていても `wq list` などは動く）。`wq serve` は `--port` を渡されたときも読み、誤りがあればエラーにする（打ち間違いを黙って無視しない）。
+- 確かめ方は、2 つのファイルのそれぞれについて `data/config.toml` と同じ。未知のテーブル・キー、TOML の文法の誤り、UTF-8 でないファイルはエラーにする（キーの名前を含む）。`port` は 1 以上 65535 以下、`memory_refresh_seconds` は 0 以上 86400 以下の整数（`true` などの真偽値は不可）。範囲はキーごとに `cli/settings.py` の `SERVE_BOUNDS` に持つ。
+  - `memory_refresh_seconds` の上限を 86400 秒（1 日）にする理由：ブラウザのタイマー（`setTimeout`）は約 24.8 日を超えると、すぐに発火する。
+  - エラーは `WorqueueError` で、メッセージに誤りのあったファイルの名前（`settings.toml` か `settings.local.toml`）を含める。例：`settings.local.toml の serve.port は 1 から 65535 の整数にしてください: 0`、`settings.toml の serve.memory_refresh_seconds は 0 から 86400 の整数にしてください: -1`、`settings.toml に未知のキーがあります: serve.host`。
+- 読むのは `wq serve` だけ。ほかのコマンドは読まない（壊れていても `wq list` などは動く）。`memory_refresh_seconds` は `create_app` の引数で Web UI のサーバーに渡す（`web` は `cli` を import できないので、既定値は `cli/settings.py` だけに持ち、`create_app` の引数には既定値を持たせない）。`wq serve` は `--port` を渡されたときも読み、誤りがあればエラーにする（打ち間違いを黙って無視しない）。
 - 読む処理を `store` ではなく `cli` に置く理由：読むのは `wq serve` だけで、`store` はデータの層のため。
 
 ## 技術スタック
@@ -772,7 +774,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 並べ替えの指摘（上の「並べ替えを指摘する条件」。判定は `wq suggest` と同じ `store/ops.py` の `suggest_queue`）を、キューの一覧の行・かんばんのカード・上の帯に出す。理由：並べ替えを決めるのは画面を見ている自分なので、画面の上で期限の近さや詰まりに気付けるようにする。
 
-- 読み込み：見方の読み込み（`js/app.js` の `loadView`）で、`GET /api/queue` と同時に `GET /api/suggest` を読む（どの見方でも）。世代（`viewReads`）は同じものを使い、最後に始めた読み込みの応答だけを描く。書き込みが成功した後の読み直しも `loadView` を通るので、指摘も読み直す。画面の自動の更新はしない。
+- 読み込み：見方の読み込み（`js/app.js` の `loadView`）で、`GET /api/queue` と同時に `GET /api/suggest` を読む（どの見方でも）。世代（`viewReads`）は同じものを使い、最後に始めた読み込みの応答だけを描く。書き込みが成功した後の読み直しも `loadView` を通るので、指摘も読み直す。キューと指摘は自動では読み直さない（サイドバーの下端のメモリ使用量だけは間隔ごとに読む。下の「Web UI のサイドバー」の「下端」）。
   - 指摘はタスクの ID で引く（`Map<ID, reasons>`）。2 つの応答の間でキューが変わり、ID がずれても、エラーにせず ID の合うものだけを出す。理由：キューと指摘を別に読むので、ずれは次の読み直しで直る。
   - `GET /api/suggest` だけが失敗したら、そのメッセージをエラーの帯に出し、キュー（とかんばんの closed の列、一覧の閉じたタスク）は指摘なしで描き、上の帯の指摘の件数は隠す。ただし、エラーの帯がすでに別のエラー（409 の後の読み直しなら、その書き込みのエラー）を出していれば、そちらを残す。`GET /api/queue` が失敗したときは今までと同じ。理由：指摘は補助なので、`config.toml` の誤りで一覧まで使えなくしない。書き込みが断られたことを指摘のエラーで隠さない。
 - 理由の文言（`js/suggest.js` の `reasonText`）は `wq suggest` の `REASON` の列と同じ（下の「`wq suggest`」の表）。知らない `kind` は `kind` の値をそのまま出す。
@@ -952,6 +954,17 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 - `ratioText(queue.tasks)` の文字と、その下に管理（紫）と実装（青）の割合の横棒（`.sidebar-ratio-bar`。色は `light-dark()` で両方の配色）。キューが空なら文字は `管理 0 / 実装 0` で横棒は出さない。
 
+下端（2026-12-04 決定。Issue #96。`js/serverstatus.js`）：
+
+- 動いている Worqueue のバージョンと、`wq serve` のプロセスの常駐メモリを出す。理由：worktree ごとに版が違うことがあり、どれが動いているかを画面で確かめたい。`wq serve` は長く動かしたままにするので、メモリの増え方（リークの兆し）に気付けるように。
+  - 出すのはサーバーの常駐メモリ（RSS。Windows ではワーキングセット）。ブラウザ側の `performance.memory` は Chrome だけで、非推奨のため使わない。取り方は `psutil`（`psutil.Process().memory_info().rss`）。理由：Windows・Linux・macOS のどれでも 1 行で取れ、OS ごとのコードとテストが要らない（依存が 1 つ増えるのは受け入れる）。
+- `#sidebar` の一番下の `<div id="sidebar-footer" class="sidebar-footer muted">`。`.sidebar` を縦の flex にし、`margin-top: auto` で節が短くても下端に付ける。上に罫線、`font-size: 12px`。畳んでいる間は隠す。
+- 文字（`statusText`）：`v<バージョン> · メモリ <n> MB`（`n` は `Math.round(memory_bytes / 1024 / 1024)`）。間隔が 0 なら `v<バージョン>` だけ。読めなかったときはメモリの部分を `メモリ —` にし、前に読めた値は残さない（前に読めたバージョンは残す）。初めの読み込みから読めなければ `v— · メモリ —`。
+  - 失敗はエラーの帯に出さない。理由：間隔ごとに帯が出ると、他の操作のエラーを覆ってうるさい。古い値を残さないのは、止まっていることに気付けるように。
+- 読み込み（`watchServerStatus`）：ページを読み込んだときに `GET /api/status` を 1 回読み、その後は応答の `memory_refresh_seconds` 秒ごとに読み直す（前の読み込みが終わってから次の待ちを始める `setTimeout` の繰り返し）。0 なら読み直さない。初めの読み込みが失敗したら 30 秒ごとに読み直し、読めたらその応答の間隔に切り替える。
+  - タブが隠れている間（`document.visibilityState === "hidden"`）は読み直さない。見えるようになったら（`visibilitychange`）すぐに 1 回読み、そこから間隔を数え直す（読み込み中なら、その読み込みの後の待ちから）。理由：見ていない間の要求を減らし、戻ったときは新しい値を出す。
+  - 見方の読み込み（`loadView`）とは別に動く。
+
 ### Web UI の設定の画面（2026-11-29 決定。Issue #31）
 
 ラベルを編集する入口（ユーザーの判断）。どのタスクにも付いていないラベルも編集でき、名前・色・削除（Issue #34）も同じ場所に置く（一覧・かんばん・詳細パネルからは変えない）。
@@ -1007,6 +1020,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 | メソッドとパス | 本体 | 成功の応答 |
 | --- | --- | --- |
 | `GET /api/server` | — | `{"app": "worqueue", "data": <data/ を resolve した場所>}`（`wq serve` が、もう動いている Worqueue とその `data/` を見分けるため。読むだけで、ロックを取らず、`data/` が無くても作らずに返す。版は返さない） |
+| `GET /api/status` | — | `{"version": <worqueue の版。importlib.metadata.version>, "memory_bytes": <wq serve のプロセスの常駐メモリのバイト数。間隔が 0 なら null で、psutil を呼ばない>, "memory_refresh_seconds": <create_app に渡された間隔>}`（サイドバーの下端のため。2026-12-04 決定。Issue #96。読むだけで、ロックを取らず、`data/` を読まない。版は返さない。`/api/server` とは役割が違うので分ける） |
 | `GET /api/queue` | — | `{"tasks": [<タスクの JSON>, ...], "version": <queue.md の版>, "task_versions": {"<ID>": <タスクのファイルの版>, ...}}` |
 | `GET /api/suggest` | — | `{"suggestions": [{"task": <タスクの JSON>, "reasons": [<理由の JSON>, ...]}, ...]}`（`wq suggest --json` と同じ） |
 | `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
@@ -1626,6 +1640,7 @@ src/worqueue/
       js/labelpanel.js 詳細パネルのラベルのチップが開くラベルのパネル（labels.js と filter.js の両方を使うので、循環しないように分ける）
       js/settings.js 設定の画面（ラベルの一覧と、名前・色・リンク・削除の編集の欄）
       js/sidebar.js 左のサイドバー（キューの全体の指摘・担当・ラベル・比率の節と、その畳み）
+      js/serverstatus.js サイドバーの下端のサーバーのバージョンとメモリ（GET /api/status を間隔ごとに読む）
       js/confirm.js 確認のダイアログ（取り返しにくい操作の前。未保存の確認と設定の画面で共有）
       js/unsaved.js 未保存の変更を捨てる前の確認（ダイアログの文言と beforeunload）
       js/menu.js   選択の一覧（details.menu）を外のクリックと Esc で閉じる

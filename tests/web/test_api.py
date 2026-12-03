@@ -1,6 +1,7 @@
 """Tests of the Web UI's API: the JSON it returns and the writes it makes."""
 
 import base64
+import importlib.metadata
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -66,6 +67,32 @@ def test_the_server_tells_it_is_a_worqueue_and_its_data_without_creating_it(clie
     assert response.status_code == 200
     assert response.json() == {"app": "worqueue", "data": str(data.resolve())}
     assert not data.exists()
+
+
+def test_the_status_tells_the_version_and_the_memory_without_reading_data(client: TestClient, data: Path) -> None:
+    """``GET /api/status`` answers the package's version, the resident memory in bytes, and the interval."""
+    response = client.get("/api/status")
+
+    assert response.status_code == 200
+    status = response.json()
+    assert status["version"] == importlib.metadata.version("worqueue")
+    assert isinstance(status["memory_bytes"], int)
+    assert status["memory_bytes"] > 0
+    assert status["memory_refresh_seconds"] == 30
+    assert not data.exists()
+
+
+@pytest.mark.parametrize("memory_refresh_seconds", [0])
+def test_the_status_without_a_refresh_reads_no_memory(client: TestClient) -> None:
+    """With an interval of 0, the sidebar shows no memory: ``memory_bytes`` is null."""
+    response = client.get("/api/status")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "version": importlib.metadata.version("worqueue"),
+        "memory_bytes": None,
+        "memory_refresh_seconds": 0,
+    }
 
 
 def test_the_queue_of_a_new_data_is_empty(client: TestClient, data: Path) -> None:
