@@ -1,10 +1,10 @@
-"""E2E tests of the reorder suggestions on the page: the line of each row and card, the count, and errors."""
+"""E2E tests of the reorder suggestions on the page: the line of each row and card, the sidebar's section, and errors."""
 
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.ops import NewTask, TaskEdit, add_task, close_task, edit_task
 
@@ -90,30 +90,110 @@ def test_each_card_shows_the_same_suggestions(page: Page, server: str, expected:
             expect(line).to_have_count(0)
 
 
-def test_the_count_is_of_the_tasks_with_suggestions(page: Page, server: str, expected: dict[int, str]) -> None:
-    """The bar counts the tasks with suggestions (not the reasons), of those shown and of all when filtered."""
+def sidebar_count(page: Page) -> Locator:
+    """Return the count in the summary of the sidebar's section of suggestions."""
+    return page.locator("#sidebar-suggest > summary .sidebar-count")
+
+
+def group(page: Page, kind: str) -> Locator:
+    """Return the sidebar's group of suggestions of a kind of reason."""
+    return page.locator(f'#sidebar-suggest .sidebar-group[data-kind="{kind}"]')
+
+
+def test_the_sidebar_groups_the_suggested_tasks_by_reason(page: Page, server: str, expected: dict[int, str]) -> None:
+    """Each reason has its group of tasks in queue order; a task with two reasons is in both, and empty groups are not shown."""
     open_page(page, server)
-    expect(page.locator("#suggest-count")).to_have_text(f"指摘 {len(expected)} 件")
+
+    expect(page.locator("#sidebar-suggest .sidebar-group > summary")).to_have_text(
+        ["期限が近いのに下 4", "着手できるようになった 2", "振ったまま更新がない 1", "他が待っている 1"]
+    )
+    expect(group(page, "due_soon").locator(".sidebar-task")).to_have_text(
+        ["#4 期限まで 2 日", "#5 期限は今日", "#6 期限を過ぎた", "#9 二つの指摘"]
+    )
+    expect(group(page, "unblocked").locator(".sidebar-task")).to_have_text(["#7 着手できる", "#9 二つの指摘"])
+    expect(group(page, "stale").locator(".sidebar-task")).to_have_text(["#8 止まっている"])
+    expect(group(page, "blocking").locator(".sidebar-task")).to_have_text(["#3 待たれている"])
+    expect(group(page, "blocking").locator(".sidebar-task")).to_have_attribute("title", "上の 2 が待っている")
+
+
+def test_the_sidebar_counts_the_tasks_with_suggestions_of_the_whole_queue(
+    page: Page, server: str, expected: dict[int, str]
+) -> None:
+    """The section counts the tasks with suggestions (not the reasons) of the whole queue, even while filtered."""
+    open_page(page, server)
+    expect(sidebar_count(page)).to_have_text(str(len(expected)))
 
     open_page(page, f"{server}#?label={LABEL}")
     expect(page.locator("#queue li")).to_have_count(3)
-    expect(page.locator("#suggest-count")).to_have_text(f"指摘 2 件 / 全 {len(expected)} 件")
+    expect(sidebar_count(page)).to_have_text(str(len(expected)))
 
 
-def test_the_count_without_suggestions_is_zero(page: Page, server: str, data: Path, now: datetime) -> None:
-    """A queue without suggestions shows a count of 0."""
+def test_the_sidebar_without_suggestions_says_so(page: Page, server: str, data: Path, now: datetime) -> None:
+    """A queue without suggestions shows a count of 0 and no group."""
     add_task(data, NewTask(title="指摘なし", kind="implement"), now)
 
     open_page(page, server)
 
     expect(page.locator("#queue li")).to_have_count(1)
-    expect(page.locator("#suggest-count")).to_have_text("指摘 0 件")
+    expect(sidebar_count(page)).to_have_text("0")
+    expect(page.locator("#sidebar-suggest .sidebar-empty")).to_have_text("指摘はありません")
+    expect(page.locator("#sidebar-suggest .sidebar-group")).to_have_count(0)
+
+
+@pytest.mark.usefixtures("expected")
+def test_a_suggested_task_opens_and_scrolls_to_its_row(page: Page, server: str) -> None:
+    """A task pressed in the sidebar opens in the detail panel, and its row below the screen comes into view."""
+    page.set_viewport_size({"width": 1280, "height": 400})
+    open_page(page, server)
+    row = page.locator('#queue li[data-id="9"]')
+    expect(row).not_to_be_in_viewport()
+
+    group(page, "unblocked").locator('.sidebar-task[data-id="9"]').click()
+
+    expect(page.locator("#detail-title")).to_have_text("二つの指摘 #9")
+    expect(row).to_be_in_viewport()
+
+
+@pytest.mark.usefixtures("expected")
+def test_a_suggested_task_hidden_by_the_filter_opens_without_changing_it(page: Page, server: str) -> None:
+    """A task the filter hides opens in the detail panel only; the filter stays."""
+    open_page(page, f"{server}#?assignee=佐藤")
+    expect(page.locator("#queue li")).to_have_count(1)
+
+    group(page, "unblocked").locator('.sidebar-task[data-id="7"]').click()
+
+    expect(page.locator("#detail-title")).to_have_text("着手できる #7")
+    assert page.evaluate("decodeURIComponent(location.hash)") == "#?assignee=佐藤"
+    expect(page.locator("#queue li")).to_have_count(1)
+
+
+@pytest.mark.usefixtures("expected")
+def test_a_suggested_task_pressed_on_the_settings_opens_on_the_list(page: Page, server: str) -> None:
+    """The settings keep the detail panel closed: a task pressed there opens on the list, and stays open after the hashchange."""
+    open_page(page, f"{server}#settings")
+
+    group(page, "stale").locator('.sidebar-task[data-id="8"]').click()
+
+    expect(page.locator("#list")).to_be_visible()
+    expect(page.locator("#detail-title")).to_have_text("止まっている #8")
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("#detail")).to_be_visible()
+
+
+@pytest.mark.usefixtures("expected")
+def test_a_suggested_task_opens_on_the_board(page: Page, server: str) -> None:
+    """On the board, a task pressed in the sidebar opens in the detail panel."""
+    open_page(page, f"{server}#kanban")
+
+    group(page, "blocking").locator('.sidebar-task[data-id="3"]').click()
+
+    expect(page.locator("#detail-title")).to_have_text("待たれている #3")
 
 
 def test_suggestions_that_cannot_be_read_leave_the_queue_shown(
     page: Page, server: str, data: Path, expected: dict[int, str]
 ) -> None:
-    """A bad ``config.toml`` shows its error; the rows are shown without suggestions and the count is hidden."""
+    """A bad ``config.toml`` shows its error; the rows are shown without suggestions and the sidebar says so."""
     (data / "config.toml").write_text("[suggest\n", encoding="utf-8")
 
     open_page(page, server)
@@ -121,11 +201,12 @@ def test_suggestions_that_cannot_be_read_leave_the_queue_shown(
     expect(page.locator("#error")).to_contain_text("config.toml")
     expect(page.locator("#queue li")).to_have_count(9)
     expect(page.locator(".issue-suggest")).to_have_count(0)
-    expect(page.locator("#suggest-count")).to_be_hidden()
+    expect(page.locator("#sidebar-suggest > summary")).to_have_text("指摘")
+    expect(page.locator("#sidebar-suggest .sidebar-empty")).to_have_text("指摘を読み込めませんでした")
 
 
 def test_a_write_reads_the_suggestions_again(page: Page, server: str, expected: dict[int, str]) -> None:
-    """Saving an unblocked task as my doing one takes its suggestion away, and the count goes down by one."""
+    """Saving an unblocked task as my doing one takes its suggestion away, and the sidebar's count goes down by one."""
     open_page(page, server)
     row = page.locator('#queue li[data-id="7"]')
     expect(row.locator(".issue-suggest")).to_have_text(expected[7])
@@ -136,4 +217,4 @@ def test_a_write_reads_the_suggestions_again(page: Page, server: str, expected: 
     page.click("#edit-save")
 
     expect(row.locator(".issue-suggest")).to_have_count(0)
-    expect(page.locator("#suggest-count")).to_have_text(f"指摘 {len(expected) - 1} 件")
+    expect(sidebar_count(page)).to_have_text(str(len(expected) - 1))

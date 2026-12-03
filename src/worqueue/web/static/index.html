@@ -17,8 +17,6 @@
       <button id="view-graph" type="button" aria-pressed="false">図</button>
     </nav>
     <span id="count" class="muted"></span>
-    <span id="ratio"></span>
-    <span id="suggest-count" class="suggest" hidden></span>
     <button id="add-button" type="button" class="primary">追加</button>
     <button id="settings-button" type="button" class="icon-button" aria-label="設定" title="設定">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -27,6 +25,21 @@
       </svg>
     </button>
   </header>
+  <!-- The sidebar at the left and the content at its right; the content's children keep their indent. -->
+  <div class="page">
+  <nav id="sidebar" class="sidebar" aria-label="サイドバー">
+    <div class="sidebar-head">
+      <button id="sidebar-toggle" type="button" class="icon-button" aria-expanded="true" aria-label="サイドバーを畳む" title="サイドバーを畳む"></button>
+      <span id="sidebar-badge" class="sidebar-badge" hidden></span>
+    </div>
+    <div class="sidebar-sections">
+      <details id="sidebar-suggest" class="sidebar-section" open><summary><span class="sidebar-title">指摘</span></summary><div class="sidebar-body"></div></details>
+      <details id="sidebar-assignee" class="sidebar-section" open><summary><span class="sidebar-title">担当</span></summary><div class="sidebar-body"></div></details>
+      <details id="sidebar-label" class="sidebar-section" open><summary><span class="sidebar-title">ラベル</span></summary><div class="sidebar-body"></div></details>
+      <details id="sidebar-ratio" class="sidebar-section" open><summary><span class="sidebar-title">比率</span></summary><div class="sidebar-body"></div></details>
+    </div>
+  </nav>
+  <div class="content">
   <div id="toolbar" class="toolbar">
     <div id="filters" class="filters">
       <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
@@ -38,7 +51,7 @@
         </div>
       </details>
       <details id="filter-assignee" class="menu">
-        <summary>担当</summary>
+        <summary><span class="sidebar-title">担当</span></summary>
         <div class="menu-body"><ul class="menu-list"></ul></div>
       </details>
       <details id="filter-kind" class="menu">
@@ -226,6 +239,8 @@
       </div>
     </aside>
   </main>
+  </div>
+  </div>
 
   <dialog id="table-dialog" class="table-dialog" aria-labelledby="table-dialog-title">
     <h2 id="table-dialog-title">表の編集</h2>

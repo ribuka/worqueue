@@ -129,7 +129,7 @@ def test_the_add_button_is_at_the_right_just_left_of_the_settings(page: Page, se
     expect(page.locator("header.bar > #add-button + #settings-button")).to_have_count(1)
     add = box_of(page, "#add-button")
     settings = box_of(page, "#settings-button")
-    for other in ("#view-graph", "#count", "#ratio"):
+    for other in ("#view-graph", "#count"):
         assert box_of(page, other)["x"] + box_of(page, other)["width"] < add["x"]
     assert add["x"] + add["width"] <= settings["x"]
     bar = box_of(page, "header.bar")

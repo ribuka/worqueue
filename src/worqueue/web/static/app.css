@@ -2,6 +2,8 @@
   color-scheme: light dark;
   /* Where the detail panel starts down the screen, kept by followDetailTop (app.js); this is the value until it runs. */
   --detail-top: 68px;
+  /* The height of the top bar, under which the sidebar stays, kept by followDetailTop (app.js) as --detail-top. */
+  --bar-height: 49px;
   --border: color-mix(in srgb, currentColor 18%, transparent);
   --muted: color-mix(in srgb, currentColor 60%, transparent);
   --accent: #2f6fde;
@@ -85,6 +87,193 @@ textarea,
 button {
   font: inherit;
   padding: 4px 6px;
+}
+
+/* The sidebar at the left and the content (the filter bar, the views) at its right, pushed over by the sidebar. */
+.page {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The sidebar stays under the top bar (--bar-height, kept by followDetailTop in app.js) while the page scrolls, and
+   scrolls in itself when its sections are taller than the screen. The negative margins take it to the screen's left
+   edge over the body's side padding, and keep its height from adding the body's bottom padding to the page (which
+   would make a short page scroll). */
+.sidebar {
+  position: sticky;
+  top: var(--bar-height);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 240px;
+  height: calc(100vh - var(--bar-height));
+  margin: 0 0 -16px -16px;
+  padding: 8px 8px 8px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: Canvas;
+  border-right: 1px solid var(--border);
+}
+
+.sidebar[data-collapsed] {
+  width: 40px;
+  padding: 8px 4px;
+}
+
+.sidebar[data-collapsed] .sidebar-sections,
+.sidebar:not([data-collapsed]) .sidebar-badge {
+  display: none;
+}
+
+.sidebar-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.sidebar[data-collapsed] .sidebar-head {
+  align-items: center;
+}
+
+.sidebar-badge {
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--suggest);
+  color: Canvas;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.sidebar-section {
+  margin-top: 8px;
+}
+
+.sidebar-section > summary,
+.sidebar-group > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sidebar-group {
+  margin: 4px 0 0 8px;
+}
+
+.sidebar-group > summary {
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--suggest);
+}
+
+.sidebar-count {
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.sidebar-body {
+  margin-top: 4px;
+}
+
+.sidebar-empty {
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+.sidebar-task,
+.sidebar-row,
+.sidebar-label-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 6px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-task {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-task:hover,
+.sidebar-row:hover,
+.sidebar-label-filter:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.sidebar-row[aria-pressed="true"],
+.sidebar-label-filter[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.sidebar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-stats {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.sidebar-label {
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-label-filter {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The pencil shows on the row's hover or focus: kept in the page (and in the tab order) while it is not shown. */
+.sidebar-label-edit {
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+.sidebar-label:hover .sidebar-label-edit,
+.sidebar-label:focus-within .sidebar-label-edit {
+  opacity: 1;
+}
+
+.sidebar-ratio-text {
+  font-size: 12px;
+}
+
+.sidebar-ratio-bar {
+  display: flex;
+  height: 6px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.sidebar-ratio-manage {
+  background: light-dark(#8250df, #a371f7);
+}
+
+.sidebar-ratio-implement {
+  background: light-dark(#2f6fde, #4c8eff);
 }
 
 .layout {
