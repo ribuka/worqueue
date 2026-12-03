@@ -1,12 +1,15 @@
-"""Turns the Markdown of a task's body and history into the HTML the detail panel shows.
+"""Reads the Markdown of a task's body and history as the detail panel does: the HTML it shows, and where the tables are.
 
 CommonMark with tables and strikethrough, a line break for each newline in a paragraph, and GitHub's task lists
 (``- [ ] a``, as checkboxes) and alerts (``> [!NOTE]``), with GitHub's class names. Raw HTML is escaped, links
 whose URL is not safe (``javascript:`` and the like) are left as text, and every link opens in a new tab. An image
-of data/images/ (``../images/<name>``, relative to the task's file) is shown from ``GET /api/images/<name>``.
+of data/images/ (``../images/<name>``, relative to the task's file) is shown from ``GET /api/images/<name>``. In a
+table's cell, ``<br>`` is a line break. The lines of each table are found by the same parser, so that the table dialog
+edits the lines the panel shows as that table.
 """
 
 import re
+from dataclasses import dataclass
 
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
@@ -25,6 +28,10 @@ _PARSER = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(
 _TASK_MARK = re.compile(r"\[([ xX])\][ \t](?=.*\S)", re.DOTALL)
 _TASK_MARK_LENGTH = 4
 _LISTS = ("bullet_list_open", "ordered_list_open")
+
+# A line break written in a table's cell (whose Markdown is one line): ``<br>``, ``<br/>`` or ``<br />``, any case.
+_CELL_BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_CELLS = ("th_open", "td_open")
 
 # The first line of an alert's quote, e.g. ``[!NOTE]`` (any case), without its trailing spaces and tabs.
 _ALERT_MARK = re.compile(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]", re.IGNORECASE)
@@ -82,6 +89,42 @@ def _image_from_api(self: RendererHTML, tokens: list[Token], idx: int, options: 
     if src.startswith(prefix) and IMAGE_NAME.fullmatch(src.removeprefix(prefix)):
         tokens[idx].attrSet("src", f"/api/images/{src.removeprefix(prefix)}")
     return self.image(tokens, idx, options, env)
+
+
+def _table_with_its_lines(
+    self: RendererHTML, tokens: list[Token], idx: int, options: OptionsDict, env: EnvType
+) -> str:
+    """Render a table's opening tag, with the lines of a top-level table when the text is checkable.
+
+    ``data-line-start`` and ``data-line-end`` are the numbers (from 0) in the text of its first line and of the line
+    after its last one: the lines the table dialog opens from the panel.
+    """
+    token = tokens[idx]
+    if env["checkable"] and token.level == 0 and token.map:
+        token.attrSet("data-line-start", str(token.map[0]))
+        token.attrSet("data-line-end", str(token.map[1]))
+    return self.renderToken(tokens, idx, options, env)
+
+
+def _break_table_cells(state: StateCore) -> None:
+    """Turn each ``<br>`` in the text of a table's cell into a line break; code and the text outside tables keep it."""
+    tokens = state.tokens
+    for idx in range(1, len(tokens)):
+        if tokens[idx].type == "inline" and tokens[idx - 1].type in _CELLS:
+            tokens[idx].children = [part for child in tokens[idx].children or [] for part in _split_breaks(child)]
+
+
+def _split_breaks(token: Token) -> list[Token]:
+    """Return a text token split at each ``<br>`` into its text and line breaks; any other token as it is."""
+    if token.type != "text" or _CELL_BREAK.search(token.content) is None:
+        return [token]
+    parts: list[Token] = []
+    for i, text in enumerate(_CELL_BREAK.split(token.content)):
+        if i > 0:
+            parts.append(Token("hardbreak", "br", 0))
+        if text:
+            parts.append(Token("text", "", 0, content=text))
+    return parts
 
 
 def _mark_task_items(state: StateCore) -> None:
@@ -167,9 +210,21 @@ def _make_alert(tokens: list[Token], start: int) -> None:
 
 _PARSER.add_render_rule("link_open", _open_link_in_new_tab)
 _PARSER.add_render_rule("image", _image_from_api)
+_PARSER.add_render_rule("table_open", _table_with_its_lines)
 _PARSER.core.ruler.before("inline", "task_items", _mark_task_items)
 _PARSER.core.ruler.before("inline", "alerts", _make_alerts)
 _PARSER.core.ruler.after("inline", "task_checkboxes", _insert_checkboxes)
+# After the text tokens are joined, so that a ``<br>`` is never split across two of them.
+_PARSER.core.ruler.after("text_join", "table_cell_breaks", _break_table_cells)
+
+
+@dataclass(frozen=True)
+class TableRange:
+    """The lines of a table in a text: from ``start`` to before ``end`` (from 0); ``nested`` if not top-level."""
+
+    start: int
+    end: int
+    nested: bool
 
 
 def render_markdown(text: str, *, checkable: bool = False) -> str:
@@ -187,8 +242,30 @@ def render_markdown(text: str, *, checkable: bool = False) -> str:
     Returns
     -------
     str
-        The HTML. Each newline in a paragraph is a ``<br />``. Raw HTML in ``text`` is escaped; a link with a URL
+        The HTML. Each newline in a paragraph, and each ``<br>`` in a table's cell, is a ``<br />``. With
+        ``checkable``, each top-level table has ``data-line-start`` and ``data-line-end``, its lines in ``text``
+        (from 0, the end excluded). Raw HTML in ``text`` is escaped; a link with a URL
         that markdown-it-py's ``validateLink`` refuses is not a link; every link has
         ``target="_blank" rel="noopener noreferrer"``; a bare URL is not a link. Empty for empty ``text``.
     """
     return _PARSER.render(text, {"checkable": checkable})
+
+
+def table_ranges(text: str) -> list[TableRange]:
+    """Return the lines of every table in ``text``, in order, as ``render_markdown`` reads them.
+
+    Parameters
+    ----------
+    text : str
+        Markdown, such as the body typed in the edit form.
+
+    Returns
+    -------
+    list[TableRange]
+        Each table's lines (the ``map`` of its ``table_open``), ``nested`` for one in a list or a quote.
+    """
+    return [
+        TableRange(token.map[0], token.map[1], nested=token.level > 0)
+        for token in _PARSER.parse(text, {"checkable": False})
+        if token.type == "table_open" and token.map
+    ]

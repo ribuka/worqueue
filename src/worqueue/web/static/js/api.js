@@ -26,6 +26,10 @@ async function request(method, path, body) {
   return data;
 }
 
+// Returns {tables: [{start, end, nested}]}: the lines (from 0, the end excluded) of each table of the Markdown `text`,
+// as the server shows it, and whether it is in a list or a quote. Reads nothing of data/.
+export const getTableRanges = (text) => request("POST", "/api/markdown/tables", { text });
+
 // Returns {tasks, version, task_versions}: the queue from the top, the version of queue.md, and of each task file.
 export const getQueue = () => request("GET", "/api/queue");
 

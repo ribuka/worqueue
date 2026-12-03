@@ -4,9 +4,11 @@
 // shows the draft of a new task, empty (on 追加 of the top bar) or made from one (the same form, filled with its
 // fields), and creates it. Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
 // A checkbox of a task list in the body sends the body with that item checked or unchecked. Images pasted or dropped
-// into the body field are sent with the body (images.js), and an image shown is opened in a new tab when clicked.
+// into the body field are sent with the body (images.js), and an image shown is opened in a new tab when clicked. A
+// table of the body is edited in the table dialog (bodytables.js): into the body field, or saved at once when shown.
 
 import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
+import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { createImageInput, openImagesOnClick } from "./images.js";
 import { createLabelPanel } from "./labelpanel.js";
@@ -154,6 +156,7 @@ export function createDetail(run, showError) {
       field("detail-body").replaceChildren(none);
     } else {
       field("detail-body").innerHTML = bodyHtml;
+      addTableButtons(field("detail-body"));
     }
     field("history").innerHTML = historyHtml;
     // The history is folded when another task is opened, and kept as it was on a reading again (to see a line logged).
@@ -463,6 +466,16 @@ export function createDetail(run, showError) {
     toggleBox(box);
   });
   openImagesOnClick(field("detail-body"));
+  // A table shown is saved at once (as a checkbox of the body), from the body as the task was opened.
+  wireBodyTables({
+    field: field("edit-body"),
+    button: field("edit-table"),
+    shown: field("detail-body"),
+    shownTask: () =>
+      writes > 0 || current === null ? null : { id: current.id, version: current.version, body: current.initial.body },
+    saveBody: (task, body) => write(() => editTask(task.id, { version: task.version, body }), []),
+    showError,
+  });
   openImagesOnClick(field("history"));
   field("detail-base").addEventListener("click", () =>
     openDraftAfterAsking(current.id).catch((error) => showError(error.message)),

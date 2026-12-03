@@ -518,7 +518,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 ### Web UI の詳細パネル（2026-11-29 決定。Issue #26）
 
-一覧の行・かんばんのカード・図のノードをクリックすると開く。閉じたタスク（一覧の閉じたタスクの行、かんばんの closed の列のカード、図の閉じたノード）も開く（2026-11-29 決定。Issue #29）。GitHub の issue と同じく、閲覧モードと `編集` のボタンで切り替える編集モードを持つ。理由：読みたいだけのときに入力欄が並ぶと読みにくい。表示したまま編集する形（Typora・Obsidian 風）は CodeMirror 級のエディタが要り、ライブラリを置かない決まり（上の「技術スタック」）の中では重い。
+一覧の行・かんばんのカード・図のノードをクリックすると開く。閉じたタスク（一覧の閉じたタスクの行、かんばんの closed の列のカード、図の閉じたノード）も開く（2026-11-29 決定。Issue #29）。GitHub の issue と同じく、閲覧モードと `編集` のボタンで切り替える編集モードを持つ。理由：読みたいだけのときに入力欄が並ぶと読みにくい。表示したまま編集する形（Typora・Obsidian 風）は CodeMirror 級のエディタが要り、ライブラリを置かない決まり（上の「技術スタック」）の中では重い。本文の表だけは、表の形で直すダイアログを持つ（下の「Web UI の表のダイアログ」。2026-12-04 決定。Issue #91）。
 
 - パネルの置き方（2026-12-01 決定。Issue #77）：
   - `.detail` を `position: fixed` にし、`top: var(--detail-top)`・`right: 16px`・`bottom: 16px` に置く。幅は `width: 420px`（左右の `padding: 12px`・`border: 1px` で外の幅 446px。上の `padding` は `0` で、見出しの行が自分で持つ。下の「見出しの行」の「スクロールで残す」）。中身が高さを越えたらパネルの中でスクロールする（`overflow-y: auto`・`overscroll-behavior: contain`）。`background: Canvas`、`box-shadow: 0 4px 12px rgb(0 0 0 / 20%)`（`.menu-body` と同じ影。どの見方でも付ける）。
@@ -566,11 +566,21 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。押すとそのラベルのパネル。下の「Web UI の設定の画面」。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）。
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。本文は枠（`border: 1px solid var(--border)`・`border-radius: 6px`・`padding: 12px`）で囲み、空のときも `本文はありません` を枠の中に出す。履歴（`#history`）には枠を付けない（2026-11-30 決定。Issue #57。理由：本文と履歴が続けて並ぶと境目が分からない。見分けるには本文を囲めば足りる）。
   - 本文のタスクリストのチェックボックス（`input.task-list-item-checkbox[data-line]`。2026-11-30 決定。Issue #57。`js/detail.js` の `#detail-body` の `click`）：押すと、ブラウザの既定のチェックの切り替えは止め（`preventDefault`。表示は書き込みの後の読み直しで変わる）、開いたときの本文（`current.initial.body`）の `data-line` の行で最初の `[ ]`・`[x]`・`[X]` を、`[ ]` なら `[x]` に、`[x]`・`[X]` なら `[ ]` に置き換えた本文（`toggleTaskBox(body, line)`。行か印が無ければ `null` で何もしない）を、詳細パネルの書き込みとして `PATCH /api/tasks/{id}` に `{"version", "body"}` で送る（下の「詳細パネルの未保存の変更」）。詳細パネルの書き込みが 1 つでも終わっていない間（確認の間も。`js/detail.js` の実行中の数 `writes`）に押したものは何もしない。保存されるのは `編集` の `保存` で本文だけ変えたときと同じ（履歴の `本文を変更` の行が 1 つ、`data/` のコミットが 1 つ）。閉じたタスクでも押せる（編集モードで本文を変えられるので）。履歴のチェックボックスは `disabled` で押せない。理由：API が本文と版をもう返し、今の `PATCH` で送れるので重くない。押すたびに `本文を変更` とコミットが 1 つ増えるのは受け入れる（ユーザーの判断）。
+  - 本文の表の編集のボタン（2026-12-04 決定。Issue #91。`js/bodytables.js` の `addTableButtons`・`wireBodyTables`）：本文を入れた後、`table[data-line-start]`（一番外側の表。下の「Web UI の API」の `render_markdown`）をそれぞれ `<div class="table-wrap">` で包み、`<button type="button" class="icon-button table-edit" aria-label="表を編集" title="表を編集">`（`#detail-edit` と同じ鉛筆のアイコン）を置く。履歴の表と、箇条書き・引用の中の表には置かない。
+    - 見た目：`.table-wrap` は `position: relative`（表の `margin` を持つ）。ボタンは包みの右上（`position: absolute; top: 4px; right: 4px;`、`background: Canvas`、罫線あり）で、表の横スクロールで動かない。ふだんは `opacity: 0`、`.table-wrap:hover` と `:focus-within` で `1`。
+    - 押すと：詳細パネルの書き込みが 1 つでも終わっていない間（`writes > 0`）は何もしない（チェックボックスと同じ）。開いたときの本文（`current.initial.body`）の `data-line-start` から `data-line-end` の前までの行でダイアログを開き、`OK` で変わっていれば、その行を置き換えた本文を詳細パネルの書き込みとして `PATCH /api/tasks/{id}` に `{"version", "body"}`（開いたときの版）で送る。閲覧モードのまま読み直し、履歴の `本文を変更` の行と `data/` のコミットが 1 つずつ増える。変わっていなければ何も送らない。閉じたタスクでも使える。
+    - 理由：チェックボックスと同じく、閲覧モードから手数少なく直せるように（ユーザーの判断）。押すたびに `本文を変更` とコミットが 1 つ増えるのは受け入れる。
   - 本文と履歴の画像（`.markdown` の中の `img`。2026-12-02 決定。Issue #83。`js/images.js` の `openImagesOnClick` を `#detail-body` と `#history` につなぐ）：押すと `img.src` を新しいタブで開く（`window.open(src, "_blank", "noopener")`）。`cursor: zoom-in`。`<a>` の中の画像はリンクを優先して開かない（`cursor: pointer`）。表示の幅は今の `max-width: 100%` のまま。理由：幅に収めて表示し、小さな文字のスクショは原寸で読めるように。
 - 編集モード：`編集` で `#detail-view` を隠し、`#edit-form` を出す。項目の編集は開いたときから変わった項目だけを送る（依存先とラベルはポップアップで選ぶ。下の「詳細パネルの依存先」と「Web UI の絞り込みとラベル」の「詳細パネルのラベル」）。
   - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
   - `保存`：成功したら読み直して閲覧モード。何も変わっていなければ押せない（下の「詳細パネルの未保存の変更」。2026-11-29 決定。Issue #32）。400 なら編集モードのまま入力を残す（読み直さない）。409 なら読み直す（閲覧モードに戻り、入力は捨てる。確認は出さない。サーバーが断った後なので）。
   - 未保存の変更があるまま別のタスクを開く・閉じる・`キャンセル` する・見方を切り替える（2026-11-30 決定。Issue #60）と、先に確認を出す（下の「詳細パネルの未保存の変更」）。
+  - 本文の欄の表のボタン（2026-12-04 決定。Issue #91。`js/bodytables.js` の `wireBodyTables`）：本文の欄は `<div class="wide body-field">` に、見出しの行（`<label for="edit-body">本文</label>` と、その右の `<button id="edit-table" type="button" class="icon-button" aria-label="表を挿入・編集" title="表を挿入・編集">`）と `<textarea id="edit-body">` を縦に並べる。アイコンは表の形（角の丸い四角に、見出しの下の横線 1 本と縦線 2 本）。文字の `表を挿入` のボタンは置かない（ユーザーの判断）。編集モードと下書きのどちらでも使える。
+    - 押すと：本文の欄の文字と、カーソルの行（`selectionStart` より前の `\n` の数）を取り、`POST /api/markdown/tables` に送る（エラーはエラーの帯）。応答を受けたときに欄の文字が変わっていれば何もしない。
+    - カーソルが一番外側の表の中なら、その行でダイアログを開く。`OK` で変わっていれば、その行の範囲を書き戻した行に置き換え（`setRangeText`。カーソルは表の末尾）、`input` のイベントを出す（`保存` の色と未保存の変更が描き直され、`本文` の変更になる）。保存はしない。変わっていなければ何もしない（手で揃えた表を、開いただけで書き換えない）。
+    - カーソルが箇条書き・引用の中の表なら、エラーの帯に `箇条書き・引用の中の表はダイアログで編集できません` を出し、ダイアログは開かない。理由：字下げや `>` を外して付け直す処理が要らず単純（ユーザーの判断）。ボタンを押せなくするには、カーソルが動くたびに範囲を問い合わせることになるので、押したときに断る。
+    - 表の外なら、新しい表でダイアログを開き、`OK` で（変わっていなくても）入れて `input` のイベントを出す。入れる位置：カーソルの行が空白だけならその行に置き換え、そうでなければその行の後。表の直前・直後の行があって空白だけでなければ、空行を 1 つ挟む（例：`メモ` の行にカーソルがあり次の行が `続き` なら `メモ\n\n<表>\n\n続き`。本文が空なら表だけ）。
+    - ダイアログが開いている間に欄の文字が変わっていれば（フォームが初期化されたなど）、`OK` でも何もしない。
   - 本文の画像（2026-12-02 決定。Issue #83。上の「本文の画像」。`js/images.js` の `createImageInput`）：本文の欄（`#edit-body`。編集モードと下書き。空の下書きも）に、画像を貼り付けかドロップで入れる（ボタンは足さない）。
     - `paste`：`clipboardData.files` に対象の型（`image/png`・`image/jpeg`・`image/gif`・`image/webp`）の画像があれば、既定の貼り付けを止めて仮の参照 `![](pending-image:<番号>)`（alt は空）を入れる。画像が無い貼り付け（文字など）は今のまま。
     - `dragover`・`drop`：ファイルを含むドラッグ（`dataTransfer.types` に `Files`）では、既定の動き（ブラウザがファイルを開く）を止める。対象の型の画像は仮の参照 `![<ファイル名から最後の . 以降を除いたもの>](pending-image:<番号>)` を入れ（alt の中の `\`・`[`・`]`・`*`・`_`・`` ` ``・`~`・`&`・`<` はバックスラッシュでエスケープする。理由：角括弧などを含む名前で、画像にならない・alt が名前と変わるのを防ぐ。PR #86 のレビュー）、対象外のファイルはエラーの帯に `画像は PNG・JPEG・GIF・WebP にしてください: <ファイル名>` を出して入れない。文字のドラッグは今のまま。
@@ -599,7 +609,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - タスクリスト：`.task-list-item` は黒丸なし、`.task-list-item-checkbox` は `margin: 0 0.2em 0.25em -1.4em; vertical-align: middle`、押せるもの（`:not(:disabled)`）は `cursor: pointer`。
   - 引用：`padding: 0 1em`・`var(--muted)` の色・左の線 `0.25em solid light-dark(#d1d9e0, #3d444d)`。
   - コード：`code` は `padding: 0.2em 0.4em`・`font-size: 85%`・`border-radius: 6px`・背景 `light-dark(#818b981f, #656c7633)`・等幅。`pre` は `padding: 12px`・`font-size: 85%`・`line-height: 1.45`・`border-radius: 6px`・背景 `light-dark(#f6f8fa, #151b23)`（`pre code` は背景なし・余白なし・`font-size: 100%`）。
-  - 表：`th` は `font-weight: 600`、`th`・`td` は `padding: 6px 13px` と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
+  - 表：`display: block; width: max-content; max-width: 100%; overflow: auto;` で、パネルより広い表はその表だけが横にスクロールする（GitHub と同じ。2026-12-04 決定。Issue #91）。`th`・`td` は `min-width: 5em`（理由：日本語はどの 2 文字の間でも折り返せるので、これが無いと列の多い表は横にスクロールせず、セルが 1〜2 文字の幅に潰れる。2026-12-04 確認：8 列の表で `scrollWidth` と `clientWidth` が同じだった）。`th` は `font-weight: 600`、`th`・`td` は `padding: 6px 13px` と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
   - 画像：`max-width: 100%`。リンクの色は `light-dark(#0969da, #4493f8)`。
   - アラート：`.markdown-alert` は `padding: 8px 16px` と左の線 `0.25em solid <種類の色>`、見出し（`.markdown-alert-title`）は `display: flex`・`align-items: center`・`gap: 8px`・`font-weight: 500`・`line-height: 1`・`margin-bottom: 4px`・種類の色、アイコンは 16×16。中の最初と最後の子の外側の余白は 0。種類の色（明るい配色, 暗い配色。GitHub と同じ）：note `#0969da, #4493f8`、tip `#1a7f37, #3fb950`、important `#8250df, #ab7df8`、warning `#9a6700, #d29922`、caution `#d1242f, #f85149`。
 - 表示したまま編集するエディタ、編集中の Markdown のプレビューは持たない。
@@ -654,6 +664,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 下書き：いつも `新しいタスク` の 1 つ（まだタスクが無く、捨てれば何も残らない。Issue #33 の Related issues）。
 - `保存`（`#edit-save`）：編集のフォームに変更があれば `class="dirty"`（背景が薄い黄色。`app.css` の `--dirty`、`light-dark()` で明るい配色と暗い配色）で押せる。無ければ `disabled`（灰色。押せない）。下書きの `作成` はいつも `dirty` で押せる。フォームの `input`・`change`、依存先とラベルの選択、リンクの行の `削除`、モードの切り替え（開く・読み直す・`キャンセル`）のたびに描き直す。履歴の追記の入力は `保存` の色に関わらない。
 - 確認のダイアログ（`js/unsaved.js` の `confirmDiscard(fields, {cancel})` が破棄なら `true` の Promise を返す。ダイアログは確認の共通の部品 `<dialog id="confirm-dialog">`（`js/confirm.js` の `confirmAction({title, message, back, proceed})` が `showModal()` し、進むなら `true`。設定の画面のラベルの確認も使う。2026-11-29 決定。Issue #34））：
+  - `confirmAction` は、ダイアログが閉じた（`open` でない）ときの `close` のイベントだけを答えにする（2026-12-04 決定。Issue #91）。理由：`close` のイベントは後のタスクで届くので、`編集に戻る` で閉じた直後にもう一度確認を出すと、前の `close` が新しい確認の答え（戻る）になっていた（表のダイアログで `キャンセル` → `編集に戻る` → すぐ Esc で起きた）。
   - ダイアログが開いている間の `confirmAction` は、ダイアログを出し直さずにすぐ `false`（戻る）を返す（2026-11-30 決定。Issue #60）。理由：ダイアログは 1 つを共有するので、2 つ目を開くと 1 つの答えで両方が進んでしまう。ダイアログは modal なので、開いている間に別の確認を求めるのは hash の変更（ブラウザの戻るなど）だけで、見方の切り替えの確認なら URL を前の見方のものへ書き戻す（下の「確認を出す操作」）。もとのダイアログはそのまま残り、その答えでもとの操作が決まる。
   - 見出し（`#confirm-title`）`保存していない変更があります`、変更のある項目の名前を `・` でつないだ 1 行（`#confirm-message`。例：`タイトル・本文・履歴の追記`）、`編集に戻る`（`#confirm-back`、`autofocus`）と破棄のボタン（`#confirm-proceed`、`class="danger"`：赤地に白文字。`app.css` の `--danger`）。破棄のボタンの文字は、`キャンセル` のときは `破棄する`（どこにも移らない）、それ以外は `破棄して移る`。
   - `編集に戻る`・Esc・ダイアログの外のクリック：何もせずに閉じる（入力はそのまま、操作は行わない）。既定のフォーカスも `編集に戻る`（誤って消さないため）。
@@ -673,6 +684,34 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 詳細パネルの外からの書き込み（一覧のドラッグ、かんばんの移動など。設定の画面に移るとパネルは閉じるので、設定の画面の書き込みのときパネルは開いていない。Issue #60）と、詳細パネルのタスクのローカルのリンクの `開く`・`フォルダを開く`（ラベルのリンクを開くのは読み直さない。下の「Web UI の設定の画面」）：パネルに未保存の変更があれば、パネルは読み直さない（`reloadUnlessUnsaved`。入力と版をそのまま残す。読み直しの応答を待つ間に入力されたときも、応答が届いた時点で未保存の変更があれば反映しない）。理由：パネルの外の操作で入力が黙って消えないように。別のファイルを書いた操作なら、版はそのままで後の `保存` が通る。同じタスクのファイルが変わっていれば、`保存` のときに 409 で知らせる。`開く` はタスクのファイルを書かないので、パネルの外の書き込みと同じに扱う（読み直しで打ちかけの履歴の追記を消さないように）。
   - 詳細パネルの書き込み（`保存`・`作成`・`追記`・`完了にする`・`中止にする`・`開き直す`・本文のチェックボックス）：成功でも 409 でも、未保存の変更の有無にかかわらずパネルを読み直す（`作成` だけは `reloadUnlessUnsaved`。上の「詳細パネルの下書きと `⋯` のメニュー」）（消える入力は書き込みの前に確認している。409 はサーバーが断った後なので確認しない）。
 - 入力の自動保存・下書きの保存、`beforeunload` の確認の見た目は持たない。
+
+### Web UI の表のダイアログ（2026-12-04 決定。Issue #91）
+
+本文の一番外側の表を、表の形のまま挿入・編集するダイアログ。入口は、編集モードの本文の欄の表のボタンと、閲覧モードの表の編集のボタン（上の「Web UI の詳細パネル」）。
+
+- 理由：等幅でない本文の欄で `| a | b |` の形を手で打ち、行や列を足したり並べ替えたりするのが面倒（ユーザーの要望）。表のまま直せるエディタ（WYSIWYG）のライブラリは入れない。保存のたびに編集していない箇所まで Markdown の書き方が変わりうること、画像の貼り付け・未保存の変更・チェックボックスが `<textarea>` の文字を前提にしていることが理由。CodeMirror でも、表を表で見せる部分は自作になる。
+- 対象は一番外側の表だけ。表の位置を本文の中で動かすこと、セルの中の太字などを見た目どおりに出すこと、タブ区切りの貼り付けを表にすることは持たない。
+
+#### 表のモデル（`js/table.js`）
+
+- 表は `{header: [文字], align: [揃え], rows: [[文字]]}`。揃えは `null`・`"left"`・`"center"`・`"right"`。どの操作も新しい表を返す。
+- `parseTable(lines)`：1 行目が見出し、2 行目が区切り。各行は前後の空白を除き、先頭の `|` を 1 つと、末尾の `\` で始まらない `|` を 1 つ除き、`\` の付かない `|` で分ける。各セルは前後の空白を除き、`\|` を `|` に、`<br\s*/?>`（大文字・小文字を区別しない）を `\n` に戻す。区切りのセルは `:-+:` が center、`:-+` が left、`-+:` が right、`-+` が `null`。列の数は見出し・区切り・各行のセルの数で一番多いもの。足りないセルは `""`、揃えは `null` で埋める（見出しより多いセルの文字を失わない）。
+- `serializeTable(table)`：詰めた形の行。各行は `"| " + セル.join(" | ") + " |"`。セルは前後の空白と `\r` を除き、`|` を `\|`、`\n` を `<br>` にする（空のセルは `|  |`）。区切りは `null` が `---`、left が `:---`、center が `:---:`、right が `---:`。
+  - 幅は揃えない（ユーザーの判断）。理由：本文の欄は等幅でなく、揃えても欄の中では揃って見えない。セルを 1 つ直しても差分はその行だけ。エディタで生の文字を読むと列が揃っていないのは受け入れる。
+- 変わったかは `serializeTable` の結果で比べる（`sameTable`）。
+- 新しい表（`emptyTable`）：3 列、見出しの行と 2 行、セルは空、揃えは `null`。
+- 本文の中の置き換え（`replacement`）と新しい表の位置（`insertion`）は、上の「Web UI の詳細パネル」の決まりの `{from, to, insert}`（置き換える文字の範囲と入れる文字）を返す。
+
+#### ダイアログ（`<dialog id="table-dialog">`・`js/tabledialog.js` の `openTableDialog(table)`）
+
+- 形：見出し `<h2 id="table-dialog-title">表の編集</h2>`、格子（`#table-grid`）、`OK`（`#table-ok`、`class="primary"`）と `キャンセル`（`#table-cancel`）。`showModal()` で開き、`OK` なら表を、閉じたなら `null` を返す Promise。開いている間の呼び出しはすぐ `null`。`max-width: min(90vw, 960px)`、`max-height: 90vh`。広い格子はダイアログの中でスクロールする。
+- 格子（`.table-editor` の中の `<table class="table-edit-grid">`）：一番上の行に各列のつまみ、各行の左に行のつまみ、各セルに `<textarea class="table-cell" rows="1">`（入力のたびに高さを中身に合わせ、文字の揃えは列の揃え）。見出しの行（`tr[data-row="-1"]`）のセルは太字で、つまみが無い（見出しの行は動かせず、消せない）。開くと見出しの最初のセルにフォーカス。セルの中の Enter は改行（書き戻すと `<br>`）。
+- 端の `＋`：格子の右に縦長の `#table-add-column`（`列を追加`）、下に横長の `#table-add-row`（`行を追加`）。幅・高さ 16px の帯で、ふだんは `opacity: 0`、`:hover`・`:focus-visible` で背景と `＋` を出す。押すと末尾に列か行を足し、足した列の見出しのセルか、足した行の最初のセルにフォーカス。
+- つまみ（`⋮⋮`。`<button class="table-handle row-handle|column-handle" draggable="true">`、`aria-label` は `行 <n> の操作`・`列 <n> の操作`）：ふだんは `opacity: 0`。格子の `pointerover` で、ポインタの下の行のつまみと列のつまみに `.hovered` を付けて出す。`:focus-visible` とメニューを開いている間（`aria-expanded="true"`）も出す。
+- つまみのメニュー（`.menu-body.table-menu`、`role="menu"`。つまみの下に出す）：行は `上に行を追加`・`下に行を追加`・`行を削除`、列は `左に列を追加`・`右に列を追加`・`揃えなし`・`左寄せ`・`中央寄せ`・`右寄せ`（今の揃えが `aria-pressed="true"`。`.menu-item` の ✓ の印）・`列を削除`（列が 1 つなら `disabled`）。行は見出しの行だけになるまで消せる（見出しと区切りの行だけの表も、表として表示される。2026-12-03 確認）。メニューの外のクリックか Esc で閉じる（このときの Esc はダイアログを閉じない）。同じつまみをもう一度押しても閉じる。
+- ドラッグ：つまみを HTML5 のドラッグ＆ドロップで動かす（キューと同じ）。`dataTransfer` の型は `application/x-worqueue-table-row`・`application/x-worqueue-table-column` で、本文の欄などに落としても何も起きない。行は見出し以外の行の上半分に落とすとその前、下半分ならその後（見出しの行には落とせない）。列はセルの左半分ならその前、右半分ならその後で、中身と揃えも一緒に動く。落とす先は `drop-before`・`drop-after` の線（行は上下、列は左右）。
+- キーボード：セルの Tab は次のセル、Shift+Tab は前のセル（見出しから、左から右・上から下）。最後のセルの Tab は行を足し、その最初のセルへ。最初のセルの Shift+Tab は何もしない。
+- 閉じ方：`キャンセル` と Esc（`cancel` のイベント。既定の閉じは止める）は、変わっていなければすぐ閉じ、変わっていれば `confirmDiscard(["表"], {cancel: true})` で確かめる（`編集に戻る` ならダイアログに戻る）。ダイアログの外のクリックでは閉じない（ユーザーの判断。誤って閉じて表の入力を失わないように）。
 
 ### Web UI のかんばん（2026-11-25 決定。Issue #15）
 
@@ -909,6 +948,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 | `POST /api/labels/{name}/links/{index}/open` | `version`（`labels.yml` の版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...]}` |
 | `GET /api/images/{name}` | — | `data/images/<name>` の画像（`Content-Type` は `image/png`・`image/jpeg`・`image/gif`・`image/webp`） |
+| `POST /api/markdown/tables` | `text`（Markdown。必須） | `{"tables": [{"start": <行>, "end": <行>, "nested": <bool>}, ...]}` |
 | `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on`・`images` | 201 `{"task": ...}` |
 | `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`・`images`・`reason` | `{"task": ..., "changed": [...]}` |
 | `POST /api/tasks/{id}/links/{index}/open` | `version`（タスクのファイルの版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
@@ -947,6 +987,8 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 本体は今どおり JSON で、`web/guard.py` は変えない。理由：「書き込みは JSON だけ」の守りを保つ。送る量が約 1.33 倍になるのは受け入れる。
   - `web/bodies.py` が、本文（`body`）に `](pending-image:<番号>)` のある画像だけを `base64.b64decode(data, validate=True)` で bytes にし、`NewImage` として `store` に渡す（本文に参照の無い画像はデコードも確かめもしない。`PATCH` で `body` が無ければ `images` は使わない）。base64 として読めない（ASCII でない文字も）ものは 400 `画像 <id> を base64 として読めません`。番号・重複・大きさ・形式の誤りは `place_images` の 400。どれも何も書かない。
   - 版の照合・409・応答の形は今のまま。置き換えた後の本文が今の本文と同じなら書かない。
+- `POST /api/markdown/tables`（2026-12-04 決定。Issue #91）：`text` のすべての表の行の範囲を文書の順に返す（`web/markdown.py` の `table_ranges`。`render_markdown` と同じ解析なので、段落の直後の表や `|` の無い行も、表示と同じ範囲になる）。`start`・`end` は `table_open` の `map`、`nested` は一番外側でない表。本体は `web/bodies.py` の `MarkdownTablesBody`（未知のキー・`text` の無い本体は 422）。読むだけで `data/` を読まず、ロックを取らず、何も書かない。POST なのは `text` が長いため（`web/guard.py` の JSON の守りをそのまま通る）。
+  - 理由：編集モードで、カーソルのある表の範囲を表示とずれずに見つけるため（ユーザーの判断）。JS で GFM の決まりを書き直すと、まれな書き方で表示とずれうる。押してから開くまで手元で 1 往復かかるのは受け入れる。
 - `GET /api/images/{name}`（2026-12-02 決定。Issue #83）：`data/images/<name>` を返す（`FileResponse`）。`name` が `IMAGE_NAME` に合わないとき、またはファイルが無いときは 404 `{"error": "画像がありません: <name>"}`（`..%2Ftasks%2F1.md` のような名前は、Starlette が `%2F` を戻してからルートを選ぶので、ルートに合わずに 404）。`Content-Type` は拡張子から（`web/app.py` の `IMAGE_TYPES`）。読むだけで、ロックを取らず、何も作らない。
 - `GET /api/queue` は絞り込みを持たない。画面が手元で絞る。理由：キューは全件を読んでいるので、条件を変えるたびに読み直さずに済む。
 - `GET /api/tasks/{id}` の `dependencies`（2026-11-29 決定。Issue #27）：`depends_on` の並びの順に、ファイルのある依存先は `{"id": <ID>, "title": <タイトル>, "status": <状態>}`、ファイルの無い依存先は `{"id": <ID>, "title": null, "status": null}`。`store/ops.py` の `dependency_tasks(data, task)`（`depends_on` の順に `(ID, Task または None)`）で読む。依存先のファイルが壊れていれば、ファイル名を含む 400。理由：詳細パネルのチップにタイトルを出すため（`GET /api/queue` には閉じた依存先が無い）。
@@ -956,6 +998,8 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - タスクリスト（2026-11-30 決定。Issue #57。GitHub と同じクラス名）：箇条書き（`-`・`*`・`+`・`1.`・`1)`）の項目で、最初のブロックが段落で、その段落の Markdown（`inline` のトークンの `content`）が `[ ] `・`[x] `・`[X] `（`]` の後は空白 1 つかタブ 1 つ）で始まり、その後に文字があるもの。入れ子の箇条書き・引用の中の箇条書きも対象。項目の `<li>` に `class="task-list-item"`、親の `<ul>`・`<ol>` に `class="contains-task-list"`。段落の先頭の 4 文字を消し、`<input type="checkbox" class="task-list-item-checkbox">`（`[x]`・`[X]` は `checked`）を置き、続く文字は Markdown として変換する。`checkable=False` は `disabled`、`checkable=True` は `disabled` を付けず `data-line="<N>"`（`N` はその段落の最初の行の `text` の中の番号。0 始まり。段落の `paragraph_open` の `map[0]`）。対象でない項目（`- [ ]`・`- [ ]a`・`- [-] a`・`- a [ ] b`、コードの中、箇条書きでない `[ ] a`）は文字のまま。
   - アラート（2026-11-30 決定。Issue #57。GitHub と同じクラス名と英語の見出し）：文書の一番外側（箇条書き・別の引用の中でない）の引用で、最初のブロックが段落、その最初の行が末尾の空白とタブを除いて `[!NOTE]`・`[!TIP]`・`[!IMPORTANT]`・`[!WARNING]`・`[!CAUTION]`（大文字・小文字を区別しない）で、その行の後に中身があるもの。`<blockquote>` の代わりに `<div class="markdown-alert markdown-alert-<種類の小文字>">`、最初の子に `<p class="markdown-alert-title">`（アイコンの SVG と `Note`・`Tip`・`Important`・`Warning`・`Caution`）。印の行は中身から消す（その行だけの段落なら段落ごと）。同じ行に文がある・中身が無い・5 種類以外・一番外側でないものは普通の引用のまま。アイコンはライブラリ・画像を使わず `markdown.py` に手で書いたインラインの SVG（`class="markdown-alert-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"`。GitHub と同じ題材：丸の中の `i`・電球・吹き出しの中の `!`・三角の中の `!`・八角形の中の `!`）。
   - タスクリストとアラートは `_PARSER.core.ruler` に足す規則で作る（`inline` の前の規則で印を消してトークンの属性・タグを書き換え、`inline` の後の規則でチェックボックスの `html_inline` を段落の先頭に入れる。アラートの見出しは `html_block`）。`checkable` は `render` の `env` で渡す。理由：`mdit-py-plugins` などの依存を足さない。
+  - 表の行の範囲（2026-12-04 決定。Issue #91）：`checkable=True` のとき、一番外側（`table_open` の `level == 0`。箇条書き・引用・アラートの中でない）の表の `<table>` に `data-line-start="<map[0]>"`・`data-line-end="<map[1]>"`（`text` の行の番号。0 始まりで、`end` の行は含まない）。中の表と `checkable=False`（履歴）には付けない。表のダイアログが開く行（上の「Web UI の詳細パネル」）。
+  - 表のセルの改行（2026-12-04 決定。Issue #91）：表のセル（`th_open`・`td_open` の次の `inline`）の子の `text` の中の `<br\s*/?>`（大文字・小文字を区別しない）を `hardbreak`（`<br />`）にする。本文も履歴も。`text_join` の後の core の規則なので、`<br>` が 2 つの `text` に分かれない。表の外とコードの中の `<br>`、ほかの HTML は文字のまま。理由：GFM の表のセルは 1 行で、箇条書きも改行も書けない。生の HTML を広く許さずに、`・a<br>・b` の形で箇条書き風に書けるように（ユーザーの判断）。
   - 生の HTML（`<script>` など）は無効で、文字としてエスケープされて出る。理由：自分専用でも、手で貼った HTML やエージェントが書いた文字でスクリプトが動かないように。本文に HTML を書いても効かないのは受け入れる。
   - リンクの URL は markdown-it-py の既定の `validateLink` に任せる（`javascript:`・`vbscript:`・`file:`・`data:`（画像以外）はリンクにならない）。
   - リンク（`<a>`）にはすべて `target="_blank" rel="noopener noreferrer"` を付ける（`link_open` の描画の規則）。理由：詳細パネルのページを離れないため。
@@ -1497,9 +1541,9 @@ src/worqueue/
     versions.py    ファイルの版（Web UI の変更の見分け）
   web/             Web UI のサーバー（FastAPI）。store を使い、cli を import しない
     app.py         create_app：ルート、静的ファイル、エラーの応答
-    bodies.py      API のリクエストの本体（pydantic）
+    bodies.py      API のリクエストの本体（pydantic。書き込みと、本文の表の範囲の問い合わせ）
     guard.py       Host と Content-Type を確かめるミドルウェア
-    markdown.py    本文と履歴の Markdown を HTML にする（render_markdown。タスクリスト・アラートも）
+    markdown.py    本文と履歴の Markdown を詳細パネルと同じに読む（render_markdown で HTML に。タスクリスト・アラート・表のセルの改行も。table_ranges で表の行の範囲）
     opener.py      タスクとラベルのローカルのリンクをこの PC で開く（open_link の確かめ、Opener と本物の SystemOpener）
     static/        index.html、app.css、favicon.svg（タブのアイコン）、js/（素の ES モジュール。ビルド工程・npm・CDN なし）
       js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、書き込みのエラーと読み直し
@@ -1522,9 +1566,12 @@ src/worqueue/
       js/suggest.js 指摘の文言（wq suggest と同じ）、ID での引き当て、行とカードの指摘の行
       js/board.js  かんばん、カードのドラッグ（並べ替え・状態の変更・完了）
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
-      js/svg.js    SVG の要素の組み立て（依存関係の図と、リンクのアイコンのボタン）
+      js/svg.js    SVG の要素の組み立て（依存関係の図と、線のアイコン：リンクのボタンと種類、表の編集のボタン）
       js/detail.js 詳細パネル（閲覧モードと編集モード、依存先・ラベル・リンクの付け外し・追記・完了、空の下書きともとにしたタスクからの下書き、未保存の変更）
       js/images.js 本文の画像（本文の欄への貼り付け・ドロップと仮の参照、送る画像の対応、閲覧モードの画像を新しいタブで開く）
+      js/table.js  表のダイアログが直す表のモデル（Markdown の行との読み書き、行・列の操作、本文の中の置き換えと挿入の位置）
+      js/tabledialog.js 表のダイアログ（セルの格子、端の ＋、つまみのメニューとドラッグ、Tab、閉じる前の確認）
+      js/bodytables.js 本文の表のダイアログの入口（本文の欄の表のボタン、閲覧モードの表の編集のボタン）
 ```
 
 - `store` と `web` は `cli` を import しない。`tests/test_layers.py` が、ソースの import 文（`ast`）でこの向きを確かめる。

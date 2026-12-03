@@ -1,10 +1,58 @@
-"""Tests of turning a task's Markdown into HTML."""
+"""Tests of turning a task's Markdown into HTML, and of finding its tables."""
 
 import re
 
 import pytest
 
-from worqueue.web.markdown import render_markdown
+from worqueue.web.markdown import TableRange, render_markdown, table_ranges
+
+# A paragraph, a table right after it (with a row without ``|``), and a table in a list.
+TABLES = "メモ\n| a | b |\n| --- | --- |\n| 1 | 2 |\n続き\n\n- 項目\n\n  | c |\n  | - |\n"
+
+
+def test_a_top_level_table_has_its_lines_when_checkable() -> None:
+    """With ``checkable``, a top-level table has its lines in the text; a table in a list has none."""
+    html = render_markdown(TABLES, checkable=True)
+
+    assert re.findall(r"<table[^>]*>", html) == ['<table data-line-start="1" data-line-end="5">', "<table>"]
+
+
+def test_a_table_has_no_lines_unless_checkable() -> None:
+    """The tables of the history have no lines: the table dialog opens only those of the body."""
+    assert "data-line" not in render_markdown(TABLES)
+
+
+def test_the_tables_are_found_as_they_are_shown() -> None:
+    """``table_ranges`` gives every table's lines as markdown-it-py reads them, and whether it is nested."""
+    assert table_ranges(TABLES) == [TableRange(1, 5, nested=False), TableRange(8, 10, nested=True)]
+
+
+def test_a_text_without_tables_has_no_ranges() -> None:
+    """A text without tables has none."""
+    assert table_ranges("本文\n\n- a") == []
+
+
+@pytest.mark.parametrize("checkable", [True, False])
+@pytest.mark.parametrize("mark", ["<br>", "<BR/>", "<br />"])
+def test_a_br_in_a_cell_is_a_line_break(mark: str, checkable: bool) -> None:
+    """``<br>`` (any case, with or without the slash) in a table's cell is a line break, in the body and the history."""
+    html = render_markdown(f"| a |\n| - |\n| ・x{mark}・y |", checkable=checkable)
+
+    assert "<td>・x<br />\n・y</td>" in html
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        ("a<br>b", "<p>a&lt;br&gt;b</p>"),
+        ("| a |\n| - |\n| `x<br>` |", "<td><code>x&lt;br&gt;</code></td>"),
+        ("| a |\n| - |\n| <b>x</b> |", "<td>&lt;b&gt;x&lt;/b&gt;</td>"),
+    ],
+    ids=["outside-a-table", "in-code", "other-html"],
+)
+def test_other_html_stays_text(text: str, html: str) -> None:
+    """``<br>`` outside a table or in code, and any other HTML in a cell, are shown as text."""
+    assert html in render_markdown(text)
 
 
 @pytest.mark.parametrize(
