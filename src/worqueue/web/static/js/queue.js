@@ -14,10 +14,17 @@ export function kindLabel(kind) {
   return KIND_LABELS[kind] ?? kind;
 }
 
+// Returns how many of the tasks are manage tasks and how many implement tasks: {manage, implement}.
+export function ratioCounts(tasks) {
+  return {
+    manage: tasks.filter((t) => t.kind === "manage").length,
+    implement: tasks.filter((t) => t.kind === "implement").length,
+  };
+}
+
 // Returns the text of the ratio of manage to implement tasks, e.g. "管理 1（33%） / 実装 2（67%）".
 export function ratioText(tasks) {
-  const manage = tasks.filter((t) => t.kind === "manage").length;
-  const implement = tasks.filter((t) => t.kind === "implement").length;
+  const { manage, implement } = ratioCounts(tasks);
   const total = manage + implement;
   if (total === 0) return "管理 0 / 実装 0";
   const percent = (n) => Math.round((n / total) * 100);
