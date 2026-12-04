@@ -1,4 +1,4 @@
-"""E2E tests of the sidebar: its place, the assignees, the labels, the ratio, its folding, and its footer.
+"""E2E tests of the sidebar: its place, the buckets, the assignees, the labels, the ratio, its folding, and its footer.
 
 The suggestions of the sidebar are tested with the other suggestions, in ``test_suggestions.py``.
 """
@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Page, Route, expect
+from playwright.sync_api import Browser, Locator, Page, Route, expect
 
 from worqueue.store.label_ops import LabelEdit, edit_label
 from worqueue.store.ops import NewTask, add_task, close_task
@@ -56,11 +56,11 @@ def hash_of(page: Page) -> str:
 
 @pytest.mark.usefixtures("team")
 def test_the_sidebar_lists_its_sections_at_the_left_of_the_content(page: Page, server: str) -> None:
-    """The four sections come in their order, and the sidebar pushes the list to its right."""
+    """The five sections come in their order, and the sidebar pushes the list to its right."""
     open_page(page, server)
 
     titles = page.locator("#sidebar .sidebar-section > summary .sidebar-title")
-    expect(titles).to_have_text(["指摘", "担当", "ラベル", "比率"])
+    expect(titles).to_have_text(["指摘", "バケット", "担当", "ラベル", "比率"])
     sidebar = page.locator("#sidebar").bounding_box()
     queue = page.locator("#queue").bounding_box()
     assert sidebar is not None
@@ -94,6 +94,100 @@ def test_an_assignee_toggles_its_condition_and_keeps_the_others(page: Page, serv
     row.click()
     expect(row).to_have_attribute("aria-pressed", "false")
     assert hash_of(page) == f"#?label={BUG}"
+
+
+@pytest.fixture
+def buckets(data: Path, now: datetime) -> None:
+    """Create a queue with buckets (``top_n = 1``, so task 3, due today at the third place, has a suggestion).
+
+    From the top: 1 案件B (todo), 2 案件A (doing), 3 no bucket (due today), 4 案件A (佐藤's). Task 5 (案件C) is closed.
+    """
+    add_task(data, NewTask(title="一つ目", kind="implement", bucket="案件B"), now)
+    add_task(data, NewTask(title="二つ目", kind="implement", bucket="案件A", status="doing"), now)
+    add_task(data, NewTask(title="三つ目", kind="implement", due=now.date()), now)
+    add_task(data, NewTask(title="振った", kind="manage", bucket="案件A", assignee="佐藤"), now)
+    add_task(data, NewTask(title="終わった", kind="implement", bucket="案件C"), now)
+    close_task(data, 5, "done", None, now)
+    (data / "config.toml").write_text("[suggest]\ntop_n = 1\n", encoding="utf-8")
+
+
+def bucket_row(page: Page, name: str) -> Locator:
+    """Return the row of a bucket in the sidebar."""
+    return page.locator(f'#sidebar-bucket .sidebar-row[data-bucket="{name}"]')
+
+
+@pytest.mark.usefixtures("buckets")
+def test_the_buckets_count_the_whole_queue_with_none_last(page: Page, server: str) -> None:
+    """Each bucket of the open tasks shows its open, doing, and suggested tasks, even while the list is filtered.
+
+    The names come in the order of sort(), then None for the tasks without one; a closed task's bucket is not listed.
+    """
+    open_page(page, f"{server}#?assignee=佐藤")
+
+    rows = page.locator("#sidebar-bucket .sidebar-row")
+    expect(rows.locator(".sidebar-name")).to_have_text(["案件A", "案件B", "None"])
+    expect(rows.locator(".sidebar-stats")).to_have_text(
+        ["2 · doing 1 · 指摘 0", "1 · doing 0 · 指摘 0", "1 · doing 0 · 指摘 1"]
+    )
+    for index in range(3):
+        expect(rows.nth(index)).to_have_attribute("aria-pressed", "false")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_bucket_toggles_its_condition_and_keeps_the_others(page: Page, server: str) -> None:
+    """A press filters by the bucket (None by the tasks without one), keeping the assignee; a second press takes it away."""
+    open_page(page, f"{server}#?assignee=me")
+
+    bucket_row(page, "案件A").click()
+    expect(bucket_row(page, "案件A")).to_have_attribute("aria-pressed", "true")
+    assert hash_of(page) == "#?bucket=案件A&assignee=me"
+    expect(page.locator("#queue li")).to_have_count(1)
+
+    bucket_row(page, "None").click()
+    expect(bucket_row(page, "None")).to_have_attribute("aria-pressed", "true")
+    expect(bucket_row(page, "案件A")).to_have_attribute("aria-pressed", "false")
+    assert hash_of(page) == "#?bucket=None&assignee=me"
+    expect(page.locator("#queue li")).to_have_attribute("data-id", "3")
+
+    bucket_row(page, "None").click()
+    expect(bucket_row(page, "None")).to_have_attribute("aria-pressed", "false")
+    assert hash_of(page) == "#?assignee=me"
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_bucket_on_the_board_filters_its_cards(page: Page, server: str) -> None:
+    """The board filters by the bucket pressed, as the list does."""
+    open_page(page, f"{server}#kanban")
+
+    bucket_row(page, "案件B").click()
+
+    assert hash_of(page) == "#kanban?bucket=案件B"
+    expect(page.locator("#board .column:not([hidden]) .cards .card")).to_have_count(1)
+
+
+@pytest.mark.usefixtures("buckets")
+@pytest.mark.parametrize("view", ["graph", "settings"])
+def test_a_bucket_on_the_graph_and_the_settings_goes_to_the_filtered_list(page: Page, server: str, view: str) -> None:
+    """The graph and the settings do not filter: a bucket pressed there shows the list filtered by it."""
+    open_page(page, f"{server}#{view}")
+
+    bucket_row(page, "案件A").click()
+
+    expect(page.locator("#list")).to_be_visible()
+    assert hash_of(page) == "#?bucket=案件A"
+    expect(page.locator("#queue li")).to_have_count(2)
+
+
+def test_the_buckets_list_no_none_without_a_task_lacking_one_and_say_when_empty(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """An empty queue has タスクはありません; a queue whose tasks all have a bucket has no row None."""
+    open_page(page, server)
+    expect(page.locator("#sidebar-bucket .sidebar-body")).to_have_text("タスクはありません")
+
+    add_task(data, NewTask(title="一つ目", kind="implement", bucket="案件A"), now)
+    open_page(page, server)
+    expect(page.locator("#sidebar-bucket .sidebar-row .sidebar-name")).to_have_text(["案件A"])
 
 
 @pytest.mark.usefixtures("team")

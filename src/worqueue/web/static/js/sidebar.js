@@ -1,7 +1,9 @@
 // Draws the sidebar at the left of the page: where to look in the whole queue (its suggestions by reason, its
-// assignees, its labels, and its ratio of manage to implement work), and its folding, kept in localStorage.
+// buckets, its assignees, its labels, and its ratio of manage to implement work), and its folding, kept in
+// localStorage.
 // It counts the whole queue whatever the filter; what a press does is left to the handlers app.js gives.
 
+import { bucketsOf, inBucket } from "./filter.js";
 import { labelChip } from "./labels.js";
 import { ratioCounts, ratioText } from "./queue.js";
 import { reasonText } from "./suggest.js";
@@ -87,16 +89,33 @@ function assigneesOf(tasks) {
   return names.includes(ME) ? [ME, ...names.filter((name) => name !== ME)] : names;
 }
 
+// Returns the row of one value of a condition (a bucket or an assignee): a button `data-<key>="<value>"`, pressed
+// when `pressed`, showing `text` and, on its right, how many of `tasks` (those with the value) there are, how many are
+// doing, and how many have suggestions (not when `reasons` is null). `onPress(value)` runs on a click.
+function conditionRow({ key, value, text, tasks, reasons, pressed, onPress }) {
+  const stats = [String(tasks.length), `doing ${tasks.filter((task) => task.status === "doing").length}`];
+  if (reasons !== null) stats.push(`指摘 ${tasks.filter((task) => reasons.has(task.id)).length}`);
+  const button = element("button", "sidebar-row");
+  button.type = "button";
+  button.dataset[key] = value;
+  button.setAttribute("aria-pressed", String(pressed));
+  button.append(element("span", "sidebar-name", text));
+  button.append(element("span", "sidebar-stats muted", stats.join(" · ")));
+  button.addEventListener("click", () => onPress(value));
+  return button;
+}
+
 // Wires the sidebar inside `root` once and returns {render({tasks, reasons, labels, filter})}: `tasks` the queue,
 // `reasons` the suggestions by ID (null when they could not be read), `labels` from GET /api/labels, `filter` the one
-// of the hash, whose assignee and labels are shown pressed. The handlers run on a press: onTask(id) on a suggested
-// task, onAssignee(name) and onLabel(name) on an assignee or a label, onEditLabel(name) on a label's pencil or its
-// right click.
-export function createSidebar(root, { onTask, onAssignee, onLabel, onEditLabel }) {
+// of the hash, whose bucket, assignee, and labels are shown pressed. The handlers run on a press: onTask(id) on a
+// suggested task, onBucket(name), onAssignee(name), and onLabel(name) on a bucket (NO_BUCKET for the tasks without
+// one), an assignee, or a label, onEditLabel(name) on a label's pencil or its right click.
+export function createSidebar(root, { onTask, onBucket, onAssignee, onLabel, onEditLabel }) {
   const toggle = root.querySelector("#sidebar-toggle");
   const badge = root.querySelector("#sidebar-badge");
   const sections = {
     suggest: root.querySelector("#sidebar-suggest"),
+    bucket: root.querySelector("#sidebar-bucket"),
     assignee: root.querySelector("#sidebar-assignee"),
     label: root.querySelector("#sidebar-label"),
     ratio: root.querySelector("#sidebar-ratio"),
@@ -156,23 +175,35 @@ export function createSidebar(root, { onTask, onAssignee, onLabel, onEditLabel }
     body.replaceChildren(...(groups.length === 0 ? [emptyLine("指摘はありません")] : groups.map(suggestionGroup)));
   }
 
-  function assigneeRow(name, tasks, reasons, filter) {
-    const mine = tasks.filter((task) => task.assignee === name);
-    const stats = [String(mine.length), `doing ${mine.filter((task) => task.status === "doing").length}`];
-    if (reasons !== null) stats.push(`指摘 ${mine.filter((task) => reasons.has(task.id)).length}`);
-    const button = element("button", "sidebar-row");
-    button.type = "button";
-    button.dataset.assignee = name;
-    button.setAttribute("aria-pressed", String(filter.assignee === name));
-    button.append(element("span", "sidebar-name", name === ME ? ME_TEXT : name));
-    button.append(element("span", "sidebar-stats muted", stats.join(" · ")));
-    button.addEventListener("click", () => onAssignee(name));
-    return button;
+  function drawBuckets(tasks, reasons, filter) {
+    const body = sections.bucket.querySelector(".sidebar-body");
+    const rows = bucketsOf(tasks).map((name) =>
+      conditionRow({
+        key: "bucket",
+        value: name,
+        text: name,
+        tasks: tasks.filter((task) => inBucket(task, name)),
+        reasons,
+        pressed: filter.bucket === name,
+        onPress: onBucket,
+      }),
+    );
+    body.replaceChildren(...(rows.length === 0 ? [emptyLine("タスクはありません")] : rows));
   }
 
   function drawAssignees(tasks, reasons, filter) {
     const body = sections.assignee.querySelector(".sidebar-body");
-    const rows = assigneesOf(tasks).map((name) => assigneeRow(name, tasks, reasons, filter));
+    const rows = assigneesOf(tasks).map((name) =>
+      conditionRow({
+        key: "assignee",
+        value: name,
+        text: name === ME ? ME_TEXT : name,
+        tasks: tasks.filter((task) => task.assignee === name),
+        reasons,
+        pressed: filter.assignee === name,
+        onPress: onAssignee,
+      }),
+    );
     body.replaceChildren(...(rows.length === 0 ? [emptyLine("タスクはありません")] : rows));
   }
 
@@ -221,6 +252,7 @@ export function createSidebar(root, { onTask, onAssignee, onLabel, onEditLabel }
 
   function render({ tasks, reasons, labels, filter }) {
     drawSuggestions(tasks, reasons);
+    drawBuckets(tasks, reasons, filter);
     drawAssignees(tasks, reasons, filter);
     drawLabels(tasks, labels, filter);
     drawRatio(tasks);

@@ -55,6 +55,15 @@ export const getGraph = () => request("GET", "/api/graph");
 // (#rrggbb or null); and the version of labels.yml.
 export const getLabels = () => request("GET", "/api/labels");
 
+// Returns {buckets: [{name, count}]}: every bucket of the tasks (closed ones too), in the order of the names, with how
+// many tasks have it.
+export const getBuckets = () => request("GET", "/api/buckets");
+
+// Renames a bucket on every task, merging it into `newName` when `merge` is true and that is a bucket; returns
+// {bucket, tasks}. Its name is percent-encoded, "/" too, as a label's.
+export const renameBucket = (name, newName, merge) =>
+  request("POST", `/api/buckets/${encodeURIComponent(name)}/rename`, { name: newName, merge });
+
 // The path of a label's routes: its name percent-encoded, "/" too (the server takes the name as a path).
 const labelPath = (name) => `/api/labels/${encodeURIComponent(name)}`;
 

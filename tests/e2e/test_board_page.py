@@ -154,6 +154,21 @@ def test_the_closed_column_marks_done_and_canceled_and_moves_tasks_in_and_out(
         expect(column(page, status)).to_be_hidden()
 
 
+def test_a_card_shows_its_bucket_before_the_assignee_only_when_it_has_one(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The bucket comes after the kind on the cards of the open and closed columns; none without one."""
+    add_task(data, NewTask(title="振る", kind="manage", assignee="佐藤", bucket="案件X"), now)
+    add_task(data, NewTask(title="無し", kind="implement"), now)
+    add_task(data, NewTask(title="閉じた", kind="implement", bucket="案件Y"), now)
+    close_task(data, 3, "done", None, now)
+    open_board(page, server)
+
+    expect(card(page, "todo", 1).locator(".card-meta")).to_have_text("管理 · 案件X · 佐藤")
+    expect(card(page, "todo", 2).locator(".card-meta")).to_have_text("実装 · me")
+    expect(card(page, "closed", 3).locator(".card-meta")).to_have_text("実装 · 案件Y · me")
+
+
 def test_a_status_change_of_a_file_changed_after_reading_shows_an_error(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:

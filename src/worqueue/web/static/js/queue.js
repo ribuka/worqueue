@@ -85,8 +85,8 @@ function item(task, suggestion, handlers) {
   return li;
 }
 
-// Returns the line `#<position> · ID <id> · <status> · <kind> · <assignee>` (without the position out of the queue,
-// a closed status with its mark), with ` · 期限 <due>` if it has one.
+// Returns the line `#<position> · ID <id> · <status> · <kind> · <bucket> · <assignee>` (without the position out of
+// the queue, a closed status with its mark, without the bucket when it has none), with ` · 期限 <due>` if it has one.
 function detailsLine(task) {
   const div = document.createElement("div");
   div.className = "issue-meta muted";
@@ -94,7 +94,8 @@ function detailsLine(task) {
   status.className = `status status-${task.status}`;
   status.textContent = statusText(task.status);
   const place = task.position === null ? [] : [`#${task.position}`];
-  const parts = [...place, `ID ${task.id}`, status, kindLabel(task.kind), task.assignee];
+  const bucket = task.bucket === null ? [] : [task.bucket];
+  const parts = [...place, `ID ${task.id}`, status, kindLabel(task.kind), ...bucket, task.assignee];
   if (task.due !== null) parts.push(`期限 ${task.due}`);
   parts.forEach((part, i) => div.append(...(i === 0 ? [part] : [" · ", part])));
   return div;

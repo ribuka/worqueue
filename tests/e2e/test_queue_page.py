@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
-from worqueue.store.ops import NewTask, TaskEdit, add_task, edit_task
+from worqueue.store.ops import NewTask, TaskEdit, add_task, close_task, edit_task
 from worqueue.store.queue import read_queue
 from worqueue.store.task import body_of, read_task
 
@@ -162,6 +162,26 @@ def test_a_row_shows_the_title_and_its_chips_over_a_line_of_details(
     expect(item.locator(".issue-head .label")).to_have_text(["バグ", "画面"])
     expect(item.locator(".issue-meta")).to_have_text("#1 · ID 1 · todo · 実装 · me · 期限 2026-12-01")
     expect(item.locator(".issue-meta .status-todo")).to_have_text("todo")
+
+
+def test_a_row_shows_its_bucket_before_the_assignee_only_when_it_has_one(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The bucket comes after the kind; a task without one shows nothing in its place, in the queue and the closed list."""
+    add_task(data, NewTask(title="振る", kind="manage", assignee="佐藤", bucket="案件X", due=date(2026, 11, 27)), now)
+    add_task(data, NewTask(title="無し", kind="implement"), now)
+    add_task(data, NewTask(title="閉じた", kind="implement", bucket="案件Y"), now)
+    add_task(data, NewTask(title="閉じた無し", kind="implement"), now)
+    close_task(data, 3, "done", None, now)
+    close_task(data, 4, "done", None, now)
+    page.goto(server)
+
+    expect(row(page, 1).locator(".issue-meta")).to_have_text("#1 · ID 1 · todo · 管理 · 案件X · 佐藤 · 期限 2026-11-27")
+    expect(row(page, 2).locator(".issue-meta")).to_have_text("#2 · ID 2 · todo · 実装 · me")
+
+    page.goto(f"{server}#?status=closed")
+    expect(row(page, 3).locator(".issue-meta")).to_have_text("ID 3 · ✓ done · 実装 · 案件Y · me")
+    expect(row(page, 4).locator(".issue-meta")).to_have_text("ID 4 · ✓ done · 実装 · me")
 
 
 def test_the_add_form_is_gone(page: Page, server: str) -> None:

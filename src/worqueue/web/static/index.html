@@ -35,6 +35,7 @@
     </div>
     <div class="sidebar-sections">
       <details id="sidebar-suggest" class="sidebar-section" open><summary><span class="sidebar-title">指摘</span></summary><div class="sidebar-body"></div></details>
+      <details id="sidebar-bucket" class="sidebar-section" open><summary><span class="sidebar-title">バケット</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-assignee" class="sidebar-section" open><summary><span class="sidebar-title">担当</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-label" class="sidebar-section" open><summary><span class="sidebar-title">ラベル</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-ratio" class="sidebar-section" open><summary><span class="sidebar-title">比率</span></summary><div class="sidebar-body"></div></details>
@@ -51,6 +52,10 @@
           <input id="filter-label-input" placeholder="ラベルを絞り込む" aria-label="ラベルを絞り込む" autocomplete="off">
           <ul class="picker-list"></ul>
         </div>
+      </details>
+      <details id="filter-bucket" class="menu">
+        <summary>バケット</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
       </details>
       <details id="filter-assignee" class="menu">
         <summary><span class="sidebar-title">担当</span></summary>
@@ -104,6 +109,11 @@
         <h2>ラベル</h2>
         <table id="label-table" class="label-table"><tbody></tbody></table>
         <p id="label-table-empty" class="muted" hidden>ラベルはありません</p>
+      </section>
+      <section class="settings-section">
+        <h2>バケット</h2>
+        <table id="bucket-table" class="bucket-table"><tbody></tbody></table>
+        <p id="bucket-table-empty" class="muted" hidden>バケットはありません</p>
       </section>
     </section>
 
@@ -172,6 +182,7 @@
         <dl id="detail-fields" class="detail-fields">
           <dt>状態</dt><dd id="detail-status"></dd>
           <dt>種別</dt><dd id="detail-kind"></dd>
+          <dt>バケット</dt><dd id="detail-bucket"></dd>
           <dt>担当</dt><dd id="detail-assignee"></dd>
           <dt>期限</dt><dd id="detail-due"></dd>
           <dt>依存先</dt><dd id="detail-depends-on"></dd>
@@ -196,6 +207,8 @@
             <option value="manage">管理</option>
           </select>
         </label>
+        <label>バケット <input id="edit-bucket" list="bucket-options" autocomplete="off"></label>
+        <datalist id="bucket-options"></datalist>
         <label>担当 <input id="edit-assignee" required></label>
         <label>期限 <input id="edit-due" type="date"></label>
         <div class="wide chip-field">

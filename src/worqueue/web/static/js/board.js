@@ -102,7 +102,7 @@ function card(task, suggestion, { onOpen, onLabel, onBase }) {
   title.textContent = task.title;
   const meta = document.createElement("div");
   meta.className = "card-meta muted";
-  meta.textContent = [kindLabel(task.kind), task.assignee, task.due].filter((v) => v !== null).join(" · ");
+  meta.textContent = [kindLabel(task.kind), task.bucket, task.assignee, task.due].filter((v) => v !== null).join(" · ");
   div.append(head, title, labelChips(task.labels, onLabel), meta, taskMenu(() => onBase(task.id)));
   if (suggestion !== null) div.append(suggestLine("card-suggest", suggestion));
   div.addEventListener("click", () => onOpen(task.id));
