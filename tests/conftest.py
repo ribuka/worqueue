@@ -1,4 +1,4 @@
-"""Shared test setup: a temporary data/, a git isolated from the user's configuration, and a recording opener."""
+"""Shared test setup: a temporary data/, a git isolated from the user's configuration and run only where checked, and a recording opener."""
 
 import base64
 import subprocess
@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 
 from worqueue.cli.settings import CONFIG_ENV
+from worqueue.store import writing
 from worqueue.store.paths import DATA_ENV
+
+# Marks a test whose store writes run git although it does not request the ``git`` fixture.
+REAL_GIT_MARKER = "real_git"
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +35,36 @@ def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
     return data
+
+
+def check_nothing(data: Path) -> None:
+    """Check nothing, in place of the store's ``check_git``."""
+
+
+def make_no_repo(data: Path) -> list[Path]:
+    """Make no repository and return a new empty list of files to commit, in place of the store's ``ensure_repo``."""
+    return []
+
+
+def commit_nothing(data: Path, paths: list[Path], message: str) -> None:
+    """Commit nothing, in place of the store's ``commit``."""
+
+
+@pytest.fixture(autouse=True)
+def git_in_store_writes(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the store's writes run git only in a test that requests ``git`` or is marked ``real_git``.
+
+    Each write starts git four times (checking it, adding, and committing), which took 9 of every 10 seconds of the
+    tests. A test that checks the commits reads them with the ``git`` fixture, so the other tests' writes commit
+    nothing: their files are written, and data/ does not become a git repository. A test that checks git's own
+    behavior without reading the commits is marked ``real_git``. ``writing`` imported the names from ``repo``, so
+    they are replaced in ``writing``. The E2E tests replace this fixture with their own of the same name.
+    """
+    if "git" in request.fixturenames or request.node.get_closest_marker(REAL_GIT_MARKER):
+        return
+    monkeypatch.setattr(writing, "check_git", check_nothing)
+    monkeypatch.setattr(writing, "ensure_repo", make_no_repo)
+    monkeypatch.setattr(writing, "commit", commit_nothing)
 
 
 @pytest.fixture
