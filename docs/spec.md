@@ -2130,6 +2130,8 @@ src/worqueue/
       js/closed.js 閉じたタスクの一覧の 1 ページ分の行（ID の大きい順。ドラッグと指摘なし）と、その下のページ送り（createPager。リンクの見方と共有）
       js/suggest.js 指摘の文言（wq suggest と同じ）、ID での引き当て、行とカードの指摘の行
       js/board.js  かんばん、カードのドラッグ（並べ替え・状態の変更・完了）
+      js/boardcard.js かんばんのカード（項目・ラベルのチップ・⋯ のメニュー・指摘の行・クリック・ドラッグ）
+      js/columndrop.js かんばんの列への落とし先（ドラッグ中の列の枠とカードの間の線、落とす位置）
       js/linksview.js リンクの見方（Label related と Job related の Open・Closed の節、その畳みの覚え方、ラベルとタスクのリンクを開く）
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
       js/svg.js    SVG の要素の組み立て（依存関係の図と、線のアイコン：リンクのボタンと種類、表の編集のボタン）

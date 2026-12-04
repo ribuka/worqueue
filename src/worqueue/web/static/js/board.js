@@ -2,13 +2,12 @@
 // write: a move in the queue within a column, a status change between the open columns or out of the closed one
 // (reopening), or done.
 
-import { keepDragsOffControls } from "./drag.js";
+import { card, metaFields } from "./boardcard.js";
+import { wireColumnDrop } from "./columndrop.js";
 import { showsStatus } from "./filter.js";
-import { labelChips } from "./labels.js";
-import { kindLabel, moveTarget } from "./queue.js";
-import { closedName, isClosed, statusMark } from "./status.js";
-import { suggestLine, suggestText } from "./suggest.js";
-import { taskMenu } from "./taskmenu.js";
+import { moveTarget } from "./queue.js";
+import { isClosed } from "./status.js";
+import { suggestText } from "./suggest.js";
 
 // The `data-status` of the column of the closed tasks.
 const CLOSED = "closed";
@@ -49,18 +48,8 @@ export function createBoard(root, { onDrop, ...handlers }) {
 
   for (const column of columns) {
     const status = column.dataset.status;
-    column.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      showDropLine(column, placeOf(column, event));
-    });
-    column.addEventListener("dragleave", (event) => {
-      if (!column.contains(event.relatedTarget)) clearDropLine(column);
-    });
-    column.addEventListener("drop", (event) => {
-      event.preventDefault();
-      clearDropLine(column);
-      const dragged = Number(event.dataTransfer.getData("text/plain"));
-      const action = dropAction(current, dragged, status, placeOf(column, event));
+    wireColumnDrop(column, allCards, (dragged, place) => {
+      const action = dropAction(current, dragged, status, place);
       if (action !== null) onDrop(dragged, action, current);
     });
   }
@@ -73,7 +62,8 @@ export function createBoard(root, { onDrop, ...handlers }) {
       const tasks = status === CLOSED ? board.closed : board.shown.filter((t) => t.status === status);
       column.querySelector(".column-count").textContent = String(status === CLOSED ? board.closedTotal : tasks.length);
       const suggestion = (task) => (status === CLOSED ? null : suggestText(task, board.reasons));
-      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, suggestion(task), handlers)));
+      const cards = tasks.map((task) => card(task, metaFields(task), suggestion(task), handlers));
+      column.querySelector(".cards").replaceChildren(...cards);
       const more = column.querySelector(".more");
       if (more !== null) {
         const hidden = board.closedTotal - board.closed.length;
@@ -86,65 +76,7 @@ export function createBoard(root, { onDrop, ...handlers }) {
   return { render };
 }
 
-// Returns one card: its fields (a closed one with its mark) and label chips, the ⋯ menu at its top right, the line of
-// `suggestion` (none for null), its click, and its drag.
-function card(task, suggestion, { onOpen, onLabel, onBase }) {
-  const div = document.createElement("div");
-  div.className = "card";
-  div.dataset.id = String(task.id);
-  div.draggable = true;
-  const head = document.createElement("div");
-  head.className = "card-head muted";
-  if (isClosed(task.status)) head.append(closedMark(task.status), " ");
-  head.append(task.position === null ? String(task.id) : `#${task.position}  ${task.id}`);
-  const title = document.createElement("div");
-  title.className = "card-title";
-  title.textContent = task.title;
-  const meta = document.createElement("div");
-  meta.className = "card-meta muted";
-  meta.textContent = [kindLabel(task.kind), task.bucket, task.assignee, task.due].filter((v) => v !== null).join(" · ");
-  div.append(head, title, labelChips(task.labels, onLabel), meta, taskMenu(() => onBase(task.id)));
-  if (suggestion !== null) div.append(suggestLine("card-suggest", suggestion));
-  div.addEventListener("click", () => onOpen(task.id));
-  keepDragsOffControls(div);
-  div.addEventListener("dragstart", (event) => {
-    event.dataTransfer.setData("text/plain", String(task.id));
-    event.dataTransfer.effectAllowed = "move";
-  });
-  return div;
-}
-
-// Returns the mark of how a closed task ended (✓ for done, ⊘ for canceled), named by its word (完了, 中止) in its
-// `title` and `aria-label`.
-function closedMark(status) {
-  const span = document.createElement("span");
-  span.className = `card-state status-${status}`;
-  span.textContent = statusMark(status);
-  span.title = closedName(status);
-  span.setAttribute("aria-label", closedName(status));
-  return span;
-}
-
-// Returns the index in the column before which a drop at the pointer goes: the number of cards whose middle is above it.
-function placeOf(column, event) {
-  const cards = [...column.querySelectorAll(".card")];
-  return cards.filter((c) => {
-    const rect = c.getBoundingClientRect();
-    return rect.top + rect.height / 2 < event.clientY;
-  }).length;
-}
-
-// Marks the column as the drop target, with a line before the card at `place` (or after the last card).
-function showDropLine(column, place) {
-  clearDropLine(column);
-  column.classList.add("drop-target");
-  const cards = column.querySelectorAll(".card");
-  if (place < cards.length) cards[place].classList.add("drop-before");
-  else if (cards.length > 0) cards[cards.length - 1].classList.add("drop-after");
-}
-
-// Removes the marks of showDropLine.
-function clearDropLine(column) {
-  column.classList.remove("drop-target");
-  for (const c of column.querySelectorAll(".drop-before, .drop-after")) c.classList.remove("drop-before", "drop-after");
+// Returns every card of a column, from the top.
+function allCards(column) {
+  return [...column.querySelectorAll(".card")];
 }
