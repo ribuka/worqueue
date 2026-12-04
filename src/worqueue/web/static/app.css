@@ -1303,10 +1303,17 @@ button.primary:hover {
   border-radius: 6px;
 }
 
-/* The HTML of a body or a history (Markdown), drawn as GitHub's .markdown-body, made smaller for the panel. */
-.markdown {
+/* The colors of Markdown, shared by the body shown to read (.markdown) and the live preview of the body's editor. */
+.markdown,
+.body-editor {
   --markdown-rule: light-dark(#d1d9e0, #3d444d);
   --markdown-stripe: light-dark(#f6f8fa, #151b23);
+  --markdown-code: light-dark(#818b981f, #656c7633);
+  --markdown-link: light-dark(#0969da, #4493f8);
+}
+
+/* The HTML of a body or a history (Markdown), drawn as GitHub's .markdown-body, made smaller for the panel. */
+.markdown {
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -1431,7 +1438,7 @@ button.primary:hover {
 .markdown code {
   padding: 0.2em 0.4em;
   border-radius: 6px;
-  background: light-dark(#818b981f, #656c7633);
+  background: var(--markdown-code);
   font-family: ui-monospace, monospace;
   font-size: 85%;
 }
@@ -1487,7 +1494,7 @@ button.primary:hover {
 }
 
 .markdown a {
-  color: light-dark(#0969da, #4493f8);
+  color: var(--markdown-link);
 }
 
 /* GitHub's alerts (> [!NOTE] and the like): a bar and a title in the color of their kind. */
