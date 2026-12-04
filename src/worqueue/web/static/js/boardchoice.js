@@ -13,8 +13,9 @@ function storedKind(key, kinds) {
   return kinds.includes(kept) ? kept : kinds[0];
 }
 
-// Wires the buttons of `group` once and returns {kind()}: the kind chosen, as localStorage keeps it under `key` when the
-// page opens. Each button names its kind by its `data-<attribute>`; `kinds` are the kinds, the first being the one
+// Wires the buttons of `group` once and returns {kind(), disable(reason)}: `kind()` is the kind chosen, as localStorage
+// keeps it under `key` when the page opens; `disable(reason)` makes the buttons unpressable with `reason` as the title
+// of `group`, or pressable again for null (the kind chosen stays). Each button names its kind by its `data-<attribute>`; `kinds` are the kinds, the first being the one
 // when localStorage keeps none or one it does not know. A press of another kind's button keeps it (in localStorage
 // when it can be written; on the page in any case) and runs `onChange()`; a press of the kind chosen does nothing.
 export function createChoice(group, { key, attribute, kinds }, onChange) {
@@ -40,5 +41,11 @@ export function createChoice(group, { key, attribute, kinds }, onChange) {
   }
   draw();
 
-  return { kind: () => kind };
+  function disable(reason) {
+    for (const button of buttons) button.disabled = reason !== null;
+    if (reason === null) group.removeAttribute("title");
+    else group.title = reason;
+  }
+
+  return { kind: () => kind, disable };
 }

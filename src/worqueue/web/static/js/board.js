@@ -1,8 +1,10 @@
-// Draws the kanban board with the columns chosen above it: one column per open status and one of the closed tasks
-// (their drops are turned into writes by statusdrop.js), or one per value of a field (see groupboard.js).
+// Draws the kanban board with the columns and the rows chosen above it: one column per open status and one of the
+// closed tasks (their drops are turned into writes by statusdrop.js), across the lanes of a field when rows are chosen
+// (see boardlanes.js), or one column per value of a field (see groupboard.js).
 
 import { card, metaFields } from "./boardcard.js";
 import { createChoice } from "./boardchoice.js";
+import { createLanes } from "./boardlanes.js";
 import { wireColumnDrop } from "./columndrop.js";
 import { showsStatus } from "./filter.js";
 import { createGroupColumns } from "./groupboard.js";
@@ -11,35 +13,52 @@ import { suggestText } from "./suggest.js";
 
 // The choice of the kind of the columns: by status (the default), by bucket, or by assignee (see createChoice).
 const COLUMNS = { key: "worqueue.board.columns", attribute: "columns", kinds: ["status", "bucket", "assignee"] };
+// The choice of the kind of the rows of the status columns: none (the default), by bucket, or by assignee.
+const ROWS = { key: "worqueue.board.rows", attribute: "rows", kinds: ["none", "bucket", "assignee"] };
+// The title of the choice of the rows while the columns are not by status, when it cannot be pressed.
+const ROWS_DISABLED = "列が状態のときだけ選べます";
 
-// Wires the board once and returns {render(board), columns()}: `columns()` is the kind of the columns chosen above the
-// board ("status", "bucket", or "assignee"; see COLUMNS), and `onColumns()` runs when another is chosen.
-// `board` is what was read for one drawing: {columns, tasks, shown, filter, closed, closedTotal, groups, queueVersion,
-// taskVersions, reasons}: `columns` the kind of the columns it was read for, `shown` the tasks of the queue that match
-// the filter, `filter` the filter (its status decides the status columns shown: see showsStatus), `closed` the closed
-// tasks shown in the closed column and `closedTotal` how many match, `groups` those of the value columns (see
-// createGroupColumns), `reasons` the suggestions (a Map of reasonsById), shown on the cards of the open tasks.
-// `onOpen(id)` runs on a click of a card, `onDrop(id, action, board)` on a drop that writes (see dropAction and
-// groupDropAction), with the board drawn when it was dropped, so the write carries the versions of the files as the
-// cards show them. `onLabel(name)` runs on a click of a chip, `onBase(id)` on このタスクをもとに作る of a card's ⋯ menu.
-export function createBoard(root, { onDrop, onColumns, ...handlers }) {
-  const choice = createChoice(root.querySelector("#board-columns-choice"), COLUMNS, onColumns);
+// Wires the board once and returns {render(board), columns(), rows()}: `columns()` is the kind of the columns chosen
+// above the board ("status", "bucket", or "assignee"; see COLUMNS) and `rows()` that of the rows drawn with them
+// ("none", "bucket", or "assignee"; see ROWS): the one chosen while the columns are by status, "none" otherwise (the
+// one chosen is kept). `onChoice()` runs when another kind of the columns or of the rows is chosen.
+// `board` is what was read for one drawing: {columns, rows, tasks, shown, filter, closed, closedTotal, groups,
+// queueVersion, taskVersions, reasons}: `columns` and `rows` the kinds it was read for, `shown` the tasks of the queue
+// that match the filter, `filter` the filter (its status decides the status columns shown: see showsStatus), `closed`
+// the closed tasks shown in the closed column and `closedTotal` how many match, `groups` those of the value columns or
+// the lanes (see createGroupColumns and createLanes), `reasons` the suggestions (a Map of reasonsById), shown on the
+// cards of the open tasks. `onOpen(id)` runs on a click of a card, `onDrop(id, action, board)` on a drop that writes
+// (see dropAction, groupDropAction, and laneDropAction), with the board drawn when it was dropped, so the write carries
+// the versions of the files as the cards show them. `onLabel(name)` runs on a click of a chip, `onBase(id)` on
+// このタスクをもとに作る of a card's ⋯ menu.
+export function createBoard(root, { onDrop, onChoice, ...handlers }) {
+  const columnsChoice = createChoice(root.querySelector("#board-columns-choice"), COLUMNS, onChoice);
+  const rowsChoice = createChoice(root.querySelector("#board-rows-choice"), ROWS, onChoice);
   const container = root.querySelector(".board-columns");
   const statusColumns = createStatusColumns(container, { onDrop, ...handlers });
   const groupColumns = createGroupColumns(container, root.querySelector(".board-empty"), { onDrop, ...handlers });
+  const lanes = createLanes(container, { onDrop, ...handlers });
 
   function render(board) {
     container.dataset.columns = board.columns;
-    if (board.columns === "status") {
-      groupColumns.clear();
-      statusColumns.render(board);
-    } else {
+    rowsChoice.disable(board.columns === "status" ? null : ROWS_DISABLED);
+    if (board.columns !== "status") {
+      lanes.clear();
       statusColumns.hide();
       groupColumns.render(board);
+    } else if (board.rows !== "none") {
+      groupColumns.clear();
+      statusColumns.hide();
+      lanes.render(board);
+    } else {
+      groupColumns.clear();
+      lanes.clear();
+      statusColumns.render(board);
     }
   }
 
-  return { render, columns: choice.kind };
+  const rows = () => (columnsChoice.kind() === "status" ? rowsChoice.kind() : "none");
+  return { render, columns: columnsChoice.kind, rows };
 }
 
 // Wires the status columns of `container` once and returns {render(board), hide()} (see createBoard).
