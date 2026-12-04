@@ -355,6 +355,12 @@ def test_a_paired_format_tag_is_shown_as_its_html(text: str, html: str) -> None:
         ("<span>x</span>", "<p>&lt;span&gt;x&lt;/span&gt;</p>\n"),
         ("<script>x</script>", "<p>&lt;script&gt;x&lt;/script&gt;</p>\n"),
         ("![<u>a](x.png)", '<p><img src="x.png" alt="&lt;u&gt;a" /></p>\n'),
+        ("<ſ>x</ſ>", "<p>&lt;ſ&gt;x&lt;/ſ&gt;</p>\n"),
+        ("<İ>x</ı>", "<p>&lt;İ&gt;x&lt;/ı&gt;</p>\n"),
+        (
+            '<span ſtyle="color: #cc3336">x</span>',
+            "<p>&lt;span ſtyle=&quot;color: #cc3336&quot;&gt;x&lt;/span&gt;</p>\n",
+        ),
     ],
     ids=[
         "color-not-in-the-palette",
@@ -372,6 +378,9 @@ def test_a_paired_format_tag_is_shown_as_its_html(text: str, html: str) -> None:
         "span-without-a-color",
         "other-html",
         "in-an-image-alt",
+        "long-s-as-s",
+        "dotted-i-as-i",
+        "long-s-in-style",
     ],
 )
 def test_other_tags_stay_text(text: str, html: str) -> None:

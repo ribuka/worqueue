@@ -221,7 +221,7 @@
   | `<span style="color: #cc3336">…</span>` | `<span style="color: light-dark(#cc3336, #f47b74)">…</span>` |
   | `<span style="background-color: #ffd6d2">…</span>` | `<span style="background-color: light-dark(#ffd6d2, #4d2623)">…</span>` |
 
-  - 開きのタグは、正規表現 `<u>|<b>|<i>|<s>|<span style="(color|background-color):[ ]?(#[0-9a-fA-F]{6});?">` に大文字・小文字を区別せずに合うもの。閉じのタグは `</u>`・`</b>`・`</i>`・`</s>`・`</span>`（大文字・小文字を区別しない）。
+  - 開きのタグは、正規表現 `<u>|<b>|<i>|<s>|<span style="(color|background-color):[ ]?(#[0-9a-fA-F]{6});?">` に大文字・小文字を区別せずに合うもの。閉じのタグは `</u>`・`</b>`・`</i>`・`</s>`・`</span>`（大文字・小文字を区別しない）。大文字・小文字は ASCII の文字だけで同じとみなす（`re.IGNORECASE | re.ASCII`）。理由：Unicode の照合では `ſ`・`İ`・`ı` が `s`・`i` に合い、`<ſ>x</ſ>` で描画が `KeyError` になった（PR #121 のレビューで確認）。
   - 色は、その種類（文字色は `text`、背景色は `background`）の色の一覧の `light` の値（大文字・小文字を区別しない）だけ。出す HTML の値は小文字で、`light-dark(<light>, <dark>)` で両方の配色の値を持つ（`app.css` の `:root` の `color-scheme: light dark` で配色に合う方が効く）。
   - 対になるもの：同じ `inline` のトークン（1 つの段落・見出し・表のセル）の中で、左から読み、閉じのタグがいま一番内側で開いている書式のタグと同じ要素なら対にする。そうでない閉じのタグは対にしない。対にならないタグは文字のまま。例：`<u><span style="color: #cc3336">x</u></span>` は、`</u>` のときに一番内側が `span` なので `<u>`・`</u>` は文字のまま、`span` は対になり色が付く。
     - 理由：行や項目をまたぐタグを効かせると、閉じ忘れで後ろ全体に書式が付く。ツールバーと貼り付けは行ごとに書く。

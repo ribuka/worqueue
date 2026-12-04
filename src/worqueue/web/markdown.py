@@ -40,11 +40,12 @@ _CELL_BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _CELLS = ("th_open", "td_open")
 
 # A format's tag, any case: an opening one (an element's, or a color's span: its property and its color) or a closing
-# one. A tag of another shape or with other attributes, or a color not in the palette, stays text.
+# one. A tag of another shape or with other attributes, or a color not in the palette, stays text. The case is ASCII's
+# only, so that no other letter (``ſ``, ``İ``) is read as one of the tag's.
 _FORMAT_TAG = re.compile(
     r"<(?P<open>u|b|i|s)>|</(?P<close>u|b|i|s|span)>"
     r'|<span style="(?P<property>color|background-color):[ ]?(?P<color>#[0-9a-f]{6});?">',
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 # The palette of each property of a color's span: each color's light value to its dark one.
 _PALETTES = {"color": TEXT_COLORS, "background-color": BACKGROUND_COLORS}
