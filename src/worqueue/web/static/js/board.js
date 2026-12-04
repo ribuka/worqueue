@@ -3,7 +3,7 @@
 // queue within a column, a status change between the open columns or out of the closed one (reopening), or done.
 
 import { card, metaFields } from "./boardcard.js";
-import { createColumnsChoice } from "./boardchoice.js";
+import { createChoice } from "./boardchoice.js";
 import { wireColumnDrop } from "./columndrop.js";
 import { showsStatus } from "./filter.js";
 import { createGroupColumns } from "./groupboard.js";
@@ -13,6 +13,8 @@ import { suggestText } from "./suggest.js";
 
 // The `data-status` of the column of the closed tasks.
 const CLOSED = "closed";
+// The choice of the kind of the columns: by status (the default), by bucket, or by assignee (see createChoice).
+const COLUMNS = { key: "worqueue.board.columns", attribute: "columns", kinds: ["status", "bucket", "assignee"] };
 
 // Returns the write for a drop of task `draggedId` on the column of `status` (an open status or "closed") at
 // `place`, or null for none: {kind: "move", before}, {kind: "status", status}, or {kind: "done"}.
@@ -29,7 +31,7 @@ export function dropAction(board, draggedId, status, place) {
 }
 
 // Wires the board once and returns {render(board), columns()}: `columns()` is the kind of the columns chosen above the
-// board ("status", "bucket", or "assignee"; see createColumnsChoice), and `onColumns()` runs when another is chosen.
+// board ("status", "bucket", or "assignee"; see COLUMNS), and `onColumns()` runs when another is chosen.
 // `board` is what was read for one drawing: {columns, tasks, shown, filter, closed, closedTotal, groups, queueVersion,
 // taskVersions, reasons}: `columns` the kind of the columns it was read for, `shown` the tasks of the queue that match
 // the filter, `filter` the filter (its status decides the status columns shown: see showsStatus), `closed` the closed
@@ -39,7 +41,7 @@ export function dropAction(board, draggedId, status, place) {
 // groupDropAction), with the board drawn when it was dropped, so the write carries the versions of the files as the
 // cards show them. `onLabel(name)` runs on a click of a chip, `onBase(id)` on このタスクをもとに作る of a card's ⋯ menu.
 export function createBoard(root, { onDrop, onColumns, ...handlers }) {
-  const choice = createColumnsChoice(root.querySelector("#board-columns-choice"), onColumns);
+  const choice = createChoice(root.querySelector("#board-columns-choice"), COLUMNS, onColumns);
   const container = root.querySelector(".board-columns");
   const statusColumns = createStatusColumns(container, { onDrop, ...handlers });
   const groupColumns = createGroupColumns(container, root.querySelector(".board-empty"), { onDrop, ...handlers });

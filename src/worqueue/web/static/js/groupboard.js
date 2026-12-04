@@ -23,6 +23,12 @@ export function columnValues(field, tasks, filter) {
   return field === "bucket" ? bucketsOf(tasks) : assigneesOf(tasks);
 }
 
+// Returns the write that gives a task the value `value` of `field` ("bucket" or "assignee"): {kind: "field", field,
+// value}, with null for the bucket of NO_BUCKET.
+export function fieldAction(field, value) {
+  return { kind: "field", field, value: field === "bucket" && value === NO_BUCKET ? null : value };
+}
+
 // Returns the write for a drop of task `draggedId` on the column of `value` at `place` (the index among its open
 // tasks' cards), or null for none: {kind: "field", field, value} (null for the bucket of NO_BUCKET) on another column,
 // {kind: "move", before} within the column of an open task. `board` is as createGroupColumns's render takes it.
@@ -31,9 +37,7 @@ export function groupDropAction(board, draggedId, value, place) {
   const dragged = [...board.tasks, ...closed].find((t) => t.id === draggedId);
   if (dragged === undefined) return null;
   const field = board.columns;
-  if (valueOf(field, dragged) !== value) {
-    return { kind: "field", field, value: field === "bucket" && value === NO_BUCKET ? null : value };
-  }
+  if (valueOf(field, dragged) !== value) return fieldAction(field, value);
   if (isClosed(dragged.status)) return null;
   const column = board.shown.filter((t) => valueOf(field, t) === value);
   const before = moveTarget(column, board.tasks, draggedId, place);
