@@ -57,6 +57,7 @@
 | 本文 | 自由記述の説明（必須。空でもよい） |
 | 種別 | 管理の仕事か、実装の仕事か。2 つの比率を見て、どちらかに偏っていることに気付けるようにする |
 | 担当 | 自分か、チームのメンバー（名前）か。メンバーに振った仕事も、自分が追いかける仕事として同じキューに載せる |
+| バケット | タスクを重ならずに分ける上位のグループの名前（任意、0 か 1 つ）。何で分けるか（顧客・案件・チームなど）は使う人が決める（下の「バケット」。2026-12-04 決定。Issue #108） |
 | 期限 | 締め切りの日付（任意） |
 | 依存関係 | 終わるのを待っている他のタスク（任意、複数可） |
 | ラベル | 自由な文字列の名前（任意、複数可）。絞り込みに使う（下の「ラベル」。2026-11-29 決定。Issue #20） |
@@ -148,6 +149,39 @@
 - `delete_label(data, name, lock_timeout=..., *, expected=())`：名前がどのタスクにも `labels.yml` にも無ければ `ラベル <名前> がありません`。ロックの下で、すべてのタスクのファイルからそのラベルを外し、`labels.yml` からそのラベルを消す（`labels.yml` に無ければ書かない）。履歴には書かない。1 コミット：`label delete <名前>`。戻り値は変えたタスクの ID（小さい順）。
 - 版の照合は `labels.yml` だけ（自動の判断。設定の画面はタスクのファイルを読まない。ロックの下で読み直すので、書いた内容は一貫する）。詳細パネルで同じタスクを編集中なら、そのタスクのファイルが変わるので、保存は今の決まりどおり 409 になる。
 - 取り消しは持たない（`data/` の git で戻す）。複数のラベルをまとめて変える・消す手段も持たない。
+
+### バケット（2026-12-04 決定。Issue #108）
+
+ラベルとは別に、タスクを重ならずに分ける上位のグループ。顧客・案件・チームなどで分けて眺め、将来は週報などのレポートをバケットごとにまとめる（ユーザーの要望）。この節はデータ・CLI・API の部分。Web UI は Issue #109 で作る。
+
+- タスクはバケットを 0 か 1 つ持つ（任意。ユーザーの判断）。理由：重ならずに分けられ、レポートで同じタスクが 2 回出ない。
+- 特定の意味（顧客など）に限らない、汎用のグループ分け（ユーザーの判断。何で分けるかは使う人が決める）。
+- ラベルとは結び付けない。ラベルがバケットに属することはない（ユーザーの判断。バケットはラベルと別の、上位の分け方にする）。
+- バケットの名前の定義のファイルは持たない。どこかのタスク（閉じたものも）に付いている名前がバケットである（ユーザーの判断。担当とラベルと同じく自由な文字列。打ち間違いは名前の変更でまとめる）。
+- バケットの無いことは、JSON とファイルでは `null`、表示と絞り込みでは `None`（ユーザーの判断）。人向けの表と `wq show` の値は、ほかの項目と同じく `-`。
+- 名前の決まり（書くときも読むときも）：ラベルの決まり（上の「ラベル」）に `None` を足したもの。`store/task.py` の `check_bucket(name)` が前後の空白を除いてから、次の順に確かめる。どれも `WorqueueError`（終了コード 1、API は 400）。
+  1. 空：`バケットが空です`
+  2. 改行（`\n`・`\r`）を含む：`バケットに改行は入れられません`
+  3. `,` を含む：`バケットに「,」は入れられません: <名前>`
+  4. ちょうど `.` か `..`：`バケットを「.」や「..」だけにはできません: <名前>`
+  5. ちょうど `None`：`バケットを「None」にはできません: <名前>`
+  - 大文字・小文字は区別する（`none`・`NONE` は使える）。
+  - 理由：`None` はバケットの無いことを表す値として、表示と絞り込み（`--bucket None`）に使うため（ユーザーの判断）。`.`・`..` は、API のパスに名前を入れるのでラベルと同じ理由で禁じる。`,` も、将来の区切りに使えるようにラベルと同じく禁じる。
+  - `None` を表す文字列は `store/task.py` の `NO_BUCKET`。
+- 絞り込めるバケットは 1 つだけ（ユーザーの判断。担当と同じ。「あるバケットの仕事だけを見る」使い方に合う）。`None` でバケットの無いタスクを絞り込める（ユーザーの判断。分け忘れを拾える）。ラベルの絞り込みの意味（AND）は変えない（ユーザーの判断。`--label` を使うエージェントへの影響を避ける）。
+- `wq bucket` のサブコマンドは `list` と `rename`（ユーザーの判断。削除は `wq edit --no-bucket` で 1 件ずつ外せば足りる）。バケットの色・リンク・定義のファイルは持たない。
+- `store/bucket_ops.py`：
+  - `Bucket`：`name` と `count`（それを持つタスクの数。閉じたものも）、`summary()` は `{"name", "count"}`。
+  - `list_buckets(data)`：すべてのタスクのファイル（閉じたものも）のバケットと数。名前の Python の文字列の順。バケットの無いタスクは数えない。読むだけで、ロックを取らず、何も作らない（`data/` が無ければ `[]`）。
+  - `show_bucket(data, name)`：`check_bucket` で確かめ、1 つのバケットを返す。どのタスクにも無い名前は `count` 0。
+  - `rename_bucket(data, old, new, merge, lock_timeout=...)`：`rename_label` と同じ手順（`writing.write_locked`）。
+    - `old` と `new` は `check_bucket` で確かめる。同じ名前なら何もしない（書かず、コミットもしない。戻り値は `([], False)`）。
+    - ロックの下ですべてのタスクのファイルを読み直す。`old` を持つタスクが無ければ `バケット <old> がありません`。`new` を持つタスクがあって `merge` が偽なら `BucketExistsError`（`store/errors.py`。`WorqueueError` の下位）`バケット <new> はもうあります`（CLI は `。まとめるには --merge を付けてください` を足す）。
+    - `old` を持つタスクのバケットを `new` にし、1 コミット：`bucket rename <old> → <new>`、まとめたとき（`new` がもうあったとき）は `bucket merge <old> → <new>`（`merge` が真でも `new` が無かったときは rename）。
+    - タスクの履歴には書かない（`rename_label` と同じ理由）。時刻を使わないので `now` は受け取らない。
+    - 版の照合はしない（`expected` を受け取らない）。理由：定義のファイルが無く、ロックの下でタスクのファイルを読み直すので、書いた内容は一貫する（`rename_label` もタスクのファイルの版は照合しない）。詳細パネルで同じタスクを編集している最中なら、そのタスクの保存は今の決まりどおり 409 になる。
+    - 戻り値は `(変えたタスクの ID の並び（小さい順）, まとめたか)`。
+- 取り消しは持たない（`data/` の git で戻す）。
 
 ### 本文の画像（2026-12-02 決定。Issue #83）
 
@@ -314,9 +348,12 @@ data/
 
 ### タスクのファイルの書き方（2026-11-23 ユーザー判断）
 
-- 項目の名前は英語：`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`created`（`store/task.py` の `FIELD_NAMES`）。
+- 項目の名前は英語：`title`・`status`・`kind`・`assignee`・`bucket`・`due`・`depends_on`・`labels`・`links`・`created`（`store/task.py` の `FIELD_NAMES`）。
 - `kind` は `manage`（管理）か `implement`（実装）。`assignee` は自分なら `me`、メンバーならその名前。`due` は日付（`YYYY-MM-DD`）、`labels` はラベルの名前のリスト（例：`labels: [バグ, 調査]`）、`created` はタイムゾーン付きの日時。
   - `labels` を `depends_on` の次、`created` の前に置く理由：項目を先に、作った日時を最後に保つ（2026-11-29 決定。Issue #20）。`links` も同じ理由で `labels` の次、`created` の前（2026-11-29 決定。Issue #30）。
+- `bucket` はバケットの名前か `null`（2026-12-04 決定。Issue #108）。`assignee` の次、`due` の前に置く（`wq list` の表の列の位置とそろえる）。いつも書き、無ければ `bucket: null`（`due` と同じ）。
+  - 読むとき、`null` でも上の「バケット」の決まりに合う文字列（`check_bucket` が変えずに返すもの）でもなければ、タスクのファイルのエラー：`bucket は「,」と改行を含まず「.」「..」「None」でない空でない文字列か null にしてください: <値の repr>`。
+- キーを省けるのは `bucket`・`labels`・`links` だけで、省いたファイルはそれぞれ `null`・`[]`・`[]` として読む（`store/task.py` の `_OPTIONAL_FIELD_NAMES`）。理由：その項目を足す前に書いたファイルを読めるように。書くときはいつも書く。
 - `links` はリンクのリスト。1 つのリンクは `url`（必須）と `title`（表示名があるときだけ）のマッピング（2026-11-29 決定。Issue #30）。`write_task` の `default_flow_style=None` では、リンク 1 つが 1 行の `{...}` になる：
 
   ```yaml
@@ -334,6 +371,7 @@ title: API の設計をレビューする
 status: waiting
 kind: manage        # manage（管理）か implement（実装）
 assignee: 佐藤       # me（自分）かメンバーの名前
+bucket: 案件X        # バケットの名前か null
 due: 2026-11-27
 depends_on: [38]
 labels: [設計]
@@ -1130,7 +1168,7 @@ Label related：
 
 ### Web UI の API（2026-11-25 決定）
 
-`web/app.py`。どれも JSON を返し、書き込みは `store/ops.py`（タスク）と `store/label_ops.py`（ラベル）の操作を通す（1 回 1 コミット）。
+`web/app.py`。どれも JSON を返し、書き込みは `store/ops.py`（タスク）・`store/label_ops.py`（ラベル）・`store/bucket_ops.py`（バケット）の操作を通す（1 回 1 コミット）。
 
 | メソッドとパス | 本体 | 成功の応答 |
 | --- | --- | --- |
@@ -1138,18 +1176,20 @@ Label related：
 | `GET /api/status` | — | `{"version": <worqueue の版。importlib.metadata.version>, "memory_bytes": <wq serve のプロセスの常駐メモリのバイト数。間隔が 0 なら null で、psutil を呼ばない>, "memory_refresh_seconds": <create_app に渡された間隔>}`（サイドバーの下端のため。2026-12-04 決定。Issue #96。読むだけで、ロックを取らず、`data/` を読まない。版は返さない。`/api/server` とは役割が違うので分ける） |
 | `GET /api/queue` | — | `{"tasks": [<タスクの JSON>, ...], "version": <queue.md の版>, "task_versions": {"<ID>": <タスクのファイルの版>, ...}}` |
 | `GET /api/suggest` | — | `{"suggestions": [{"task": <タスクの JSON>, "reasons": [<理由の JSON>, ...]}, ...]}`（`wq suggest --json` と同じ） |
-| `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
+| `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`bucket`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
 | `GET /api/graph` | — | `{"tasks": [<タスクの JSON>, ...], "missing": [<ID>, ...]}` |
 | `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>, "links": [<リンク>, ...], "color": <#rrggbb か null>}, ...], "version": <labels.yml の版>}` |
 | `PATCH /api/labels/{name}` | `version`（`labels.yml` の版。必須）、`links`（リンクの全体）・`color`（`#rrggbb` か `null`）のどちらか 1 つ以上 | `{"name": <名前>, "links": [<リンク>, ...], "color": <#rrggbb か null>}` |
 | `POST /api/labels/{name}/rename` | `version`（`labels.yml` の版）・`name`（新しい名前。どちらも必須）、`merge`（既定 `false`） | `{"label": {<新しいラベル>}, "tasks": [<ID>, ...]}` |
 | `POST /api/labels/{name}/delete` | `version`（`labels.yml` の版。必須） | `{"name": <名前>, "tasks": [<ID>, ...]}` |
 | `POST /api/labels/{name}/links/{index}/open` | `version`（`labels.yml` の版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
+| `GET /api/buckets` | — | `{"buckets": [{"name": <名前>, "count": <それを持つタスクの数>}, ...]}`（`wq bucket list --json` と同じ） |
+| `POST /api/buckets/{name}/rename` | `name`（新しい名前。必須）、`merge`（既定 `false`） | `{"bucket": {"name": <新>, "count": <数>}, "tasks": [<ID>, ...]}`（`wq bucket rename --json` と同じ） |
 | `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...]}` |
 | `GET /api/images/{name}` | — | `data/images/<name>` の画像（`Content-Type` は `image/png`・`image/jpeg`・`image/gif`・`image/webp`） |
 | `POST /api/markdown/tables` | `text`（Markdown。必須） | `{"tables": [{"start": <行>, "end": <行>, "nested": <bool>}, ...]}` |
-| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on`・`images` | 201 `{"task": ...}` |
-| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`・`images`・`reason` | `{"task": ..., "changed": [...]}` |
+| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`bucket`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on`・`images` | 201 `{"task": ...}` |
+| `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`bucket`・`due`・`depends_on`・`labels`・`links`・`body`・`images`・`reason` | `{"task": ..., "changed": [...]}` |
 | `POST /api/tasks/{id}/links/{index}/open` | `version`（タスクのファイルの版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `POST /api/tasks/{id}/log` | `version`・`content` | `{"task": ...}` |
 | `POST /api/tasks/{id}/close` | `version`、`status`（`done` か `canceled`。既定 `done`）、`reason` | `{"task": ...}`（`position` は `null`） |
@@ -1160,15 +1200,19 @@ Label related：
   - `GET /api/queue` は `queue.md` の版 → `queue.md` の ID ごとのタスクのファイルの版 → `list_queue` の順に読む。間で `queue.md` が変わり、`tasks` に版を読んでいない ID が出たら、その版は `"none"`（書き込みは 409 になる）。
   - `GET /api/closed` は `tasks/` のすべてのタスクのファイルの版 → `list_closed` の順に読む。`data/` が無くても何も作らない。`list_closed` はすべてのタスクのファイルを読むので、開いているタスクのファイルが壊れていても 400 になる。
 - `GET /api/closed`（2026-11-29 決定。Issue #28。`GET /api/done` を置き換える）：閉じたタスク（`store/ops.py` の `list_closed`。`done`・`canceled` を ID の大きい順）のうち条件に合うものを、100 件ごとのページで返す。
-  - クエリ（Issue #20 の `GET /api/done` の条件に `status`・`page` を足す）：`label`（繰り返し可。すべてを持つ）・`assignee`（ちょうどこの名前）・`kind`・`q`（タイトルの文字。`wq list --search` と同じ比べ方）・`status`・`page`。どれも任意で、指定したものすべてに合うものだけ（AND）。条件は `store/ops.py` の `TaskFilter` で、値は `checked_filter` で確かめる（`wq list` と同じ）。`kind` が `manage`・`implement` 以外なら 400（`種別は manage, implement のどれかにしてください: <値>`）、`label`・`assignee`・`q` が前後の空白を除いて空なら 400（`ラベルが空です`・`担当が空です`・`検索の文字が空です`）。`status` が `done`・`canceled` 以外なら 400（`状態は done, canceled のどれかにしてください: <値>`）。`page` が 1 未満なら 400（`ページは 1 以上にしてください: <値>`）、整数でなければ FastAPI の 422。
+  - クエリ（Issue #20 の `GET /api/done` の条件に `status`・`page` を足す。`bucket` は 2026-12-04 決定。Issue #108）：`label`（繰り返し可。すべてを持つ）・`assignee`（ちょうどこの名前）・`bucket`（`wq list --bucket` と同じ意味。`None` はバケットの無いタスク）・`kind`・`q`（タイトルの文字。`wq list --search` と同じ比べ方）・`status`・`page`。どれも任意で、指定したものすべてに合うものだけ（AND）。条件は `store/ops.py` の `TaskFilter` で、値は `checked_filter` で確かめる（`wq list` と同じ）。`kind` が `manage`・`implement` 以外なら 400（`種別は manage, implement のどれかにしてください: <値>`）、`label`・`assignee`・`bucket`・`q` が前後の空白を除いて空なら 400（`ラベルが空です`・`担当が空です`・`バケットが空です`・`検索の文字が空です`）。`status` が `done`・`canceled` 以外なら 400（`状態は done, canceled のどれかにしてください: <値>`）。`page` が 1 未満なら 400（`ページは 1 以上にしてください: <値>`）、整数でなければ FastAPI の 422。
   - `tasks` は条件に合う閉じたタスクの `(page - 1) * 100` 件目から最大 100 件。最後のページより後なら `[]`（エラーにしない）。`total` は条件に合う数。`task_versions` は `tasks` の各タスクの版。1 ページの件数 100 は `web/app.py` の `CLOSED_PER_PAGE`。
-  - `counts` は `status` 以外の条件に合う閉じたタスクの、状態ごとの数。理由：#29 の状態の選択に、選んでいない状態の件数も出すため。
+  - `counts` は `status` 以外の条件（`bucket` も含む）に合う閉じたタスクの、状態ごとの数。理由：#29 の状態の選択に、選んでいない状態の件数も出すため。
   - 理由：閉じたタスクは増え続けるので、全件を返さずにページに分ける。かんばんの closed の列でも、古い閉じたタスクがラベルで出るように、サーバーで絞ってから分ける。
 - `GET /api/labels`（2026-11-29 決定。Issue #20）：`tasks/` のすべてのタスクのファイル（閉じたものを含む）のラベルと、それを持つタスクの数。並びは名前の Python の文字列の順。`data/` が無くても何も作らず `{"labels": [], "version": "none"}`。読めないタスクのファイルがあれば 400（`GET /api/closed` と同じ）。`store/label_ops.py` の `list_labels(data)` が数える。
   - 理由：画面の選択で、閉じたタスクにしか残っていないラベルも選べるように。すべてのファイルを読むが、手で管理する数では問題にならない。
   - `labels.yml` のリンクと色（上の「ラベルのリンク」。2026-11-29 決定。Issue #31・#34）：各ラベルに `links`（`{"url", "title"}` のリスト。無ければ `[]`）と `color`（`#rrggbb`。無ければ `null`）を持ち、`labels.yml` にだけあるラベルも `count` 0 で出す。`version` は `labels.yml` の版（無ければ `"none"`）で、中身より先に読む。`labels.yml` の誤りは 400。
 - `PATCH /api/labels/{name}`（2026-11-29 決定。Issue #31・#34）：ラベルのリンクの全体を `LabelEdit.links` として、色を `LabelEdit.color`（`null` は `clear_color`）として `edit_label` に渡す（タスクの `PATCH` の `links` と同じく、ロックの下で版を照合した後に読んだリンクとの差にする）。省いた方は変えない。版が違えば 409。名前・リンク・色の誤りは 400。変わらなければ書かない（応答は同じ形）。応答の `name` は前後の空白を除いた名前。本体は `web/bodies.py` の `LabelEditBody`（未知のキー、`links` も `color` も無い本体、`links: null` は 422）。
 - `POST /api/labels/{name}/rename`・`POST /api/labels/{name}/delete`（2026-11-29 決定。Issue #34）：`rename_label`・`delete_label`（上の「ラベルの名前の変更と削除」）に `labels.yml` の版を渡す。応答は `wq label rename --json`・`wq label delete --json` と同じ。版が違えば 409、名前の誤り・無いラベル・`merge: false` でもうある名前（`ラベル <新> はもうあります`）は 400。本体は `LabelRenameBody`・`LabelDeleteBody`（未知のキー・必須のキーの無い本体は 422）。
+- `POST /api/tasks` の `bucket`（任意。既定は `null`）と `PATCH /api/tasks/{id}` の `bucket`（2026-12-04 決定。Issue #108）：名前ならその値にし（`check_bucket`。誤りは 400）、`PATCH` の `null` は外す（`TaskEdit.clear_bucket`。`due` と同じく `web/bodies.py` の `_NOT_NULL_EDIT_FIELDS` に入れない）。省けば変えない。
+- `GET /api/buckets`（2026-12-04 決定。Issue #108）：`store/bucket_ops.py` の `list_buckets` を `wq bucket list --json` と同じ形で返す。`data/` が無ければ何も作らず `{"buckets": []}`。読めないタスクのファイルがあれば 400。版は返さない（rename が版を照合しないため）。
+- `POST /api/buckets/{name}/rename`（2026-12-04 決定。Issue #108）：`rename_bucket`（上の「バケット」）。応答は `wq bucket rename --json` と同じ。名前の誤り・無いバケット・`merge: false` でもうある名前（`バケット <新> はもうあります`）は 400。本体は `web/bodies.py` の `BucketRenameBody`（`name`・`merge`。未知のキーや `name` の無い本体は 422）。版の照合はしない（上の「バケット」の `rename_bucket`）。`{name}` はラベルのルートと同じく `{name:path}` で受ける（下）。
+  - 確かめたこと（2026-12-04。Issue #108）：`a/b`・`a/rename`・`50%` の名前のバケットを `TestClient` で名前の変更ができる（`tests/web/test_api.py`）。
 - `POST /api/labels/{name}/links/{index}/open`（2026-11-29 決定。Issue #31）：`labels.yml` のそのラベルの `index` 番目のリンクを開く。決まりはタスクのリンクを開く API と同じ（ロックを取らず、読んだ後に `labels.yml` の版を照合して違えば 409、`Opener`・実行ファイルの一覧・エラーの文言）。そのラベルのリンクが無い添字（リンクの無いラベル、どこにも無い名前も）は 400 `リンク <index> がありません`。
 - ラベルのルートの `{name}` は、パーセントエンコードした名前（画面は `encodeURIComponent`）。名前は `/` を含みうる（`check_label` は許す）ので、FastAPI のパスの引数を `{name:path}` で受ける。
   - 確かめたこと（2026-11-29。Issue #31）：Starlette は `%2F` を `/` に戻してからルートを選ぶので、`{name}` では `/` を含む名前が 404 になる（`TestClient`）。`{name:path}` なら `a/b`・`/a`・`a/links/0/open`（開くルートでは貪欲に最後の `/links/<index>/open` までが名前）・`50%`・`a?b#c` が両方のルートで通る（`tests/web/test_api.py`）。
@@ -1239,6 +1283,7 @@ Label related：
 | `wq close <ID>` | 閉じて（`done` か `canceled` にして）キューから外す |
 | `wq suggest` | 並べ替えの指摘を表示する |
 | `wq label list` / `show` / `edit` | ラベルの一覧・1 つの表示・リンクの付け外し（下の「`wq label`」。2026-11-29 決定。Issue #31） |
+| `wq bucket list` / `rename` | バケットの一覧・名前の変更（下の「`wq bucket`」。2026-12-04 決定。Issue #108） |
 | `wq config get` / `set` | 設定（`data/config.toml`）を読む・書く |
 | `wq serve` | Web UI のサーバーを立てる（下の「`wq serve`」） |
 
@@ -1270,6 +1315,8 @@ Label related：
 | `--from <ID>` | 任意。もとにするタスク（閉じていてもよい）。下の「`--from`」。ファイルが無ければ `タスク <ID> がありません`（終了コード 1）（2026-11-29 決定。Issue #33。この表の `--from` にかかわる行も） |
 | `--kind {manage,implement}` | 必須（`--from` があれば省ける。省くともとの種別）。`--from` が無いのに省くと `--kind を指定してください`（終了コード 2） |
 | `--assignee <名前>` | 既定は `me`。空ならエラー（終了コード 1） |
+| `--bucket <名前>` | 任意。省けば `null`。上の「バケット」の決まり（`check_bucket`）（2026-12-04 決定。Issue #108。下の `--no-bucket` も） |
+| `--no-bucket` | `--from` と一緒のときだけ。バケットを引き継がない。`--bucket` とは排他（argparse の排他のグループ、終了コード 2）。`--from` なしでは `--no-bucket は --from と一緒に使ってください`（終了コード 2） |
 | `--due <YYYY-MM-DD>` | 任意。`YYYY-MM-DD` の形で、`date.fromisoformat` で読めること |
 | `--no-due` | `--from` と一緒のときだけ。期限を引き継がない。`--due` とは排他（argparse の排他のグループ、終了コード 2）。`--from` なしでは `--no-due は --from と一緒に使ってください`（終了コード 2） |
 | `--depends-on <ID>` | 任意、繰り返し可。整数。存在しない ID はエラー（`タスク 99 がありません`、終了コード 1）。重複は最初の 1 つを残す |
@@ -1282,8 +1329,8 @@ Label related：
 - 省いた項目の既定値の理由：`--kind` だけ必須にして、管理と実装の比率が正しく出るようにする。
 - タスクをキューの末尾に入れる。
 - `--from <ID>`（2026-11-29 決定。Issue #33。理由：月次の報告のような同じ形のタスクを、エージェントも既存のタスクから作れるように）：
-  - もとのタスクのタイトル・種別・担当・期限・依存先・ラベル・リンク・本文をすべて引き継ぐ。状態は `--status`（既定 `todo`）、履歴は `作成（<もとの ID> をもとに）` の 1 行、`created` は作った時刻、ID は新しい番号（もとの履歴は引き継がない）。もとのタスクは変えない。
-  - `<タイトル>`・`--kind`・`--assignee`・`--due`・`--body` を渡せば、その項目はもとの値でなくその値。
+  - もとのタスクのタイトル・種別・担当・バケット・期限・依存先・ラベル・リンク・本文をすべて引き継ぐ。状態は `--status`（既定 `todo`）、履歴は `作成（<もとの ID> をもとに）` の 1 行、`created` は作った時刻、ID は新しい番号（もとの履歴は引き継がない）。もとのタスクは変えない。
+  - `<タイトル>`・`--kind`・`--assignee`・`--bucket`・`--due`・`--body` を渡せば、その項目はもとの値でなくその値。`--no-bucket`・`--no-due` なら、その項目は無し。
   - 繰り返しのオプション（`--depends-on`・`--label`・`--link`）を 1 つでも渡せば、その項目はもとの値でなく渡したものだけ（置き換え）。理由：足すか置き換えるかを選ぶオプションを増やさない。足すなら作った後に `wq edit` で足す。
   - 依存先は `--from` なしと同じく確かめる（もとから引き継いだ依存先も。ファイルの無い依存先を持つタスクをもとにすると `タスク <ID> がありません` になる。受け入れる）。
   - もとのタスクは `cli/add.py` が `show_task` で読み、値を合わせて `NewTask`（`based_on` にもとの ID）にする。`add_task` は `based_on` のファイルがあることをロックの下で確かめる（API の `based_on` からも届くため）。
@@ -1300,29 +1347,32 @@ Label related：
 | --- | --- |
 | `--label <名前>` | 繰り返し可。指定したラベルをすべて持つタスク |
 | `--assignee <名前>` | 担当がちょうどこの名前 |
+| `--bucket <名前>` | バケットがちょうどこの名前。`None` ならバケットの無いタスク。1 つだけ指定でき、繰り返すと最後の 1 つが効く（argparse の既定どおり）（2026-12-04 決定。Issue #108） |
 | `--state {open,closed}` | `open` はキュー、`closed` は閉じたタスク（2026-11-29 決定。Issue #28） |
 | `--kind {manage,implement}` | 種別 |
 | `--status {todo,doing,waiting,done,canceled}` | 状態（`done`・`canceled` は 2026-11-29 決定。Issue #28） |
 | `--search <文字>` | タイトルにこの文字を含む（`str.casefold()` で比べ、大文字・小文字を区別しない） |
 
-  - `--label`・`--assignee`・`--search` の値は前後の空白を除く。空なら `<名前>が空です`（`ラベル`・`担当`・`検索の文字`。終了コード 1）。`--kind`・`--status` の値の誤りは argparse の終了コード 2。条件は `store/ops.py` の `TaskFilter`（`labels`・`assignee`・`kind`・`status`・`search`）とその `matches(task)`、値の確かめは `checked_filter`（`GET /api/closed` と共有。状態は 5 つを受け付け、誤りは `状態は todo, doing, waiting, done, canceled のどれかにしてください: <値>`）。
+  - `--label`・`--assignee`・`--bucket`・`--search` の値は前後の空白を除く。空なら `<名前>が空です`（`ラベル`・`担当`・`バケット`・`検索の文字`。終了コード 1）。`--bucket` の値は名前の決まり（`check_bucket`）では確かめない（決まりに合わない名前を持つタスクは無いので、合うものが無いだけ）。`--kind`・`--status` の値の誤りは argparse の終了コード 2。条件は `store/ops.py` の `TaskFilter`（`labels`・`assignee`・`bucket`・`no_bucket`・`kind`・`status`・`search`）とその `matches(task)`、値の確かめは `checked_filter`（`GET /api/closed` と共有。状態は 5 つを受け付け、誤りは `状態は todo, doing, waiting, done, canceled のどれかにしてください: <値>`）。
+  - `checked_filter(bucket=...)` は、前後の空白を除いた値が `None` なら `no_bucket=True`（バケットの無いタスク）、ほかは `bucket=<値>`（ちょうどこの名前）にする（2026-12-04 決定。Issue #108）。
   - タイトルの文字を大文字・小文字を区別せずに比べる理由：打ちやすさを優先する。
   - `#`（`position`）は絞り込む前のキューでの位置のまま（番号を振り直さない）。理由：`wq move --to` の番号と同じ意味を保つ。
   - `--state open` では閉じたタスクは出さない（今までどおり）。
 - `--state` と `--status`（2026-11-29 決定。Issue #28）：`--state` を省いたとき、`--status` が `done`・`canceled` なら `closed`、それ以外（省いたときを含む）は `open`。`--state` と `--status` が合わない（`--state open --status done`、`--state closed --status todo` など）なら `parser.error("--state <state> と --status <status> は一緒に使えません")`（終了コード 2）。
   - 理由：`--status done` だけで閉じたタスクが出るように。
-- 閉じたタスク（`--state closed`）：閉じたタスクをすべて、ID の大きい順に（`store/ops.py` の `list_closed`）、ほかの絞り込み（`--label`・`--assignee`・`--kind`・`--status`・`--search`）を同じく AND で効かせて出す。位置は持たないので、人向けの表の `#` は `-`、JSON の `position` は `null`。
+- 閉じたタスク（`--state closed`）：閉じたタスクをすべて、ID の大きい順に（`store/ops.py` の `list_closed`）、ほかの絞り込み（`--label`・`--assignee`・`--bucket`・`--kind`・`--status`・`--search`）を同じく AND で効かせて出す。位置は持たないので、人向けの表の `#` は `-`、JSON の `position` は `null`。
   - 閉じたタスクが 1 件も無ければ（条件があっても）`閉じたタスクはありません`、あるが絞り込みで 0 件なら `条件に合うタスクはありません`。
 - 人向けの出力：
 
   ```
-  #  ID  STATUS   KIND       ASSIGNEE  DUE         LABELS      TITLE
-  1  40  doing    manage     me        2026-11-24  -           リリースの判断
-  2  42  waiting  manage     佐藤      2026-11-27  バグ, 調査  API の設計をレビューする
-  3  38  todo     implement  me        -           調査        仕様を書く
+  #  ID  STATUS   KIND       ASSIGNEE  BUCKET  DUE         LABELS      TITLE
+  1  40  doing    manage     me        案件X   2026-11-24  -           リリースの判断
+  2  42  waiting  manage     佐藤      案件X   2026-11-27  バグ, 調査  API の設計をレビューする
+  3  38  todo     implement  me        -       -           調査        仕様を書く
   ```
 
-  - 列は 2 つの空白で区切って左に揃える。幅は `unicodedata.east_asian_width` が `W`・`F` の文字を 2 として数える。最後の列（TITLE）は埋めない。期限がなければ `-`。`LABELS` はラベルを `, ` でつなぎ、無ければ `-`。
+  - 列は 2 つの空白で区切って左に揃える。幅は `unicodedata.east_asian_width` が `W`・`F` の文字を 2 として数える。最後の列（TITLE）は埋めない。バケットがなければ `-`、期限がなければ `-`。`LABELS` はラベルを `, ` でつなぎ、無ければ `-`。
+  - `BUCKET` を `ASSIGNEE` の次に置く（2026-12-04 決定。Issue #108。ユーザーの判断で表に出す。ファイルと JSON の中の位置とそろえる）。
   - 理由：属性の列が揃い、タイトルが長くても崩れない。`LABELS` を `DUE` の次に置くのは TITLE を最後に保つため（ラベルが多いと行が長くなるが受け入れる）。
   - キューが空（`data/` や `queue.md` がない場合も）なら、条件があっても `キューは空です` の 1 行。キューは空でないが絞り込みで 1 件も残らなければ `条件に合うタスクはありません` の 1 行。
 - JSON：`{"tasks": [<タスクの JSON>, ...]}`（空なら、また合うものが無ければ `{"tasks": []}`）。
@@ -1354,6 +1404,7 @@ Label related：
   STATUS:     waiting
   KIND:       manage
   ASSIGNEE:   佐藤
+  BUCKET:     案件X
   DUE:        2026-11-27
   DEPENDS_ON: 38, 40
   LABELS:     バグ, 調査
@@ -1370,7 +1421,7 @@ Label related：
   ```
 
   - 項目の行は `<名前>:` を 12 文字（`DEPENDS_ON: ` の長さ）に空白で埋め、値を続ける。名前は `wq list` の列名と同じ。
-  - `DUE` が無ければ `-`、`DEPENDS_ON` が空なら `-`、複数なら `, ` でつなぐ。`LABELS`（`DEPENDS_ON` の次。2026-11-29 決定。Issue #20）も、無ければ `-`、複数なら `, ` でつなぐ。`POSITION` は位置、無ければ `-`。
+  - `BUCKET`（`ASSIGNEE` の次。2026-12-04 決定。Issue #108）が無ければ `-`。`DUE` が無ければ `-`、`DEPENDS_ON` が空なら `-`、複数なら `, ` でつなぐ。`LABELS`（`DEPENDS_ON` の次。2026-11-29 決定。Issue #20）も、無ければ `-`、複数なら `, ` でつなぐ。`POSITION` は位置、無ければ `-`。
   - `LINKS`（`LABELS` の次。2026-11-29 決定。Issue #30）：1 つ目のリンクを同じ行に、2 つ目からは 12 文字の空白で字下げした次の行に出す。1 つは、表示名があれば `<表示名> <場所>`、無ければ `<場所>`。無ければ `-`。
   - 項目の行の後に、空行 1 つと、Markdown の先頭と末尾の改行を除いたものを出す。それが空なら空行も出さない。
   - 理由：本文と履歴は書いたとおりに読める。
@@ -1451,6 +1502,8 @@ Label related：
 | `--status {todo,doing,waiting}` | 状態。`done`・`canceled` は選べない（終了コード 2。閉じるのは `wq close`） |
 | `--kind {manage,implement}` | 種別 |
 | `--assignee <名前>` | 担当。`wq add` と同じ規則（`担当が空です`・`担当に改行は入れられません`） |
+| `--bucket <名前>` | バケット。上の「バケット」の決まり（`check_bucket`）（2026-12-04 決定。Issue #108。下の `--no-bucket` も） |
+| `--no-bucket` | バケットを外す（`bucket: null`）。`--bucket` とは排他（終了コード 2） |
 | `--due <YYYY-MM-DD>` | 期限。`wq add` の `--due` と同じ確認 |
 | `--no-due` | 期限を消す（`due: null`）。`--due` とは排他（終了コード 2） |
 | `--add-depends-on <ID>` | 依存先に足す。繰り返し可 |
@@ -1474,7 +1527,7 @@ Label related：
   - `labels` も同じ決まり：`--clear-labels` なら空から、そうでなければ今の並びから始め、`--remove-label` の名前を除き、`--add-label` の名前を指定した順に、まだ無いものだけ末尾に足す。無い名前を外しても、もうある名前を足しても、エラーにしない。名前は前後の空白を除いてから比べる。理由：既存のオプションと形をそろえる。
   - `links` も同じ決まり（`--clear-links` なら空から、そうでなければ今の並びから始め、`--remove-link` の場所を除き、`--add-link` を末尾に足す。場所は前後の空白を除いてから比べる）。違うのは 1 つだけ：もうある場所を `--add-link` すると、その位置のまま表示名をその値（省けば表示名なし）に置き換える。同じ `--add-link` を 2 回なら最初の 1 つ。理由：表示名を CLI で直せるように（足しつつ外すはエラーなので、ほかに直す道が無い。2026-11-29 決定。Issue #30）。
 - 確かめること（どれも終了コード 1、何も書かない）。この順に確かめる：
-  1. ロックの前に：タイトル・担当・理由の規則。本文に `## 履歴` だけの行があれば `本文に「## 履歴」の行は入れられません`（本文と履歴の境目が分からなくなるため）。同じ ID を足しつつ外せば `タスク <ID> を依存先に足しつつ外すことはできません`。`--add-label`・`--remove-label` の名前が上の「ラベル」の決まりに合わなければそのエラー。同じ名前を足しつつ外せば `ラベル <名前> を足しつつ外すことはできません`。`--add-link`・`--remove-link` が上の「リンク」の決まりに合わなければそのエラー。同じ場所を足しつつ外せば `リンク <場所> を足しつつ外すことはできません`（2026-11-29 決定。Issue #30）。
+  1. ロックの前に：タイトル・担当・理由の規則。`--bucket` が上の「バケット」の決まりに合わなければそのエラー。本文に `## 履歴` だけの行があれば `本文に「## 履歴」の行は入れられません`（本文と履歴の境目が分からなくなるため）。同じ ID を足しつつ外せば `タスク <ID> を依存先に足しつつ外すことはできません`。`--add-label`・`--remove-label` の名前が上の「ラベル」の決まりに合わなければそのエラー。同じ名前を足しつつ外せば `ラベル <名前> を足しつつ外すことはできません`。`--add-link`・`--remove-link` が上の「リンク」の決まりに合わなければそのエラー。同じ場所を足しつつ外せば `リンク <場所> を足しつつ外すことはできません`（2026-11-29 決定。Issue #30）。
   2. ロックの後に：`<ID>` のファイルが無ければ `タスク <ID> がありません`。`--add-depends-on` の ID を順に、自分自身なら `タスク <ID> は自分自身に依存できません`、ファイルが無ければ `タスク <依存先> がありません`（閉じたタスクは足せる）、循環するなら `依存が循環します: <ID> → <依存先> → … → <ID>`。
   - 循環：足す ID から、各タスクのファイルの `depends_on` を並びの順に深さ優先でたどり、`<ID>` に着けば循環とする。閉じたタスクもたどる。ファイルが無い ID は行き止まり。理由：循環すると `wq suggest` の「着手できるようになった」がいつまでも出ない。最悪はすべてのタスクのファイルを読むが、手で管理する数では問題にならない。
   - もとからある依存先は確かめない。手で消したタスクを `--remove-depends-on` で外せるようにするため。
@@ -1482,13 +1535,13 @@ Label related：
   - 人向けの出力：`変えませんでした: <ID> <タイトル>（どの項目も今と同じ）`
 - 変えたとき：タスクのファイルに、新しい値と履歴の行を書く。次に、状態が閉じた（`done` か `canceled`）から開いているものになり（2026-11-29 決定。Issue #28 で `canceled` にも広げた）、`queue.md` に `<ID>` が無ければ、`queue.md` の末尾に足して書く（`wq add` と同じく末尾。前にいた位置は覚えていない）。`queue.md` に手で残した行があればその位置に戻る。それ以外では `queue.md` を書かない（キューに無い開いているタスクも、キューには足さない）。
 - 本文：front matter の後の Markdown のうち、最初の `## 履歴` だけの行より前（`store/task.py` の `body_of`）。`--body` は、`## 履歴` の行があれば `\n` + （空でなければ `<本文>\n\n`）+ 見出しの行から末尾まで（そのまま）に、無ければ `\n<本文>\n`（空なら `\n`）に置き換える（`replace_body`）。見出しより前に手で書いたものは、本文として置き換わる。
-- 変更の文：変えた項目を次の順と書き方で `、` でつなぐ。`タイトル <前> → <後>`・`状態 <前> → <後>`・`種別 <前> → <後>`・`担当 <前> → <後>`・`期限 <前> → <後>`（無ければ `なし`）・`依存先 <前> → <後>`（ID を `, ` でつなぐ。空なら `なし`）・`ラベル <前> → <後>`（名前を `, ` でつなぐ。空なら `なし`。例：`ラベル なし → バグ, 調査`）・`リンクを変更`（2026-11-29 決定。Issue #30）・`本文を変更`（リンクと本文は長くなるうえ、差分は `data/` の git に残るので、前後の値を書かない）。
+- 変更の文：変えた項目を次の順と書き方で `、` でつなぐ。`タイトル <前> → <後>`・`状態 <前> → <後>`・`種別 <前> → <後>`・`担当 <前> → <後>`・`バケット <前> → <後>`（無ければ `None`。例：`バケット None → 案件X`。2026-12-04 決定。Issue #108）・`期限 <前> → <後>`（無ければ `なし`）・`依存先 <前> → <後>`（ID を `, ` でつなぐ。空なら `なし`）・`ラベル <前> → <後>`（名前を `, ` でつなぐ。空なら `なし`。例：`ラベル なし → バグ, 調査`）・`リンクを変更`（2026-11-29 決定。Issue #30）・`本文を変更`（リンクと本文は長くなるうえ、差分は `data/` の git に残るので、前後の値を書かない）。
   - 例：`状態 todo → doing、担当 me → 佐藤、依存先 なし → 38, 40`
 - 履歴の行：`<変更の文>`、`--reason` があれば `<変更の文>: <理由>`。
 - コミットのメッセージ：`edit <ID>: <変更の文>`（理由は入れない。`wq move` と同じ）。タイトルを変えると長くなるが、受け入れる。
 - 人向けの出力：`変えました: <ID> <タイトル>（<変更の文>）`（`<タイトル>` は変えた後）
-- JSON（どちらのときも）：`{"task": <タスクの JSON>, "changed": [<変えた項目の名前>, ...]}`。名前は上の順の `title`・`status`・`kind`・`assignee`・`due`・`depends_on`・`labels`・`links`・`body`（`store/ops.py` の `EDIT_FIELDS`）。変えなかったときは `[]`。前の値は履歴とコミットに残るので入れない。
-- `store/ops.py` の `edit_task(data, task_id, edit: TaskEdit, reason, now, lock_timeout)` は `EditResult`（`task`・`position`・`changed`・`description`（変更の文））を返す。`TaskEdit` は変える値（`due` と `clear_due`、`remove_depends_on` と `clear_depends_on` の両方は `ValueError`）。ラベルは `add_labels`・`remove_labels`・`clear_labels`・`labels`（全体。API の `PATCH` が使う）で、`remove_labels` と `clear_labels` の両方、`labels` と他の 3 つの一緒の指定は `ValueError`（依存先の `depends_on` と同じ）。リンクも同じ形の `add_links`（`Link` のタプル）・`remove_links`（場所のタプル）・`clear_links`・`links`（全体）。依存先・ラベル・リンクの付け外し・全体の差の処理は、項目に依らない共通の処理（`store/list_edit.py` の `ListEdit` と `edited_list`・`difference`・`check_list_options`）を使う。`ListEdit` は項目を `key`（依存先とラベルはその値、リンクは場所）で見分け、足すものと同じ `key` のものが今あれば、その位置のまま置き換える（依存先とラベルでは同じ値なので変わらない。2026-11-29 決定。Issue #30）。
+- JSON（どちらのときも）：`{"task": <タスクの JSON>, "changed": [<変えた項目の名前>, ...]}`。名前は上の順の `title`・`status`・`kind`・`assignee`・`bucket`・`due`・`depends_on`・`labels`・`links`・`body`（`store/ops.py` の `EDIT_FIELDS`）。変えなかったときは `[]`。前の値は履歴とコミットに残るので入れない。
+- `store/ops.py` の `edit_task(data, task_id, edit: TaskEdit, reason, now, lock_timeout)` は `EditResult`（`task`・`position`・`changed`・`description`（変更の文））を返す。`TaskEdit` は変える値（`bucket` と `clear_bucket`、`due` と `clear_due`、`remove_depends_on` と `clear_depends_on` の両方は `ValueError`）。ラベルは `add_labels`・`remove_labels`・`clear_labels`・`labels`（全体。API の `PATCH` が使う）で、`remove_labels` と `clear_labels` の両方、`labels` と他の 3 つの一緒の指定は `ValueError`（依存先の `depends_on` と同じ）。リンクも同じ形の `add_links`（`Link` のタプル）・`remove_links`（場所のタプル）・`clear_links`・`links`（全体）。依存先・ラベル・リンクの付け外し・全体の差の処理は、項目に依らない共通の処理（`store/list_edit.py` の `ListEdit` と `edited_list`・`difference`・`check_list_options`）を使う。`ListEdit` は項目を `key`（依存先とラベルはその値、リンクは場所）で見分け、足すものと同じ `key` のものが今あれば、その位置のまま置き換える（依存先とラベルでは同じ値なので変わらない。2026-11-29 決定。Issue #30）。
 
 ### `wq label`（2026-11-29 決定。Issue #31）
 
@@ -1510,6 +1563,18 @@ Label related：
 - `wq label delete <名前> [--yes] [--json]`：`--yes` が無ければ何もせず `ラベル <名前> は <n> 件のタスクに付いています。削除するには --yes を付けてください`（終了コード 1。`<n>` が 0 でも `--yes` が要る。理由：エージェントの打ち間違いで消さないように、決まりを 1 つにする。自動の判断）。どこにも無い名前は `--yes` の有無によらず `ラベル <名前> がありません`。`--yes` で `store/label_ops.py` の `delete_label`。
   - 人向け：`削除しました: ラベル <名前>（<n> 件のタスクから外しました）`。
   - JSON：`{"name": <名前>, "tasks": [<ID>, ...]}`。
+
+### `wq bucket`（2026-12-04 決定。Issue #108）
+
+バケットは脇役の対象なので名詞のグループにする（上の「CLI のコマンド」。`wq label` と同じ）。サブコマンドは `list` と `rename`（`cli/bucket.py`）。`wq bucket` だけは argparse のエラー（終了コード 2）。
+
+- `wq bucket list [--json]`：`store/bucket_ops.py` の `list_buckets`（上の「バケット」。すべてのタスクのファイル（閉じたものも）のバケットと数、名前の順。バケットの無いタスクは数えず、`None` の行も出さない）。読むだけで何も作らない。
+  - 人向け：`NAME  COUNT` の表（`cli/table.py` の `render_table`）。バケットが 1 つも無ければ `バケットはありません` の 1 行。
+  - JSON：`{"buckets": [{"name": <名前>, "count": <数>}, ...]}`（空なら `{"buckets": []}`）。
+- `wq bucket rename <旧> <新> [--merge] [--json]`：`store/bucket_ops.py` の `rename_bucket`（上の「バケット」）。`<旧>` を持つすべてのタスク（閉じたものも）のバケットを `<新>` にし、1 コミット。履歴には書かない。
+  - `<旧>` を持つタスクが無ければ `バケット <旧> がありません`（終了コード 1）。`<新>` を持つタスクがあり `--merge` が無ければ `バケット <新> はもうあります。まとめるには --merge を付けてください`（終了コード 1、何も書かない）。同じ名前なら何もしない（`0 件のタスク` と出す）。
+  - 人向け：`名前を変えました: バケット <旧> → <新>（<n> 件のタスク）`・まとめたときは `まとめました: バケット <旧> → <新>（<n> 件のタスク）`（`<旧>` は前後の空白を除いたもの）。
+  - JSON：`{"bucket": {"name": <新>, "count": <数>}, "tasks": [<変えたタスクの ID（小さい順）>, ...]}`（`bucket` は書いた後に `show_bucket` で読んだもの）。
 
 ### `wq suggest`（2026-11-26 決定。Issue #18）
 
@@ -1600,6 +1665,7 @@ Label related：
   "status": "waiting",
   "kind": "manage",
   "assignee": "佐藤",
+  "bucket": "案件X",
   "due": "2026-11-27",
   "depends_on": [38],
   "labels": ["バグ", "調査"],
@@ -1612,6 +1678,7 @@ Label related：
   - `position` は整数か `null`（2026-11-25 決定）。`wq list` で出すタスクでない（閉じたもの、または `queue.md` に無い）ときは `null`。`wq list --state open`・`wq add` ではいつも整数、`wq list --state closed` ではいつも `null`。`wq move` では動かした後の位置、`wq close` ではいつも `null`、`wq edit` では変えた後の位置か `null`。
   - 理由：`wq list` の位置と同じ意味のまま、閉じたタスクも同じ JSON の形で出せる。
 - `labels` はラベルの名前のリスト（付けた順）、無ければ `[]`（2026-11-29 決定。Issue #20）。`wq list`・`wq show`・`wq add`・`wq move`・`wq close`・`wq log`・`wq edit` の `--json`、`wq suggest --json` の各指摘の `task`、同じ形の Web UI の API の応答のすべてに出る。
+- `bucket` はバケットの名前、無ければ `null`（2026-12-04 決定。Issue #108）。`assignee` の次。`labels` と同じく、`--json` と API の応答のすべてに出る。
 - `links` はリンクのリスト（付けた順）。1 つは `{"url": <場所>, "title": <表示名か null>}`。無ければ `[]`。`labels` と同じく、`--json` と API の応答のすべてに出る（2026-11-29 決定。Issue #30）。`wq list` の人向けの表には出さない（長くなるため）。
 - `due` はなければ `null`。本文と履歴は含めない。`wq show` だけは、最後に `"markdown"`（本文と履歴）を足す（上の「`wq show <ID>`」）。
 
@@ -1730,16 +1797,17 @@ src/worqueue/
     log.py         wq log
     edit.py        wq edit
     label.py       wq label（list、show、edit、rename、delete）
+    bucket.py      wq bucket（list、rename）
     args.py        コマンドの間で共有する引数の型とオプション（日付、リンクの <場所> [<表示名>]）
     table.py       人向けの表（東アジアの文字幅）
     serve.py       wq serve（もう動いている Worqueue の問い合わせ find_running）
     settings.py    アプリの設定（config/settings.toml と settings.local.toml、WORQUEUE_CONFIG）。読むのは wq serve だけ
     suggest.py     wq suggest
   store/           データの層。cli を import しない
-    errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError
+    errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError、LabelExistsError、BucketExistsError
     paths.py       data/ の場所（WORQUEUE_DATA）
     atomic.py      一時ファイル + os.replace での書き込み（バイト列と文字列）
-    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルの名前の確かめ（check_label）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルの名前の読み方（links_as_written、is_label_as_written、link_fields。labels.yml と共有）、すべてのタスクのファイルを ID の大きい順に読む（all_tasks）
+    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルとバケットの名前の確かめ（check_label、check_bucket）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルの名前の読み方（links_as_written、is_label_as_written、link_fields。labels.yml と共有）、すべてのタスクのファイルを ID の大きい順に読む（all_tasks）
     images.py      本文の画像（data/images/）：形式の判定、名前の決め方、本文の仮の参照の置き換え、書き込み
     labels.py      labels.yml（ラベルのリンクと色）の読み書き、色の確かめ（check_color）
     queue.py       queue.md の読み書き
@@ -1749,6 +1817,7 @@ src/worqueue/
     repo.py        git の確認・init・コミット
     ops.py         タスクの操作（add、list、list_closed、show、dependency_tasks、suggest、graph、move、close_task、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）
     label_ops.py   ラベルの操作（list_labels、show_label、existing_label、edit_label、rename_label、delete_label）。書く操作は ops.py と同じ手順（writing.py）
+    bucket_ops.py  バケットの操作（list_buckets、show_bucket、rename_bucket）。書く操作は ops.py と同じ手順（writing.py）
     writing.py     書く操作の 1 回分の手順（git の確認 → ロック → 版の照合 → 準備 → 書く → コミット。Change、write_locked）
     list_edit.py   リストの項目（依存先・ラベル・リンク）の付け外しと全体の置き換えの計算（ListEdit、LinkEdit）
     suggest.py     並べ替えの指摘の判定（ファイルは読み書きしない）
