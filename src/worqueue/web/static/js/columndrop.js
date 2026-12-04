@@ -3,9 +3,11 @@
 
 // Wires the drop on `column` once. `cardsOf(column)` returns the cards a drop is placed among, from the top; the
 // line is drawn only between them. `onDropAt(draggedId, place)` runs on a drop, with the index in those cards before
-// which it goes (see placeOf).
-export function wireColumnDrop(column, cardsOf, onDropAt) {
+// which it goes (see placeOf). `accepts()` returns whether the card dragged now may be dropped on the column (any, by
+// default): when it may not, the column shows no marks and takes no drop.
+export function wireColumnDrop(column, cardsOf, onDropAt, accepts = () => true) {
   column.addEventListener("dragover", (event) => {
+    if (!accepts()) return;
     event.preventDefault();
     showDropLine(column, cardsOf(column), placeOf(cardsOf(column), event));
   });

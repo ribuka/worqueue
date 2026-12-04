@@ -1849,6 +1849,51 @@ button.primary:hover {
   margin: 0;
 }
 
+/* The lanes: a row of a bucket or an assignee across the status columns, under the row of the columns' headings. */
+.lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The headings and each lane's cells share the tracks of the status columns (one per column shown, sharing the width),
+   so that a heading and its cells line up. A lane is as high as its cell with the most cards: the cells stretch to it. */
+.lane-header,
+.lane-cells {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.lane-header h2 {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 14px;
+}
+
+.lane-head {
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lane-count {
+  margin-left: 8px;
+  font-weight: normal;
+}
+
+/* A cell of a lane (the table editor's cells are also `.cell`, so the rules name the lane's). */
+.lane-cells > .cell {
+  display: flex;
+  flex-direction: column;
+  min-height: 48px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
 /* The accordion of a value column's closed tasks, at its end. */
 .column-closed {
   margin-top: 8px;
@@ -1873,7 +1918,8 @@ button.primary:hover {
   border-radius: 8px;
 }
 
-.column.drop-target {
+.column.drop-target,
+.lane-cells > .cell.drop-target {
   border-color: var(--accent);
 }
 
@@ -1920,6 +1966,7 @@ button.primary:hover {
 
 /* A closed card is faded, but not its ⋯ menu, whose items stay readable. */
 .column[data-status="closed"] .card > :not(.task-menu),
+.lane-cells > .cell[data-status="closed"] .card > :not(.task-menu),
 .column[data-group] .card-closed > :not(.task-menu) {
   opacity: 0.7;
 }
