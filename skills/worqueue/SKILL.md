@@ -87,6 +87,24 @@ A task in JSON:
   in a cell as `<br>` (e.g. `・a<br>・b` for a list in a cell); other HTML is
   shown as text. The Web UI edits top-level tables in a dialog and writes them
   back compact (`| a | b |`, `| --- | :---: |`), without aligning widths.
+- A body (and the history) may format text with these tags, each closed in
+  the same paragraph, heading, or table cell and nested in order; the Web UI
+  shows them formatted:
+
+  | Write | Shown as |
+  | --- | --- |
+  | `<u>…</u>` | underline |
+  | `<b>…</b>` | bold (as `**`; use it where `**` does not work, e.g. `<b>「重要」</b>です`) |
+  | `<i>…</i>` | italic (as `*`) |
+  | `<s>…</s>` | strikethrough (as `~~`) |
+  | `<span style="color: #cc3336">…</span>` | text color |
+  | `<span style="background-color: #ffd6d2">…</span>` | background color |
+
+  A color must be a `light` value of `text` (text color) or `background`
+  (background color) in `worqueue/web/static/palette.json` of the installed
+  package; the Web UI shows its dark value in the dark scheme. Any other
+  color, a tag with other attributes, a tag not closed, and any other HTML
+  are shown as text.
 
 ## Writing
 
