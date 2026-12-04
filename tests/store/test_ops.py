@@ -176,6 +176,7 @@ def set_local_committer(git: Git, repo: Path) -> None:
     git(repo, "config", "user.email", "local@example.com")
 
 
+@pytest.mark.real_git
 def test_add_task_stops_before_writing_when_git_has_no_committer(
     data: Path, now: datetime, no_global_committer: None
 ) -> None:
@@ -219,6 +220,7 @@ def test_add_task_uses_the_committer_of_the_data_repository(
     assert git(data, "log", "--format=%cn") == "Local\n"
 
 
+@pytest.mark.real_git
 def test_add_task_stops_before_writing_without_git(
     data: Path, monkeypatch: pytest.MonkeyPatch, now: datetime
 ) -> None:
@@ -231,6 +233,7 @@ def test_add_task_stops_before_writing_without_git(
     assert not data.exists()
 
 
+@pytest.mark.real_git
 def test_add_task_keeps_the_files_when_the_commit_fails(data: Path, now: datetime) -> None:
     """``add_task`` keeps the files when the commit fails."""
     add(data, now)

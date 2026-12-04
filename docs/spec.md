@@ -1654,6 +1654,14 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - 所要時間（実行の `createdAt` から `updatedAt` まで）：分ける前は、2026-11-30 の `main` への push の 5 回が中央値 12 分 41 秒（11 分 05 秒〜13 分 13 秒）。うち e2e 以外の pytest が 4〜7 分、e2e が 4〜6 分で、準備は約 15 秒、ruff と ty は約 2 秒。分けた後は 7 分 19 秒（PR #71 の `b4afcea` の実行。`test` が 7 分 13 秒（うち pytest 6 分 50 秒）、`e2e` が 5 分 18 秒（うち pytest 4 分 59 秒）で、長いほうの `test` で決まる）。
   - Python は `uv sync --locked` に任せ、`.python-version` の 3.13 を uv が入れる（`actions/setup-python` は使わない）。`--locked` なので、`uv.lock` が `pyproject.toml` と合っていなければ失敗する。
   - git の設定（`user.name` など）は足さない。テストは `tests/conftest.py` の autouse の fixture で、`WORQUEUE_DATA` を一時ディレクトリにし、git をユーザーの設定から切り離し、コミットする人を環境変数で渡すため。`data/` はチェックアウトに無く、`.githooks` も有効にしない。
+- e2e 以外のテストの git（2026-12-04 決定、Issue #110）：store の書き込みが git を起動するのは、`git` fixture を求めるテスト（ほかの fixture を通して求める場合も含む）と、マーカー `real_git` を付けたテストだけ。ほかのテストの書き込みは、ファイルを書くがコミットせず、`data/.git` もできない。
+  - やり方：`tests/conftest.py` の autouse の fixture `git_in_store_writes` が、上に当たらないテストでだけ、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を何もしない関数に差し替える（差し替える場所の理由は下の E2E の項と同じ）。e2e は `tests/e2e/conftest.py` の同じ名前の fixture で置き換える。`tests/test_git_in_store_writes.py` が確かめる。
+  - `real_git` は、`git` fixture を求めずに git の動きを確かめるテストに付ける（git が無い・コミットする人が決まっていない・コミットが失敗する、の 3 件。`tests/store/test_ops.py`）。コミットを確かめるテストは `git` fixture でコミットを読むので、印を足さずに済む。
+  - 理由：git がワーカーの時間の 90% だった（手元、6 ワーカー。計 425.6 秒のうち git が 383.8 秒・6,290 回。書き込み 1 回で git を 4 回起動し、`add_task` だけで git の時間の 70%）。コミットを `git` fixture で確かめるテストは 907 件中 172 件だけで、残りは書いたファイルや出力しか見ていない。
+  - 弱いところ：`git` fixture を求めないテストは、本物の `git add`・`git commit` を通らない。特定の入力でだけコミットが失敗する不具合は、`git` fixture を求めるテストが通らない限り見つからない。コミットの正しさはそのテストで確かめているので受け入れる。
+  - 採らなかった案：データを用意する fixture だけ git を止める案は、試作で git の起動が −51% と同じくらいだったが、`git` fixture を求めるテストのうち 90 件が、用意のコミットや `data/.git` があることを前提にしていて落ちた。用意をファイルの直接書き込みにする案は、git を減らす効果が同じで、ファイルの形式をテストが写すことになる。
+  - 手元（12 コア、`uv run -m pytest --tb=short -q -n auto` を各 3 回）：変更前は 61.7 秒・61.3 秒・63.8 秒（中央値 61.7 秒、907 件）、変更後は 44.7 秒・48.8 秒・36.4 秒（中央値 44.7 秒、910 件）。試作では git の起動が 6,290 回から 2,835 回になった。
+  - CI の `test` ジョブ：変更前は `907 passed in 240.47s`（ジョブ 4 分 30 秒。`main` の実行 `47242952065`）、変更後は `910 passed in 100.68s`（ジョブ 2 分 7 秒。PR #111 の `545b675` の実行 `47258980123`）。同じ実行の `e2e` ジョブは 4 分 13 秒（`276 passed in 229.48s`）で、CI 全体の時間は `e2e` で決まるようになった。
 - E2E（2026-11-25 決定）：`tests/e2e`（マーカー `e2e`）が Playwright と、入っている Chrome（`--browser-channel chrome`）で Web UI を操作する。`pyproject.toml` の `addopts` の `-m "not e2e"` で既定の `uv run -m pytest` からは外し、`-m e2e` で走らせる。windows-latest には Chrome が入っている。
   - 理由：エージェントが画面の動きを自分で確かめられる（ddviz と同じ道具）。既定から外すのは、Chrome の無い環境でも既定のテストを走らせられるようにするため。
   - ドラッグは Playwright の `drag_to` の合成のマウス操作で、OS のドラッグそのものは通らない。
@@ -1661,7 +1669,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
     - 合成のドラッグでも、画面の端から約 20px の帯ではブラウザ自身のスクロールが起きる（2026-12-01 確認）。`tests/e2e/test_drag_scroll.py` は、自前のスクロールを確かめるため、ポインタをその帯の外に置く。
   - クリップボード：`page.context.grant_permissions(["clipboard-read", "clipboard-write"])` の後なら、ヘッドレスの Chrome でも、`navigator.clipboard.write` で書いた `image/png` を `navigator.clipboard.read` で同じ型・大きさで読み戻せる（2026-12-04 確認。Issue #105）。読み戻しはブラウザの中だけで、OS のクリップボードを通した別のアプリへの貼り付けは通らない。
   - テストがデータを用意するための書き込み（テストのスレッドから呼ぶ store の操作）は git を起動しない。画面からの書き込み（サーバーのスレッド）は今まで通りコミットする（2026-12-04 決定、Issue #102）。
-    - やり方：`tests/e2e/conftest.py` の autouse の fixture が、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
+    - やり方：`tests/e2e/conftest.py` の autouse の fixture `git_in_store_writes`（`tests/conftest.py` の同じ名前の fixture を e2e で置き換える）が、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
     - そのため、テストのスレッドからの書き込みだけなら `data/.git` はできない。画面から最初に書き込んだときにサーバーが `git init` し、その操作のファイルだけをコミットする。用意したファイルは未追跡のまま残る。e2e では履歴のあるリポジトリへの書き込みを通らなくなるが、コミットの正しさは `tests/store`・`tests/cli` で確かめているので受け入れる。
     - 理由：`add_task` 1 回で git を 4 回（`git --version`・`git var`・`git add`・`git commit`）起動し、60 件の用意に 23 秒かかっていた。e2e 全体（手元、6 ワーカー）では、テストのスレッドの git が 4,743 回・計 403 秒で、ワーカー時間の約 4 割だった（サーバーの git は 309 回・26 秒）。
     - 手元（12 コア、`uv run -m pytest -m e2e --tb=short -q -n auto` を各 3 回）：変更前は 110.6 秒・106.0 秒・102.8 秒（中央値 106.0 秒）、変更後は 54.0 秒・54.9 秒・53.2 秒（中央値 54.0 秒）。

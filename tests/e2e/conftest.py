@@ -44,9 +44,10 @@ def skipped_on[**P, R](thread: int, function: Callable[P, R], skipped: Callable[
 
 
 @pytest.fixture(autouse=True)
-def no_git_on_the_test_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+def git_in_store_writes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the store's writes called on the test's thread run no git; the server's writes still commit.
 
+    This replaces the fixture of the same name in ``tests/conftest.py``, which decides by the ``git`` fixture.
     A test prepares its data with the store's operations, and each starts git four times (checking it, adding, and
     committing), which took about 4 of every 10 seconds of the E2E tests. The server runs its writes on other
     threads, so what the page writes is committed as without the tests. ``writing`` imported the names from
