@@ -28,12 +28,12 @@ READ_BODY = """async (element) => {
   const { EditorView } = await import("/static/vendor/codemirror.js");
   return EditorView.findFromDOM(element).state.doc.toString();
 }"""
-# Focuses the CodeMirror editor whose element (.cm-editor) is given and puts its cursor at `offset`.
-PUT_CURSOR = """async (element, offset) => {
+# Focuses the CodeMirror editor whose element (.cm-editor) is given and selects [from, to).
+SELECT = """async (element, [from, to]) => {
   const { EditorView } = await import("/static/vendor/codemirror.js");
   const view = EditorView.findFromDOM(element);
   view.focus();
-  view.dispatch({ selection: { anchor: offset } });
+  view.dispatch({ selection: { anchor: from, head: to } });
 }"""
 
 
@@ -144,7 +144,13 @@ def fill_body(page: Page) -> Callable[[str], None]:
 @pytest.fixture
 def put_body_cursor(page: Page) -> Callable[[int], None]:
     """Return the function that focuses the body field and puts its cursor at the offset given."""
-    return lambda offset: page.locator(BODY_EDITOR).evaluate(PUT_CURSOR, offset)
+    return lambda offset: page.locator(BODY_EDITOR).evaluate(SELECT, [offset, offset])
+
+
+@pytest.fixture
+def select_body(page: Page) -> Callable[[int, int], None]:
+    """Return the function that focuses the body field and selects its characters [start, end) given."""
+    return lambda start, end: page.locator(BODY_EDITOR).evaluate(SELECT, [start, end])
 
 
 @pytest.fixture

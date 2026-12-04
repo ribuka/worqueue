@@ -128,13 +128,6 @@ IN_LIST_ITEMS = """async (cases) => {
   const { inListItems } = await import('/static/js/formatting.js');
   return cases.map(([text, from, to]) => inListItems(text, from, to));
 }"""
-# Focuses the CodeMirror editor whose element (.cm-editor) is given and selects [from, to).
-SELECT = """async (element, [from, to]) => {
-  const { EditorView } = await import("/static/vendor/codemirror.js");
-  const view = EditorView.findFromDOM(element);
-  view.focus();
-  view.dispatch({ selection: { anchor: from, head: to } });
-}"""
 # The tops of the format bar's controls (its buttons and menus) and its scroll and client widths.
 BAR_LAYOUT = """(bar) => ({
   tops: [...bar.children].filter((child) => child.matches('button, details')).map((child) => child.offsetTop),
@@ -151,11 +144,6 @@ def open_editing(page: Page, server: str) -> None:
     expect(page.locator("#detail-title")).to_contain_text(" #1")
     page.click("#detail-edit")
     expect(page.locator("#edit-body .cm-content")).to_be_visible()
-
-
-def select(page: Page, start: int, end: int) -> None:
-    """Focus the body field and select its characters [start, end)."""
-    page.locator("#edit-body .cm-editor").evaluate(SELECT, [start, end])
 
 
 def font_size(page: Page, selector: str) -> str:
@@ -254,6 +242,7 @@ def test_a_format_changes_the_body_unsaved_and_undo_takes_it_back(
     data: Path,
     now: datetime,
     expect_body: Callable[[str], None],
+    select_body: Callable[[int, int], None],
     act: Callable[[Page], object],
     formatted: str,
 ) -> None:
@@ -262,7 +251,7 @@ def test_a_format_changes_the_body_unsaved_and_undo_takes_it_back(
     open_editing(page, server)
     expect(page.locator("#edit-save")).to_be_disabled()
 
-    select(page, 4, 7)
+    select_body(4, 7)
     act(page)
     expect_body(formatted)
     expect(page.locator("#edit-form")).to_be_visible()

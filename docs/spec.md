@@ -244,7 +244,7 @@
     - 例：文字色の赤 2 は `light` `#cc3336`・`dark` `#f47b74`、背景色の赤 2 は `#ffd6d2`・`#4d2623`。
     - 2026-12-04、`palette.json` の 88 色すべてを、この表と上の決まりで計算し直した値と比べて一致を確かめた（Issue #113）。
   - 色の値を生成するスクリプトはコミットしない。理由：色を変える機会は少なく、`palette.json` を元にすれば 1 か所で済む。値の決め方はこの表に書く。
-- CLI は変えない（`wq edit --body` に書いた文字はそのまま本文になる）。エディタでの見せ方は下の「Web UI の本文のエディタ」（Issue #114）。書式を書く手段のうち、ツールバーとショートカットは下の「Web UI の詳細パネル」の「本文の書式ツールバー」（Issue #115）。貼り付けは続く Issue。
+- CLI は変えない（`wq edit --body` に書いた文字はそのまま本文になる）。エディタでの見せ方は下の「Web UI の本文のエディタ」（Issue #114）。書式を書く手段のうち、ツールバーとショートカットは下の「Web UI の詳細パネル」の「本文の書式ツールバー」（Issue #115）、貼り付けは同じ節の「本文の貼り付け」（Issue #116）。
 
 ## 優先順位（2026-11-22 ユーザー判断）
 
@@ -511,6 +511,17 @@ Web UI のポート番号のような、データではなくアプリそのも�
     ```
 
   - 2026-12-04、この手順で作り直したファイルが、コミットしたものとバイト単位で同じことを確かめた（Issue #114）。
+- 本文の書式を残す貼り付け（HTML → Markdown）は turndown を同じやり方で `src/worqueue/web/static/vendor/turndown.js`（ES モジュール 1 ファイル）にまとめてコミットする（2026-12-04 決定。Issue #116）。
+  - 版：`turndown@7.2.5`・`@joplin/turndown-plugin-gfm@1.0.71`（#112 で測った版。`vendor/package.json` に足す）。
+  - `vendor/turndown.js`：入り口。`TurndownService` と、GFM の規則のうち表（`tables`）だけを export する。取り消し線などの書式は `js/richpaste.js` が自分で書く（下の「本文の貼り付け」）。turndown の `browser` の版を使うので、Node 用の DOM（`@mixmark-io/domino`）は入らない。
+  - 作り直す手順（`npm ci` の後）：
+
+    ```sh
+    cd vendor
+    npx esbuild turndown.js --bundle --format=esm --minify --target=es2022 --outfile=../src/worqueue/web/static/vendor/turndown.js
+    ```
+
+  - 2026-12-04 の出来上がりは 16.8 KB（gzip で 6.4 KB）。この手順で作り直したファイルが、コミットしたものとバイト単位で同じことを確かめた（`codemirror.js` も同じ。Issue #116）。
 - CLI と Web UI は、同じデータの読み書きの処理（タスクのファイル、`queue.md`、`data/` の自動コミット）を共有する。Web UI のサーバーが CLI を呼び出す形にはせず、`store` のパッケージを使う（下の「パッケージ構成」）。
 - Web UI からの書き込みも、CLI と同じく 1 回の操作 = 1 コミットにする。
 
@@ -679,7 +690,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
     - ダイアログが開いている間に欄の文字が変わっていれば（フォームが初期化されたなど）、`OK` でも何もしない。
   - 本文の画像（2026-12-02 決定。Issue #83。上の「本文の画像」。`js/images.js` の `createImageInput`）：本文の欄（`#edit-body`。編集モードと下書き。空の下書きも）に、画像を貼り付けかドロップで入れる（ボタンは足さない）。
     - `paste`・`dragover`・`drop` はエディタの `EditorView.domEventHandlers` で受ける（`addExtension` で足す。画像を扱ったときは `true` を返し、エディタ自身の扱いに渡さない）。
-    - `paste`：`clipboardData.files` に対象の型（`image/png`・`image/jpeg`・`image/gif`・`image/webp`）の画像があれば、既定の貼り付けを止めて仮の参照 `![](pending-image:<番号>)`（alt は空）を入れる。画像が無い貼り付け（文字など）はエディタに任せる（文字が入る）。
+    - `paste`：`clipboardData.files` に対象の型（`image/png`・`image/jpeg`・`image/gif`・`image/webp`）の画像があれば、既定の貼り付けを止めて仮の参照 `![](pending-image:<番号>)`（alt は空）を入れる。文字があっても画像だけを入れる。これは貼り付けの振り分けの 1 番目で、画像が無い貼り付けは次へ進む（下の「本文の貼り付け」。Issue #116）。右クリックのメニューの `貼り付け` も、クリップボードの画像を同じ処理（`createImageInput` の `pasteFiles(files)`。対象の型が 1 つでもあれば入れて `true`）に渡す。
     - `dragover`・`drop`：ファイルを含むドラッグ（`dataTransfer.types` に `Files`）では、既定の動き（ブラウザがファイルを開く）を止める。対象の型の画像は仮の参照 `![<ファイル名から最後の . 以降を除いたもの>](pending-image:<番号>)` を入れ（alt の中の `\`・`[`・`]`・`*`・`_`・`` ` ``・`~`・`&`・`<` はバックスラッシュでエスケープする。理由：角括弧などを含む名前で、画像にならない・alt が名前と変わるのを防ぐ。PR #86 のレビュー）、対象外のファイルはエラーの帯に `画像は PNG・JPEG・GIF・WebP にしてください: <ファイル名>` を出して入れない。文字のドラッグはエディタに任せる。
     - 10MB を超えるものは入れず、エラーの帯に `画像が大きすぎます（10MB まで）: <ファイル名か「貼り付けた画像」>` を出す。
     - 1 回に複数の画像を入れたら、仮の参照を `\n` でつなぐ。ファイルを base64 に読み終えてから、仮の参照を今の選択の位置に入れ（選択は置き換える。エディタの `replace`）、`input` のイベントが出る（`保存` の色と未保存の変更が今の決まりで描き直され、`本文` の変更になる）。読む間にフォームを初期化したら入れない。
@@ -827,7 +838,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
     - 外す：選択のすぐ外か、選択の両端に同じ書式の印があれば外す。複数行では、すべての行がそうなら外し、そうでなければ囲まれていない行だけ囲む。
     - 印の選び方：太字は `**`、斜体は `*`、取り消し線は `~~`。その位置で CommonMark の決まりで効かないとき（開きの印の連なりが left-flanking でない、または閉じの印の連なりが right-flanking でないとき。連なりは隣の同じ文字も数える）は `<b>`・`<i>`・`<s>` で書く。下線はいつも `<u>`。外すときはどちらの形も見つける（タグの大文字・小文字は区別しない）。空の選択はいつも印（後で打つ文字が分からないため）。
       - 例：`これは「重要」です` の `「重要」` を太字にすると `これは<b>「重要」</b>です`、`これは重要です` の `重要` なら `これは**重要**です`。
-      - flanking の判定（`markFits(before, inner, after, mark)`。次の Issue の貼り付けも使う）は CommonMark 0.31 の定義：Unicode の空白（`\p{Zs}` とタブ・改行・改ページ・復帰。文字の端も空白とみなす）と句読点（`\p{P}`・`\p{S}`）。印の前後の文字はコードポイントで見る（位置は CodeMirror と同じ UTF-16 で数えるが、絵文字などのサロゲート対の片方では判定しない。`a😀b` の `😀` は `a<b>😀</b>b`。PR #125 のレビューで確認）。
+      - flanking の判定（`markFits(before, inner, after, mark)`。書式を残す貼り付けも使う）は CommonMark 0.31 の定義：Unicode の空白（`\p{Zs}` とタブ・改行・改ページ・復帰。文字の端も空白とみなす）と句読点（`\p{P}`・`\p{S}`）。印の前後の文字はコードポイントで見る（位置は CodeMirror と同じ UTF-16 で数えるが、絵文字などのサロゲート対の片方では判定しない。`a😀b` の `😀` は `a<b>😀</b>b`。PR #125 のレビューで確認）。
     - `**` の中の `*`：斜体の判定では、印の前後の `*` の連なりが 1 か 3 のときだけ斜体の印と読む（`**a**` の `a` に斜体で `***a***`、そこで斜体を外して `**a**`）。太字は 2 か 3。
   - 文字色・背景色：`<span style="color: <light>">`・`<span style="background-color: <light>">` で囲む（色は `palette.json` の `light`）。選択のすぐ外か両端に同じ種類の色の `span`（サーバーが読む形。上の「本文の書式（下線・色）」）があれば、その色を置き換える。`色なし` はその `span` を外す。種類が違う色は入れ子にできる。複数行は行ごとに付ける（置き換える・外す）。
   - 見出し：選択の各行（空白だけの行は除く）の `#` をその数にする。すべての行がその数なら外す。`標準` は外す。
@@ -847,11 +858,78 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   | `Tab`・`Shift+Tab` | 選択の各行（空白だけの行は除く。選択が空ならカーソルの行）がすべてリストの項目のときだけ、字下げ・字上げ。そうでなければエディタは何もせず、今どおり次（前）の欄へ移る |
 
   - このキーは、エディタの既定のキー（`defaultKeymap` の `Mod-i` は構文の親を選ぶ、`historyKeymap` の `Mod-u` は選択の取り消し）より先に効く。`createBodyEditor` の `addExtension` は、足した拡張をエディタの拡張の前に置き、`StateEffect.reconfigure` で組み直す（文字・選択・履歴は残る）。理由：同じ優先度の拡張は前にあるものが先に効く。`Prec` は `vendor/codemirror.js` が出していない。
-  - `Ctrl+Shift+V`（プレーンテキストで貼り付け）は、書式を残す貼り付けの Issue で足す。
+  - `Ctrl+Shift+V`（プレーンテキストで貼り付け）は下の「本文の貼り付け」（Issue #116）。
 - 文字の大きさ：`小` 12px（パネルの文字）・`中` 14px・`大` 16px。エディタの要素（`#edit-body`）の `data-font-size`（`small`・`medium`・`large`）で決める。効くのは本文のエディタだけ（閲覧モードの本文とほかの欄は変えない）。見出しの大きさなどライブプレビューの比は `em` なので、文字の大きさに合わせて変わる。
   - 選んだ大きさは `localStorage` の `worqueue.bodyFontSize` に覚える。読めない・書けない・値が違うときは `小` で動く（読み書きは `try`/`catch`）。ページを読み直しても、別のタスクを開いても残る。サーバーの設定には覚えない。
-- 入れないもの：書式を残す貼り付けと右クリックのメニュー（次の Issue）、狭い幅での折り返しやボタンの出し分け、色のボタンの「前の色をすぐ塗る」動き。
+- 入れないもの：狭い幅での折り返しやボタンの出し分け、色のボタンの「前の色をすぐ塗る」動き。書式を残す貼り付けと右クリックのメニューは下の節（Issue #116）。
 - E2E（`tests/e2e/test_body_format.py`）：`formatting.js` の関数は、`page.evaluate` で `import('/static/js/formatting.js')` して例をまとめて確かめる（JS のテストの仕組みを足さない。`test_detail_tables.py` と同じやり方）。
+
+#### 本文の貼り付け（2026-12-04 決定。Issue #116）
+
+- ほかのアプリ（Teams・Word・ブラウザなど）から書式のある文字を本文の欄に `Ctrl+V` で貼ると、クリップボードの `text/html` を Markdown（と上の「本文の書式（下線・色）」のタグ）にして入れる（ユーザーの判断。Teams に限らない）。`Ctrl+Shift+V` と右クリックのメニューの `プレーンテキストとして貼り付け` では文字だけが入る。
+  - 理由：貼るとプレーンテキストしか入らず、箇条書きの字下げ・太字・色が消えていた。作り方は #112 の推奨（turndown に規則を足す。#112 では入れ子・表・取り消し線・下線・色・リンク・コードがすべて残った）をユーザーが採った。
+- 振り分け（エディタの `paste`。`EditorView.domEventHandlers`。足した順に走るので、画像の処理を先に足す）：
+  1. クリップボードのファイルに対象の型の画像があれば、上の「本文の画像」の貼り付け（文字があっても画像だけ。理由：HTML の中の画像の位置とファイルを確実に対応づけられない。ユーザーの判断）。
+  2. `Ctrl+Shift+V` の印が立っていれば、エディタの既定の貼り付け（CodeMirror が `clipboardData` の `text/plain` を入れる）。
+  3. `text/html` があり、`htmlToMarkdown` の結果が空でなければ、それを今の選択と置き換える（エディタの `replace`。取り消せる 1 回の編集。`input` のイベントが出る）。
+  4. どれでもなければ（結果が空のときも）、エディタの既定の貼り付け（`text/plain`）。
+- `Ctrl+Shift+V`（Mac は ⌘+Shift+V）：エディタの `keydown` で印を立てる。印は次の `paste` で使ったとき、またはほかのキーの `keydown` で消す。`keydown` は `EditorView.domEventObservers` で見る（エディタのキーが受けたキーでも消すため）。
+  - ブラウザ自身の「書式なしで貼り付け」も `text/html` を渡さない。2026-12-04、ヘッドレスの Chrome（Playwright）で、ブラウザが `Ctrl+Shift+V` で出す `paste` は `clipboardData` の型が `text/plain` だけ、`Ctrl+V` では `text/plain` と `text/html` だった（`navigator.clipboard.write` で両方を書いた後）。
+- HTML を Markdown にする：`js/richpaste.js` の `htmlToMarkdown(html)`。`DOMParser` で読み、turndown（`headingStyle: "atx"`・`codeBlockStyle: "fenced"`・`fence: "```"`・`bulletListMarker: "-"`・`emDelimiter: "*"`・`strongDelimiter: "**"`）に GFM の表の規則と次の規則を足して Markdown にする。
+
+  | 元の HTML | Markdown |
+  |---|---|
+  | `li` | 印の後の空白は 1 つ（`- 項目`・`1. 項目`。`ol` の `start` から数える）。入れ子の字下げは親の印の幅（`- ` なら 2、`1. ` なら 3） |
+  | `b`・`strong`・`font-weight` が 600 以上（`bold`・`bolder` も） | `**…**`。一番近い `font-weight` の指定か `b`・`strong` で決める（`font-weight: normal`・400 以下の `b`・`strong` は太字にしない。Google ドキュメントの `<b style="font-weight:normal">` など） |
+  | `i`・`em`・`font-style` が `italic`・`oblique` | `*…*`（一番近い指定で決める） |
+  | `s`・`del`・`strike`・`text-decoration`（`-line`）の `line-through` | `~~…~~`（先祖のどれかにあれば付く。CSS の装飾と同じく子で消せない） |
+  | `u`・`ins`・`text-decoration`（`-line`）の `underline` | `<u>…</u>`。`href` のある `a` の中の文字には付けない（リンクの下線は書式でない） |
+  | `style` の `color` | `<span style="color: <色>">…</span>`（一番近い指定。下の色の寄せ方） |
+  | `style` の `background-color`（`background` の色の部分もここに入る） | `<span style="background-color: <色>">…</span>`（一番近い指定） |
+  | `a[href]`（`http:`・`https:`・`mailto:` だけ） | `[文字](URL)`。URL の括弧と空白は `%28`・`%29`・`%20` などにする。ほかのリンクは文字だけ |
+  | `img` | 入れない（文字にもしない。理由：Teams などの画像の URL は認証が要り、本文で壊れた画像になる） |
+  | `table` | GFM の表。セルの中の改行は `<br>`、`\|` はエスケープ。`thead` に無い 1 行目は `thead` に移して見出しにする。`caption` は表の前の段落。いつも Markdown にする（プラグインが HTML のまま残す表も）。セル 1 つの表と、表を含む表はセルの文字だけ |
+  | `pre` | コードブロック（中の文字のまま。フェンスは中の `` ` `` の並びより長く、中の `code` の `language-<名前>` を言語にする）。`code`（`pre` の外）はインラインのコード |
+  | `style`・`script`・`head`・`meta`・`title`・コメント | 入れない |
+
+- 書式の書き方：書式の要素は turndown の規則では書かず（文字だけを返す）、文字の 1 つ 1 つ（テキストのノードと、`pre` の外の `code`）を、それが見せる書式（リンク・背景色・文字色・下線・取り消し線・太字・斜体の値）の番号を持つ印（私用領域の文字 `U+E000`〜`U+E002`。HTML の文字からは先に除く）で囲んでから turndown にかける。turndown の結果の行ごとに、印の文字を書式で囲み直す。
+  - 理由：`**` か `<b>` かは、前後に何が書かれるか（外の書式の印や行の記号）で決まり、turndown の規則が文字を返す時点では分からない。行ごとに書くので、書式が行（段落・項目・セル・`<br>` の後）をまたがない（#113 のタグは同じ段落の中でしか対にならない）。
+  - 入れ子の順は外から、リンク・背景色・文字色・下線・取り消し線・太字・斜体。隣の文字と同じ値の書式は 1 つにまとめる（`<b>a</b> <b>b</b>` は `**a b**`）。書式の値が変わる所では、その書式とその内側を閉じて開き直す。
+  - 書式の内側の両端の空白は外に出す：文字の両端の空白と文字の間の空白は、前後の文字が両方とも続けて持つ書式（外から順に同じ値のもの）だけを持つ（`<b>a </b>b` は `**a** b`）。行の記号（`- `・`> `・`#`・表の `|`）は書式の外。
+  - 取り消し線・太字・斜体は、まず `~~`・`**`・`*` で書き、行の中で CommonMark の決まりで効かないもの（上の `markFits` で判定。前後の文字は書き上がった行で見る）を `<s>`・`<b>`・`<i>` にする。タグにしたことで隣の印が効かなくなればそれもタグにし、すべての印が効くまで繰り返す（例：`これは<b>「重要」</b>です`、`<b><i>a</i></b>` は `***a***`）。
+- 色：CSS の色の値を `<canvas>` の 2D の `fillStyle` に入れて読み直す（`#rrggbb` か `rgba(...)`。読めない値は `fillStyle` が前の値のままなので、前の値を 2 通りにして見分け、色なし）。`rgba` で透明度が 0.5 未満は色なし。OKLCH の彩度（OKLab の `a`・`b` の長さ）が 0.04 未満は色なし。ほかは、その種類の `palette.json` の色（`js/palette.js`）のうち OKLab で一番近い色の `light`。
+  - 理由：パレット外の色は残さない（一番近い色に寄せる。ユーザーの判断）。彩度の閾値は、ページのテーマで全体に付いた黒・白・灰色の文字色と背景色を持ち込まないため（うっすら色の付いた灰色が色なしになるのは受け入れる）。透明度の閾値は、薄い選択色などのハイライトを持ち込まないため。
+  - 2026-12-04、`color: rgb(200, 30, 30)` は文字色の赤 2（`#cc3336`）、`background-color: #ffff00` は背景色の黄 2（`#f0e2ad`）になった（`tests/e2e/test_body_paste.py`）。
+- 文字の中の Markdown の記号は turndown の既定どおりエスケープする。`<` もエスケープして（`\<`）、書式のタグに見えないようにする。
+- 結果の前後の空行は除く。結果が空（空白と画像だけの HTML など）なら `text/plain` を入れる（エディタの既定の貼り付け、右クリックのメニューでは `text/plain` を入れる）。
+- 入れないもの：画像と文字が両方あるクリップボードで文字も入れること、HTML の中の画像を取り込むこと、パレット外の色を残すこと。
+- E2E（`tests/e2e/test_body_paste.py`）：`htmlToMarkdown` は `page.evaluate` で `import('/static/js/richpaste.js')` して例をまとめて確かめる。エディタへの貼り付けは合成の `ClipboardEvent("paste")` で確かめる（OS のクリップボードは通らない）。
+  - CodeMirror の既定の貼り付けは、ブラウザに任せず `clipboardData` の `text/plain` を自分で入れてイベントを止める。そのため合成のイベントでも、`Ctrl+Shift+V` の後に `text/plain` が入ることを確かめられる。
+  - `keyboard.down` で `Ctrl+Shift+V` を押すと、ブラウザ自身も `paste` を出し、印を使ってしまう（その既定の動きはクリップボードの文字も入れる）。そのテストでは、信頼された `paste` をエディタに届く前に止めて既定の動きも止めてから、合成のイベントを送る。ブラウザのクリップボード（`navigator.clipboard.write`）からのキーでの貼り付けは別のテストで確かめる。
+
+#### 本文の右クリックのメニュー（2026-12-04 決定。Issue #116。`js/bodymenu.js` の `createBodyMenu`）
+
+- エディタ（`.cm-editor`）の上の `contextmenu`：ブラウザのメニューを止め、ポインタの位置に `<div id="body-menu" class="menu-body" role="menu">` を出す（`position: fixed`。`z-index: 30` で上の帯とパネルの上。画面からはみ出すなら内側に寄せる。画像のビューアの `#image-viewer-menu` と同じ）。
+  - 理由：ブラウザのメニューには `プレーンテキストとして貼り付け` などの項目を足せない（ユーザーの判断）。よく使う操作もメニューに残す。
+  - 右クリックした位置（`posAtCoords`）が選択の外ならカーソルをそこへ動かし、選択の中（両端を含む）なら選択を保つ。エディタにフォーカスする。
+  - `Shift` を押しながらの右クリックはブラウザのメニューのまま（スペルチェックの候補などのため）。
+- 項目（`<button class="menu-item" role="menuitem" data-action="…">`）：
+
+  | 項目 | 動き |
+  |---|---|
+  | `切り取り` | 選択の文字を `navigator.clipboard.writeText` に入れ、書けたら選択を消す（1 回の編集。書く間に文字が変わっていれば消さない）。選択が空なら `disabled` |
+  | `コピー` | 選択の文字を `navigator.clipboard.writeText` に入れる。選択が空なら `disabled` |
+  | `貼り付け` | `navigator.clipboard.read()`。`image/` の型があれば `File` にして本文の画像の `pasteFiles` に渡す（対象の型があれば画像だけを入れる）。無ければ `text/html` を `htmlToMarkdown` にして入れる。結果が空か `text/html` が無ければ `text/plain` を入れる |
+  | `プレーンテキストとして貼り付け` | `navigator.clipboard.readText()` を入れる |
+  | `すべて選択` | エディタの文字をすべて選ぶ |
+
+  - 入れるのは今の選択の位置（エディタの `replace`。取り消せる。`input` のイベントが出る）。コピーは `text/plain`（Markdown の文字のまま）だけを書く（理由：コピーした文字をほかの欄やエディタに貼る使い方が主で、HTML にする処理を持たない）。
+- 閉じる：項目を押す（エディタにフォーカスを戻してから動く）、メニューの外を押す（`pointerdown`）、Esc、ホイール、エディタからフォーカスが外れる、フォームを初期化する（`fillForm`：別のタスクを開くなど）・パネルを閉じる。メニューの上の `mousedown` は既定の動きを止め、フォーカスをエディタに残す（押した時点でメニューが閉じないように）。
+- フォームを初期化した・パネルを閉じた後に、クリップボードの読み書きを待っていた項目が終わっても、本文は変えない（`createBodyMenu` の `reset()` が世代を進め、項目は待った後に世代を比べる）。理由：別のタスクの本文に、前のタスクで始めた貼り付け・切り取りが入る（PR #126 のレビュー）。
+- クリップボードを読めない・書けないとき（拒否・未対応。`navigator.clipboard` が無いときも）は、エラーの帯に `クリップボードを読めませんでした: <error.message>`（書くときは `クリップボードに書けませんでした: <error.message>`）を出し、本文は変えない。
+  - Chrome・Edge は最初の 1 回だけ読み取りの許可を聞く。Firefox は毎回小さな `貼り付け` のボタンを出す。どちらも受け入れる。
+  - 2026-12-04、ヘッドレスの Chrome（Playwright。許可を与えた後）で、`navigator.clipboard.write` で書いた `text/html` と `text/plain` を `navigator.clipboard.read` で読み戻せた（`text/html` は Chrome が整えたもの。`tests/e2e/test_body_menu.py`）。
+- 入れないもの：本文の欄の外（閲覧モードなど）の右クリック、Markdown を HTML にしてクリップボードに書くこと。
 
 ### Web UI の本文のエディタ（2026-12-04 決定。Issue #114）
 
@@ -1935,6 +2013,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
     - Playwright（Chrome）の合成のドラッグでは、ポインタが別の要素に入る移動では `dragenter`・`dragleave` だけが出て、`dragover` は出ない。同じ要素の中での移動で出る（2026-12-01 確認）。そのため `tests/e2e/test_drag_scroll.py` は、最後に同じ要素の中で 1px 動かす。
     - 合成のドラッグでも、画面の端から約 20px の帯ではブラウザ自身のスクロールが起きる（2026-12-01 確認）。`tests/e2e/test_drag_scroll.py` は、自前のスクロールを確かめるため、ポインタをその帯の外に置く。
   - クリップボード：`page.context.grant_permissions(["clipboard-read", "clipboard-write"])` の後なら、ヘッドレスの Chrome でも、`navigator.clipboard.write` で書いた `image/png` を `navigator.clipboard.read` で同じ型・大きさで読み戻せる（2026-12-04 確認。Issue #105）。読み戻しはブラウザの中だけで、OS のクリップボードを通した別のアプリへの貼り付けは通らない。
+    - ヘッドレスの Chrome のクリップボードはブラウザのプロセスごとで、OS のクリップボードに書かれない（2026-12-04、`navigator.clipboard.writeText` の後に PowerShell の `Get-Clipboard` に出ないことを確認。Issue #116）。同じブラウザ（pytest-xdist の同じワーカー）の後のテストには残る：テストはクリップボードを読む前に自分で書く（並列のワーカーどうしでは混ざらない）。
   - テストがデータを用意するための書き込み（テストのスレッドから呼ぶ store の操作）は git を起動しない。画面からの書き込み（サーバーのスレッド）は今まで通りコミットする（2026-12-04 決定、Issue #102）。
     - やり方：`tests/e2e/conftest.py` の autouse の fixture `git_in_store_writes`（`tests/conftest.py` の同じ名前の fixture を e2e で置き換える）が、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
     - そのため、テストのスレッドからの書き込みだけなら `data/.git` はできない。画面から最初に書き込んだときにサーバーが `git init` し、その操作のファイルだけをコミットする。用意したファイルは未追跡のまま残る。e2e では履歴のあるリポジトリへの書き込みを通らなくなるが、コミットの正しさは `tests/store`・`tests/cli` で確かめているので受け入れる。
@@ -2056,6 +2135,8 @@ src/worqueue/
       js/svg.js    SVG の要素の組み立て（依存関係の図と、線のアイコン：リンクのボタンと種類、表の編集のボタン）
       js/detail.js 詳細パネル（閲覧モードと編集モード、依存先・ラベル・リンクの付け外し・追記・完了、空の下書きともとにしたタスクからの下書き、未保存の変更）
       js/images.js 本文の画像（本文の欄への貼り付け・ドロップと仮の参照、送る画像の対応、閲覧モードの画像をビューアで開く）
+      js/richpaste.js 本文の書式を残す貼り付け（HTML → Markdown の htmlToMarkdown と色の寄せ方、エディタの paste の振り分けと Ctrl+Shift+V）
+      js/bodymenu.js 本文の欄の右クリックのメニュー（切り取り・コピー・貼り付け・プレーンテキストとして貼り付け・すべて選択）
       js/imageviewer.js 画像のビューア（画面全体のダイアログ、拡大・移動、閉じ方、右クリックのメニュー、コピー）
       js/table.js  表のダイアログが直す表のモデル（Markdown の行との読み書き、行・列の操作、本文の中の置き換えと挿入の位置）
       js/tabledialog.js 表のダイアログ（セルの格子、端の ＋、つまみのメニューとドラッグ、Tab、閉じる前の確認）
@@ -2066,6 +2147,7 @@ src/worqueue/
       js/livepreview.js 本文のエディタのライブプレビュー（カーソルの無い行で記号とタグを隠し、書式とチェックボックスで見せる）
       js/palette.js 本文の書式の色の一覧（static/palette.json）を読む（COLUMNS・TEXT_COLORS・BACKGROUND_COLORS）
       vendor/codemirror.js CodeMirror 6 を esbuild でまとめたもの（リポジトリの vendor/ から作る。手で直さない）
+      vendor/turndown.js turndown と GFM の表の規則を esbuild でまとめたもの（同じく vendor/ から作る。手で直さない）
 ```
 
 - `store` と `web` は `cli` を import しない。`tests/test_layers.py` が、ソースの import 文（`ast`）でこの向きを確かめる。

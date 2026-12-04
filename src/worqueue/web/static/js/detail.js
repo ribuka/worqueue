@@ -5,8 +5,9 @@
 // fields), and creates it. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each entry
 // into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
 // A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in an
-// editor (bodyeditor.js) with its format bar (formatbar.js). Images pasted or dropped into it are sent with the body
-// (images.js), and an image shown is opened in a new tab when clicked. A table of the body is edited in the table
+// editor (bodyeditor.js) with its format bar (formatbar.js), the paste with formats (richpaste.js), and its context
+// menu (bodymenu.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
+// opened in a new tab when clicked. A table of the body is edited in the table
 // dialog (bodytables.js): into the body field, or saved at once when shown.
 
 import {
@@ -22,6 +23,7 @@ import {
   openLink,
 } from "./api.js";
 import { createBodyEditor } from "./bodyeditor.js";
+import { createBodyMenu } from "./bodymenu.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { NO_BUCKET } from "./filter.js";
@@ -31,6 +33,7 @@ import { createLabelPanel } from "./labelpanel.js";
 import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { kindLabel } from "./queue.js";
+import { wireRichPaste } from "./richpaste.js";
 import { closedName, isClosed, statusText } from "./status.js";
 import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
@@ -138,7 +141,10 @@ export function createDetail(run, showError) {
   const links = createLinkRows(field("edit-links"), field("add-link"), drawSave);
   const bodyEditor = createBodyEditor(field("edit-body"), { label: "edit-body-label" });
   createFormatBar(field("format-bar"), bodyEditor, field("edit-body"));
+  // The images' paste is added first: the editor runs the handlers of a paste in the order they were added.
   const images = createImageInput(bodyEditor, showError);
+  wireRichPaste(bodyEditor);
+  const bodyMenu = createBodyMenu(bodyEditor, images, showError);
   const bucketOptions = createBucketOptions(field("bucket-options"), showError);
   // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
   const labelPanel = createLabelPanel({
@@ -295,6 +301,7 @@ export function createDetail(run, showError) {
     dependencies.reset(dependsOn, self);
     labels.reset(values.labels);
     links.reset(values.links);
+    bodyMenu.reset();
     bodyEditor.setValue(values.body);
     images.reset();
     field("edit-reason").value = "";
@@ -386,6 +393,7 @@ export function createDetail(run, showError) {
     setCollapsed(false);
     foldedScroll = 0;
     panel.hidden = true;
+    bodyMenu.reset();
   }
 
   // Returns the values of the edit form, its status included.
