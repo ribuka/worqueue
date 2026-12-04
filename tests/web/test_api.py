@@ -278,6 +278,18 @@ def test_a_task_has_the_html_of_its_body_and_history(client: TestClient) -> None
     assert response["history_html"] == "<ul>\n<li>2026-11-24 09:10 作成</li>\n</ul>\n"
 
 
+def test_the_formats_tags_are_shown_in_the_body_and_the_history(client: TestClient, data: Path) -> None:
+    """A format's tag (``<u>``) is shown as its HTML in ``body_html`` and in ``history_html``."""
+    add(client, "タスク", body="本文の<u>a</u>")
+    task = read_task(data, 1)
+    write_task(data, replace(task, markdown=f"{task.markdown}\n- 履歴の<u>a</u>"))
+
+    response = client.get("/api/tasks/1").json()
+
+    assert "<p>本文の<u>a</u></p>" in response["body_html"]
+    assert "履歴の<u>a</u>" in response["history_html"]
+
+
 def test_only_the_checkboxes_of_the_body_can_be_checked(client: TestClient, data: Path) -> None:
     """The body's checkboxes have the line of their item in ``body``; those of the history are disabled."""
     add(client, "タスク", body="手順\n\n- [ ] a")

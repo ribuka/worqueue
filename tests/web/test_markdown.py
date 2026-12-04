@@ -1,10 +1,12 @@
 """Tests of turning a task's Markdown into HTML, and of finding its tables."""
 
+import json
 import re
 
 import pytest
 
 from worqueue.web.markdown import TableRange, render_markdown, table_ranges
+from worqueue.web.palette import PALETTE
 
 # A paragraph, a table right after it (with a row without ``|``), and a table in a list.
 TABLES = "メモ\n| a | b |\n| --- | --- |\n| 1 | 2 |\n続き\n\n- 項目\n\n  | c |\n  | - |\n"
@@ -46,7 +48,7 @@ def test_a_br_in_a_cell_is_a_line_break(mark: str, checkable: bool) -> None:
     [
         ("a<br>b", "<p>a&lt;br&gt;b</p>"),
         ("| a |\n| - |\n| `x<br>` |", "<td><code>x&lt;br&gt;</code></td>"),
-        ("| a |\n| - |\n| <b>x</b> |", "<td>&lt;b&gt;x&lt;/b&gt;</td>"),
+        ('| a |\n| - |\n| <b class="x">x</b> |', "<td>&lt;b class=&quot;x&quot;&gt;x&lt;/b&gt;</td>"),
     ],
     ids=["outside-a-table", "in-code", "other-html"],
 )
@@ -278,3 +280,116 @@ def test_other_quotes_are_not_alerts(text: str) -> None:
 def test_only_an_image_of_data_images_is_shown_from_the_api(text: str, html: str, checkable: bool) -> None:
     """``../images/<name>`` with a name of a saved image becomes ``/api/images/<name>``; other images stay as they are."""
     assert render_markdown(text, checkable=checkable) == html
+
+
+RED_2 = "light-dark(#cc3336, #f47b74)"
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        ("a <u>b</u> c", "<p>a <u>b</u> c</p>\n"),
+        ("<b>「重要」</b>です", "<p><strong>「重要」</strong>です</p>\n"),
+        ("<i>a</i>", "<p><em>a</em></p>\n"),
+        ("<s>a</s>", "<p><s>a</s></p>\n"),
+        ('<span style="color: #cc3336">a</span>', f'<p><span style="color: {RED_2}">a</span></p>\n'),
+        (
+            '<span style="background-color: #ffd6d2">a</span>',
+            '<p><span style="background-color: light-dark(#ffd6d2, #4d2623)">a</span></p>\n',
+        ),
+        ('<SPAN STYLE="COLOR:#CC3336;">a</SPAN>', f'<p><span style="color: {RED_2}">a</span></p>\n'),
+        (
+            '**<span style="color: #cc3336">a</span>**',
+            f'<p><strong><span style="color: {RED_2}">a</span></strong></p>\n',
+        ),
+        ("| a |\n| - |\n| <u>b</u> |", "<td><u>b</u></td>"),
+        ("# <u>a</u>", "<h1><u>a</u></h1>\n"),
+        ("<U><b>a</b></U>", "<p><u><strong>a</strong></u></p>\n"),
+        ("<u>a\nb</u>", "<p><u>a<br />\nb</u></p>\n"),
+        ("<u>**a</u>**", "<p><u><strong>a</u></strong></p>\n"),
+        ("[<u>a</u>](https://example.com)", 'rel="noopener noreferrer"><u>a</u></a>'),
+    ],
+    ids=[
+        "underline",
+        "bold-outside-the-marks",
+        "italic",
+        "strikethrough",
+        "text-color",
+        "background-color",
+        "uppercase-and-semicolon",
+        "color-in-bold",
+        "in-a-cell",
+        "in-a-heading",
+        "nested",
+        "over-a-line-break",
+        "crossing-emphasis",
+        "in-a-link",
+    ],
+)
+def test_a_paired_format_tag_is_shown_as_its_html(text: str, html: str) -> None:
+    """``<u>``, ``<b>``, ``<i>``, ``<s>`` and the palette's colors paired in one inline text are shown formatted."""
+    assert html in render_markdown(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        ('<span style="color: #123456">x</span>', "<p>&lt;span style=&quot;color: #123456&quot;&gt;x&lt;/span&gt;</p>\n"),
+        ('<span style="color: red">x</span>', "<p>&lt;span style=&quot;color: red&quot;&gt;x&lt;/span&gt;</p>\n"),
+        (
+            '<span style="background-color: #cc3336">x</span>',
+            "<p>&lt;span style=&quot;background-color: #cc3336&quot;&gt;x&lt;/span&gt;</p>\n",
+        ),
+        ("<u>a", "<p>&lt;u&gt;a</p>\n"),
+        ("a</u>", "<p>a&lt;/u&gt;</p>\n"),
+        (
+            '<u><span style="color: #cc3336">x</u></span>',
+            f'<p>&lt;u&gt;<span style="color: {RED_2}">x&lt;/u&gt;</span></p>\n',
+        ),
+        ("- <u>a\n- b</u>", "<ul>\n<li>&lt;u&gt;a</li>\n<li>b&lt;/u&gt;</li>\n</ul>\n"),
+        ("<u>a\n\nb</u>", "<p>&lt;u&gt;a</p>\n<p>b&lt;/u&gt;</p>\n"),
+        ("`<u>x</u>`", "<p><code>&lt;u&gt;x&lt;/u&gt;</code></p>\n"),
+        ("```\n<u>x</u>\n```", "<pre><code>&lt;u&gt;x&lt;/u&gt;\n</code></pre>\n"),
+        ("\\<u>x</u>", "<p>&lt;u&gt;x&lt;/u&gt;</p>\n"),
+        ('<b class="x">x</b>', "<p>&lt;b class=&quot;x&quot;&gt;x&lt;/b&gt;</p>\n"),
+        ("<span>x</span>", "<p>&lt;span&gt;x&lt;/span&gt;</p>\n"),
+        ("<script>x</script>", "<p>&lt;script&gt;x&lt;/script&gt;</p>\n"),
+        ("![<u>a](x.png)", '<p><img src="x.png" alt="&lt;u&gt;a" /></p>\n'),
+    ],
+    ids=[
+        "color-not-in-the-palette",
+        "color-by-name",
+        "text-color-as-background",
+        "not-closed",
+        "not-opened",
+        "not-nested-in-order",
+        "over-two-list-items",
+        "over-two-paragraphs",
+        "in-code",
+        "in-a-code-block",
+        "escaped",
+        "other-attributes",
+        "span-without-a-color",
+        "other-html",
+        "in-an-image-alt",
+    ],
+)
+def test_other_tags_stay_text(text: str, html: str) -> None:
+    """Tags not paired, colors not in the palette, other shapes and other HTML, code and escaped tags are text.
+
+    In ``<u><span …>x</u></span>``, ``</u>`` closes while the span is open, so the underline's tags stay text; the
+    span's are still paired.
+    """
+    assert render_markdown(text) == html
+
+
+def test_the_palette_has_44_distinct_colors_of_each_kind() -> None:
+    """``palette.json`` has 11 columns and 44 colors each of text and background, distinct lowercase ``#rrggbb``."""
+    palette = json.loads(PALETTE.read_text(encoding="utf-8"))
+
+    assert palette["columns"] == 11
+    for kind in ("text", "background"):
+        colors = palette[kind]
+        assert len(colors) == 44
+        assert len({color["light"] for color in colors}) == 44
+        assert all(re.fullmatch(r"#[0-9a-f]{6}", color[scheme]) for color in colors for scheme in ("light", "dark"))

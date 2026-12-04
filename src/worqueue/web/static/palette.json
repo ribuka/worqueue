@@ -1,0 +1,447 @@
+{
+  "columns": 11,
+  "text": [
+    {
+      "name": "赤 1",
+      "light": "#ec5b57",
+      "dark": "#d46660"
+    },
+    {
+      "name": "橙 1",
+      "light": "#db7206",
+      "dark": "#cb7229"
+    },
+    {
+      "name": "黄 1",
+      "light": "#ac9008",
+      "dark": "#a58a07"
+    },
+    {
+      "name": "黄緑 1",
+      "light": "#7ba208",
+      "dark": "#799a2d"
+    },
+    {
+      "name": "緑 1",
+      "light": "#09af51",
+      "dark": "#40a35c"
+    },
+    {
+      "name": "青緑 1",
+      "light": "#02a99b",
+      "dark": "#06a295"
+    },
+    {
+      "name": "水色 1",
+      "light": "#01a2c5",
+      "dark": "#049cbd"
+    },
+    {
+      "name": "青 1",
+      "light": "#4b8efe",
+      "dark": "#588be0"
+    },
+    {
+      "name": "紫 1",
+      "light": "#a473ee",
+      "dark": "#9a76d4"
+    },
+    {
+      "name": "ピンク 1",
+      "light": "#df5ba1",
+      "dark": "#c96598"
+    },
+    {
+      "name": "灰 1",
+      "light": "#929292",
+      "dark": "#8c8c8c"
+    },
+    {
+      "name": "赤 2",
+      "light": "#cc3336",
+      "dark": "#f47b74"
+    },
+    {
+      "name": "橙 2",
+      "light": "#b05a02",
+      "dark": "#eb883b"
+    },
+    {
+      "name": "黄 2",
+      "light": "#8a7304",
+      "dark": "#c1a20b"
+    },
+    {
+      "name": "黄緑 2",
+      "light": "#628202",
+      "dark": "#8fb43f"
+    },
+    {
+      "name": "緑 2",
+      "light": "#018c3f",
+      "dark": "#53be70"
+    },
+    {
+      "name": "青緑 2",
+      "light": "#04877c",
+      "dark": "#08beaf"
+    },
+    {
+      "name": "水色 2",
+      "light": "#0a819d",
+      "dark": "#09b7dc"
+    },
+    {
+      "name": "青 2",
+      "light": "#276ee1",
+      "dark": "#6ea4fe"
+    },
+    {
+      "name": "紫 2",
+      "light": "#8851d1",
+      "dark": "#b48df4"
+    },
+    {
+      "name": "ピンク 2",
+      "light": "#bf3584",
+      "dark": "#e97ab2"
+    },
+    {
+      "name": "灰 2",
+      "light": "#747474",
+      "dark": "#a4a4a4"
+    },
+    {
+      "name": "赤 3",
+      "light": "#9e2225",
+      "dark": "#ffa098"
+    },
+    {
+      "name": "橙 3",
+      "light": "#864404",
+      "dark": "#f9a870"
+    },
+    {
+      "name": "黄 3",
+      "light": "#695701",
+      "dark": "#d6bd5c"
+    },
+    {
+      "name": "黄緑 3",
+      "light": "#4a6203",
+      "dark": "#accb73"
+    },
+    {
+      "name": "緑 3",
+      "light": "#026a2e",
+      "dark": "#83d494"
+    },
+    {
+      "name": "青緑 3",
+      "light": "#04665e",
+      "dark": "#4cd7c8"
+    },
+    {
+      "name": "水色 3",
+      "light": "#066278",
+      "dark": "#52cff3"
+    },
+    {
+      "name": "青 3",
+      "light": "#1952af",
+      "dark": "#98bffe"
+    },
+    {
+      "name": "紫 3",
+      "light": "#673ba2",
+      "dark": "#c9acff"
+    },
+    {
+      "name": "ピンク 3",
+      "light": "#942464",
+      "dark": "#f89dc9"
+    },
+    {
+      "name": "灰 3",
+      "light": "#585858",
+      "dark": "#bebebe"
+    },
+    {
+      "name": "赤 4",
+      "light": "#6f191a",
+      "dark": "#fec8c3"
+    },
+    {
+      "name": "橙 4",
+      "light": "#5f2e01",
+      "dark": "#ffcba9"
+    },
+    {
+      "name": "黄 4",
+      "light": "#493c03",
+      "dark": "#e8d89b"
+    },
+    {
+      "name": "黄緑 4",
+      "light": "#324501",
+      "dark": "#cbe1a8"
+    },
+    {
+      "name": "緑 4",
+      "light": "#024b1f",
+      "dark": "#b2e7bc"
+    },
+    {
+      "name": "青緑 4",
+      "light": "#034741",
+      "dark": "#99e9de"
+    },
+    {
+      "name": "水色 4",
+      "light": "#034554",
+      "dark": "#9be4fc"
+    },
+    {
+      "name": "青 4",
+      "light": "#11397b",
+      "dark": "#c2d9ff"
+    },
+    {
+      "name": "紫 4",
+      "light": "#482971",
+      "dark": "#decefe"
+    },
+    {
+      "name": "ピンク 4",
+      "light": "#681946",
+      "dark": "#fec4de"
+    },
+    {
+      "name": "灰 4",
+      "light": "#3d3d3d",
+      "dark": "#d7d7d7"
+    }
+  ],
+  "background": [
+    {
+      "name": "赤 1",
+      "light": "#ffedeb",
+      "dark": "#381e1c"
+    },
+    {
+      "name": "橙 1",
+      "light": "#ffeee4",
+      "dark": "#362113"
+    },
+    {
+      "name": "黄 1",
+      "light": "#f9f2d8",
+      "dark": "#2d260e"
+    },
+    {
+      "name": "黄緑 1",
+      "light": "#ecf6dd",
+      "dark": "#222a13"
+    },
+    {
+      "name": "緑 1",
+      "light": "#e2f9e6",
+      "dark": "#172c1c"
+    },
+    {
+      "name": "青緑 1",
+      "light": "#d9faf5",
+      "dark": "#0a2d29"
+    },
+    {
+      "name": "水色 1",
+      "light": "#dff7ff",
+      "dark": "#0b2b34"
+    },
+    {
+      "name": "青 1",
+      "light": "#ebf2fe",
+      "dark": "#1b273a"
+    },
+    {
+      "name": "紫 1",
+      "light": "#f4effe",
+      "dark": "#292237"
+    },
+    {
+      "name": "ピンク 1",
+      "light": "#ffecf4",
+      "dark": "#351e29"
+    },
+    {
+      "name": "灰 1",
+      "light": "#f2f2f2",
+      "dark": "#262626"
+    },
+    {
+      "name": "赤 2",
+      "light": "#ffd6d2",
+      "dark": "#4d2623"
+    },
+    {
+      "name": "橙 2",
+      "light": "#ffd9c0",
+      "dark": "#4a2a12"
+    },
+    {
+      "name": "黄 2",
+      "light": "#f0e2ad",
+      "dark": "#3c3207"
+    },
+    {
+      "name": "黄緑 2",
+      "light": "#d6eab7",
+      "dark": "#2c3813"
+    },
+    {
+      "name": "緑 2",
+      "light": "#c1efc9",
+      "dark": "#193b22"
+    },
+    {
+      "name": "青緑 2",
+      "light": "#acf1e7",
+      "dark": "#013c37"
+    },
+    {
+      "name": "水色 2",
+      "light": "#b2ecff",
+      "dark": "#003947"
+    },
+    {
+      "name": "青 2",
+      "light": "#d1e2fe",
+      "dark": "#203351"
+    },
+    {
+      "name": "紫 2",
+      "light": "#e6dafe",
+      "dark": "#382b4d"
+    },
+    {
+      "name": "ピンク 2",
+      "light": "#ffd3e6",
+      "dark": "#492537"
+    },
+    {
+      "name": "灰 2",
+      "light": "#e1e1e1",
+      "dark": "#333333"
+    },
+    {
+      "name": "赤 3",
+      "light": "#febab4",
+      "dark": "#662f2c"
+    },
+    {
+      "name": "橙 3",
+      "light": "#febe92",
+      "dark": "#623512"
+    },
+    {
+      "name": "黄 3",
+      "light": "#e2ce80",
+      "dark": "#4f4100"
+    },
+    {
+      "name": "黄緑 3",
+      "light": "#bfda91",
+      "dark": "#394914"
+    },
+    {
+      "name": "緑 3",
+      "light": "#9ee1ab",
+      "dark": "#1d4e2b"
+    },
+    {
+      "name": "青緑 3",
+      "light": "#7ae3d6",
+      "dark": "#024e47"
+    },
+    {
+      "name": "水色 3",
+      "light": "#7dddfb",
+      "dark": "#034a5b"
+    },
+    {
+      "name": "青 3",
+      "light": "#b2cfff",
+      "dark": "#28426d"
+    },
+    {
+      "name": "紫 3",
+      "light": "#d6c2fe",
+      "dark": "#493766"
+    },
+    {
+      "name": "ピンク 3",
+      "light": "#feb4d7",
+      "dark": "#612f48"
+    },
+    {
+      "name": "灰 3",
+      "light": "#cecece",
+      "dark": "#424242"
+    },
+    {
+      "name": "赤 4",
+      "light": "#ff958e",
+      "dark": "#843c38"
+    },
+    {
+      "name": "橙 4",
+      "light": "#f7a062",
+      "dark": "#7f4413"
+    },
+    {
+      "name": "黄 4",
+      "light": "#d1b64a",
+      "dark": "#655401"
+    },
+    {
+      "name": "黄緑 4",
+      "light": "#a4c665",
+      "dark": "#495e16"
+    },
+    {
+      "name": "緑 4",
+      "light": "#76cf8a",
+      "dark": "#236436"
+    },
+    {
+      "name": "青緑 4",
+      "light": "#2bd2c2",
+      "dark": "#05635b"
+    },
+    {
+      "name": "水色 4",
+      "light": "#36caf1",
+      "dark": "#065f74"
+    },
+    {
+      "name": "青 4",
+      "light": "#8eb8fe",
+      "dark": "#33548c"
+    },
+    {
+      "name": "紫 4",
+      "light": "#c4a4fe",
+      "dark": "#5e4784"
+    },
+    {
+      "name": "ピンク 4",
+      "light": "#f594c3",
+      "dark": "#7d3b5d"
+    },
+    {
+      "name": "灰 4",
+      "light": "#b7b7b7",
+      "dark": "#555555"
+    }
+  ]
+}

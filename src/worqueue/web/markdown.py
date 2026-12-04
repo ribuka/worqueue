@@ -4,8 +4,12 @@ CommonMark with tables and strikethrough, a line break for each newline in a par
 (``- [ ] a``, as checkboxes) and alerts (``> [!NOTE]``), with GitHub's class names. Raw HTML is escaped, links
 whose URL is not safe (``javascript:`` and the like) are left as text, and every link opens in a new tab. An image
 of data/images/ (``../images/<name>``, relative to the task's file) is shown from ``GET /api/images/<name>``. In a
-table's cell, ``<br>`` is a line break. The lines of each table are found by the same parser, so that the table dialog
-edits the lines the panel shows as that table.
+table's cell, ``<br>`` is a line break. The only raw HTML read is the formats' tags, each paired with its closing tag in
+the same paragraph, heading or cell and nested in order: an underline (``<u>``), bold (``<b>``, as ``**``), italic
+(``<i>``, as ``*``), strikethrough (``<s>``, as ``~~``), and a color of the palette (``web/palette.py``) given to the text
+or its background (``<span style="color: #rrggbb">``, ``<span style="background-color: #rrggbb">``), shown by its value
+in each color scheme. The lines of each table are found by the same parser, so that the table dialog edits the lines the
+panel shows as that table.
 """
 
 import re
@@ -14,10 +18,12 @@ from dataclasses import dataclass
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
 from markdown_it.rules_core import StateCore
+from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
 from worqueue.store.images import IMAGE_NAME, IMAGES_DIR
+from worqueue.web.palette import BACKGROUND_COLORS, TEXT_COLORS
 
 _PARSER = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(
     ["table", "strikethrough"]
@@ -32,6 +38,18 @@ _LISTS = ("bullet_list_open", "ordered_list_open")
 # A line break written in a table's cell (whose Markdown is one line): ``<br>``, ``<br/>`` or ``<br />``, any case.
 _CELL_BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _CELLS = ("th_open", "td_open")
+
+# A format's tag, any case: an opening one (an element's, or a color's span: its property and its color) or a closing
+# one. A tag of another shape or with other attributes, or a color not in the palette, stays text.
+_FORMAT_TAG = re.compile(
+    r"<(?P<open>u|b|i|s)>|</(?P<close>u|b|i|s|span)>"
+    r'|<span style="(?P<property>color|background-color):[ ]?(?P<color>#[0-9a-f]{6});?">',
+    re.IGNORECASE,
+)
+# The palette of each property of a color's span: each color's light value to its dark one.
+_PALETTES = {"color": TEXT_COLORS, "background-color": BACKGROUND_COLORS}
+# The element each format's element is shown as: ``<b>`` as ``**`` does, ``<i>`` as ``*`` does.
+_SHOWN_AS = {"u": "u", "b": "strong", "i": "em", "s": "s", "span": "span"}
 
 # The first line of an alert's quote, e.g. ``[!NOTE]`` (any case), without its trailing spaces and tabs.
 _ALERT_MARK = re.compile(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]", re.IGNORECASE)
@@ -127,6 +145,80 @@ def _split_breaks(token: Token) -> list[Token]:
     return parts
 
 
+def _format_tag(state: StateInline, silent: bool) -> bool:
+    """Read a format's tag (``_FORMAT_TAG``) at ``state.pos`` as a ``format_tag`` token.
+
+    Its ``meta["tag"]`` is its element as written (``u``, ``b``, ``i``, ``s`` or ``span``, lowercase) and
+    ``meta["open"]`` its opening HTML, or None for a closing tag. ``_pair_format_tags`` turns those not paired into
+    text.
+    """
+    match = _FORMAT_TAG.match(state.src, state.pos)
+    if match is None:
+        return False
+    opening = _opening_html(match)
+    if opening is None and match.group("close") is None:
+        return False
+    if not silent:
+        token = state.push("format_tag", "", 0)
+        token.content = match.group(0)
+        tag = match.group("open") or match.group("close") or "span"
+        token.meta = {"tag": tag.lower(), "open": opening}
+    state.pos = match.end()
+    return True
+
+
+def _opening_html(match: re.Match[str]) -> str | None:
+    """Return the HTML an opening format's tag is shown as; None for a closing tag or a color not in the palette."""
+    if match.group("open") is not None:
+        return f"<{_SHOWN_AS[match.group('open').lower()]}>"
+    if match.group("property") is None:
+        return None
+    prop, light = match.group("property").lower(), match.group("color").lower()
+    dark = _PALETTES[prop].get(light)
+    return None if dark is None else f'<span style="{prop}: light-dark({light}, {dark})">'
+
+
+def _pair_format_tags(state: StateCore) -> None:
+    """Turn into text each format's tag not paired in its inline text (a paragraph, a heading, a cell)."""
+    for token in state.tokens:
+        if token.type == "inline":
+            _pair_tags_of(token.children or [])
+
+
+def _pair_tags_of(children: list[Token]) -> None:
+    """Pair the format's tags of one inline text from the left, and turn the rest (with their raw markup) into text.
+
+    A closing tag is paired with the innermost tag still open when it is of the same element, and is not paired
+    otherwise. An image's text (its ``alt``) is paired on its own.
+    """
+    opened: list[Token] = []
+    paired: set[int] = set()
+    for child in children:
+        if child.type == "image":
+            _pair_tags_of(child.children or [])
+        if child.type != "format_tag":
+            continue
+        if child.meta["open"] is not None:
+            opened.append(child)
+        elif opened and opened[-1].meta["tag"] == child.meta["tag"]:
+            paired.update((id(opened.pop()), id(child)))
+    for child in children:
+        if child.type == "format_tag" and id(child) not in paired:
+            child.type = "text"
+
+
+def _render_format_tag(
+    self: RendererHTML,  # noqa: ARG001 - markdown-it-py passes the renderer to each rule
+    tokens: list[Token],
+    idx: int,
+    options: OptionsDict,  # noqa: ARG001 - markdown-it-py passes the options to each rule
+    env: EnvType,  # noqa: ARG001 - markdown-it-py passes the environment to each rule
+) -> str:
+    """Render a format's tag paired by ``_pair_format_tags``: its opening HTML, or the closing tag it is shown as."""
+    meta = tokens[idx].meta
+    return meta["open"] or f"</{_SHOWN_AS[meta['tag']]}>"
+
+
 def _mark_task_items(state: StateCore) -> None:
     """Strip the mark of each task list item's paragraph and give the item and its list GitHub's classes.
 
@@ -211,9 +303,13 @@ def _make_alert(tokens: list[Token], start: int) -> None:
 _PARSER.add_render_rule("link_open", _open_link_in_new_tab)
 _PARSER.add_render_rule("image", _image_from_api)
 _PARSER.add_render_rule("table_open", _table_with_its_lines)
+_PARSER.add_render_rule("format_tag", _render_format_tag)
+_PARSER.inline.ruler.before("html_inline", "format_tag", _format_tag)
 _PARSER.core.ruler.before("inline", "task_items", _mark_task_items)
 _PARSER.core.ruler.before("inline", "alerts", _make_alerts)
 _PARSER.core.ruler.after("inline", "task_checkboxes", _insert_checkboxes)
+# Before the text tokens are joined, so that a tag not paired joins the text around it.
+_PARSER.core.ruler.before("text_join", "format_tags", _pair_format_tags)
 # After the text tokens are joined, so that a ``<br>`` is never split across two of them.
 _PARSER.core.ruler.after("text_join", "table_cell_breaks", _break_table_cells)
 
@@ -233,8 +329,9 @@ def render_markdown(text: str, *, checkable: bool = False) -> str:
     Parameters
     ----------
     text : str
-        Markdown: CommonMark with tables, strikethrough (``~~x~~``), task lists (``- [ ] a``) and alerts
-        (``> [!NOTE]``).
+        Markdown: CommonMark with tables, strikethrough (``~~x~~``), task lists (``- [ ] a``), alerts
+        (``> [!NOTE]``), and the formats' tags (``<u>``, ``<b>``, ``<i>``, ``<s>``, and the palette's colors in
+        ``<span style="color: #rrggbb">`` and ``<span style="background-color: #rrggbb">``).
     checkable : bool
         Whether the checkboxes of the task lists can be checked: each has ``data-line``, the number (from 0) in
         ``text`` of the first line of its item's paragraph. Otherwise they are ``disabled``.
@@ -244,7 +341,11 @@ def render_markdown(text: str, *, checkable: bool = False) -> str:
     str
         The HTML. Each newline in a paragraph, and each ``<br>`` in a table's cell, is a ``<br />``. With
         ``checkable``, each top-level table has ``data-line-start`` and ``data-line-end``, its lines in ``text``
-        (from 0, the end excluded). Raw HTML in ``text`` is escaped; a link with a URL
+        (from 0, the end excluded). Raw HTML in ``text`` is escaped, but for a format's tag paired with its closing
+        tag in the same paragraph, heading or cell (nested in order with the other formats' tags): ``<u>`` and
+        ``<s>`` stay, ``<b>`` is ``<strong>``, ``<i>`` is ``<em>``, and a color is
+        ``<span style="color: light-dark(<light>, <dark>)">`` (or ``background-color``), its values in lowercase;
+        a link with a URL
         that markdown-it-py's ``validateLink`` refuses is not a link; every link has
         ``target="_blank" rel="noopener noreferrer"``; a bare URL is not a link. Empty for empty ``text``.
     """
