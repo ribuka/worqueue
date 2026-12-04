@@ -1,4 +1,4 @@
-"""E2E setup: the Web UI's server on a free port of 127.0.0.1, over the temporary data/."""
+"""E2E setup: the Web UI's server on a free port of 127.0.0.1, over the temporary data/ the test prepares without git."""
 
 import threading
 import time
@@ -10,10 +10,52 @@ import pytest
 import uvicorn
 from playwright.sync_api import Locator, Position
 
+from worqueue.store import writing
 from worqueue.web.app import create_app
 from worqueue.web.opener import Opener
 
 START_TIMEOUT_SECONDS = 10
+
+
+def skipped_on[**P, R](thread: int, function: Callable[P, R], skipped: Callable[[], R]) -> Callable[P, R]:
+    """Return ``function`` made to return ``skipped()`` instead of running when called on the thread ``thread``.
+
+    Parameters
+    ----------
+    thread : int
+        The ``threading.get_ident()`` of the thread where ``function`` does not run.
+    function : Callable
+        The function to run on the other threads.
+    skipped : Callable
+        Makes the value returned on ``thread``, made anew at each call.
+
+    Returns
+    -------
+    Callable
+        The function that runs ``function`` only on the other threads.
+    """
+
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        if threading.get_ident() == thread:
+            return skipped()
+        return function(*args, **kwargs)
+
+    return run
+
+
+@pytest.fixture(autouse=True)
+def no_git_on_the_test_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the store's writes called on the test's thread run no git; the server's writes still commit.
+
+    A test prepares its data with the store's operations, and each starts git four times (checking it, adding, and
+    committing), which took about 4 of every 10 seconds of the E2E tests. The server runs its writes on other
+    threads, so what the page writes is committed as without the tests. ``writing`` imported the names from
+    ``repo``, so they are replaced in ``writing``.
+    """
+    thread = threading.get_ident()
+    monkeypatch.setattr(writing, "check_git", skipped_on(thread, writing.check_git, lambda: None))
+    monkeypatch.setattr(writing, "ensure_repo", skipped_on(thread, writing.ensure_repo, list))
+    monkeypatch.setattr(writing, "commit", skipped_on(thread, writing.commit, lambda: None))
 
 
 @pytest.fixture

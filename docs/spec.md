@@ -1549,6 +1549,12 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - ドラッグは Playwright の `drag_to` の合成のマウス操作で、OS のドラッグそのものは通らない。
     - Playwright（Chrome）の合成のドラッグでは、ポインタが別の要素に入る移動では `dragenter`・`dragleave` だけが出て、`dragover` は出ない。同じ要素の中での移動で出る（2026-12-01 確認）。そのため `tests/e2e/test_drag_scroll.py` は、最後に同じ要素の中で 1px 動かす。
     - 合成のドラッグでも、画面の端から約 20px の帯ではブラウザ自身のスクロールが起きる（2026-12-01 確認）。`tests/e2e/test_drag_scroll.py` は、自前のスクロールを確かめるため、ポインタをその帯の外に置く。
+  - テストがデータを用意するための書き込み（テストのスレッドから呼ぶ store の操作）は git を起動しない。画面からの書き込み（サーバーのスレッド）は今まで通りコミットする（2026-12-04 決定、Issue #102）。
+    - やり方：`tests/e2e/conftest.py` の autouse の fixture が、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
+    - そのため、テストのスレッドからの書き込みだけなら `data/.git` はできない。画面から最初に書き込んだときにサーバーが `git init` し、その操作のファイルだけをコミットする。用意したファイルは未追跡のまま残る。e2e では履歴のあるリポジトリへの書き込みを通らなくなるが、コミットの正しさは `tests/store`・`tests/cli` で確かめているので受け入れる。
+    - 理由：`add_task` 1 回で git を 4 回（`git --version`・`git var`・`git add`・`git commit`）起動し、60 件の用意に 23 秒かかっていた。e2e 全体（手元、6 ワーカー）では、テストのスレッドの git が 4,743 回・計 403 秒で、ワーカー時間の約 4 割だった（サーバーの git は 309 回・26 秒）。
+    - 手元（12 コア、`uv run -m pytest -m e2e --tb=short -q -n auto` を各 3 回）：変更前は 110.6 秒・106.0 秒・102.8 秒（中央値 106.0 秒）、変更後は 54.0 秒・54.9 秒・53.2 秒（中央値 54.0 秒）。
+    - CI の `e2e` ジョブ：変更前は `235 passed in 379.38s`（ジョブ 6 分 43 秒。PR #101 の `1f7e9fd` の実行 `47232186813`）、変更後は `237 passed in 165.65s`（ジョブ 3 分 9 秒。PR #103 の `4958e47` の実行 `47239940804`）。
 - 型検査は ty（`uv run -m ty check`。2026-11-25 決定）。設定は足さず、既定（`src/` と `tests/` のすべて、`pyproject.toml` の `requires-python`）で検査する。
   - 理由：型ヒントはすべての関数に付ける決まり（`.agents/docs/python.md`）なので、その誤りを PR ごとに見つける。ruff と同じ Astral の道具で、`uv run -m` でそろえて走らせられる。
   - ty の版は dev の依存で固定する（`ty==<版>`、`uv.lock` に入る）。ty はまだ 0.0.x のベータで、版が上がるたびに新しい検査が増えて CI が落ちうるため。版は、指摘を直す手間と一緒に、手で上げる。uv の版を固定しないのと違うのは、uv の更新ではこのリポジトリのコードへの指摘が増えないため。
