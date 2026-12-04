@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
@@ -200,7 +201,9 @@ def test_the_add_button_shows_on_every_view_but_the_settings(page: Page, server:
     expect(page.locator("header.bar #add-button")).to_be_visible()
 
 
-def test_the_add_button_opens_an_empty_draft_with_the_focus_on_the_title(page: Page, server: str) -> None:
+def test_the_add_button_opens_an_empty_draft_with_the_focus_on_the_title(
+    page: Page, server: str, expect_body: Callable[[str], None]
+) -> None:
     """追加 opens the draft of a new task with the defaults, sent by 作成, and nothing of a task yet."""
     page.goto(server)
     page.click("#add-button")
@@ -213,7 +216,7 @@ def test_the_add_button_opens_an_empty_draft_with_the_focus_on_the_title(page: P
     expect(page.locator("#edit-kind")).to_have_value("implement")
     expect(page.locator("#edit-assignee")).to_have_value("me")
     expect(page.locator("#edit-due")).to_have_value("")
-    expect(page.locator("#edit-body")).to_have_value("")
+    expect_body("")
     expect(page.locator("#edit-depends-chips")).to_be_empty()
     expect(page.locator("#edit-labels-chips")).to_be_empty()
     expect(page.locator("#edit-links li")).to_have_count(0)
@@ -229,14 +232,16 @@ def test_the_add_button_opens_an_empty_draft_with_the_focus_on_the_title(page: P
         expect(page.locator(hidden)).to_be_hidden()
 
 
-def test_creating_the_empty_draft_adds_the_task_as_typed(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_creating_the_empty_draft_adds_the_task_as_typed(
+    page: Page, server: str, data: Path, now: datetime, fill_body: Callable[[str], None]
+) -> None:
     """作成 adds the task at the bottom of the queue with the fields typed, not based on any, and opens it to read."""
     add_task(data, NewTask(title="既存", kind="implement"), now)
     page.goto(server)
     open_new(page, "新しく作る", "manage")
     page.fill("#edit-assignee", "佐藤")
     page.fill("#edit-due", "2026-12-24")
-    page.fill("#edit-body", "本文")
+    fill_body("本文")
     page.click("#edit-save")
 
     expect(page.locator("#detail-view")).to_be_visible()

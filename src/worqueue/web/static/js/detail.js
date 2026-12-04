@@ -4,9 +4,10 @@
 // shows the draft of a new task, empty (on 追加 of the top bar) or made from one (the same form, filled with its
 // fields), and creates it. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each entry
 // into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
-// A checkbox of a task list in the body sends the body with that item checked or unchecked. Images pasted or dropped
-// into the body field are sent with the body (images.js), and an image shown is opened in a new tab when clicked. A
-// table of the body is edited in the table dialog (bodytables.js): into the body field, or saved at once when shown.
+// A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in an
+// editor (bodyeditor.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
+// opened in a new tab when clicked. A table of the body is edited in the table dialog (bodytables.js): into the body
+// field, or saved at once when shown.
 
 import {
   addTask,
@@ -20,6 +21,7 @@ import {
   openLabelLink,
   openLink,
 } from "./api.js";
+import { createBodyEditor } from "./bodyeditor.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { NO_BUCKET } from "./filter.js";
@@ -133,7 +135,8 @@ export function createDetail(run, showError) {
     drawSave,
   );
   const links = createLinkRows(field("edit-links"), field("add-link"), drawSave);
-  const images = createImageInput(field("edit-body"), showError);
+  const bodyEditor = createBodyEditor(field("edit-body"), { label: "edit-body-label" });
+  const images = createImageInput(bodyEditor, showError);
   const bucketOptions = createBucketOptions(field("bucket-options"), showError);
   // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
   const labelPanel = createLabelPanel({
@@ -290,7 +293,7 @@ export function createDetail(run, showError) {
     dependencies.reset(dependsOn, self);
     labels.reset(values.labels);
     links.reset(values.links);
-    field("edit-body").value = values.body;
+    bodyEditor.setValue(values.body);
     images.reset();
     field("edit-reason").value = "";
   }
@@ -395,7 +398,7 @@ export function createDetail(run, showError) {
       depends_on: dependencies.selected().map((dependency) => dependency.id),
       labels: labels.selected(),
       links: links.values(),
-      body: field("edit-body").value,
+      body: bodyEditor.value,
     };
   }
 
@@ -493,7 +496,7 @@ export function createDetail(run, showError) {
   showImagesOnClick(field("detail-body"));
   // A table shown is saved at once (as a checkbox of the body), from the body as the task was opened.
   wireBodyTables({
-    field: field("edit-body"),
+    editor: bodyEditor,
     button: field("edit-table"),
     shown: field("detail-body"),
     shownTask: () =>

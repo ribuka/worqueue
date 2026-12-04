@@ -3,6 +3,7 @@
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -94,12 +95,19 @@ def test_opening_another_task_asks_before_discarding(page: Page, server: str, da
     expect(dialog).to_be_hidden()
 
 
-def test_close_cancel_and_the_panels_writes_ask_first(page: Page, server: str, data: Path, tasks: None) -> None:
+def test_close_cancel_and_the_panels_writes_ask_first(
+    page: Page,
+    server: str,
+    data: Path,
+    tasks: None,
+    expect_body: Callable[[str], None],
+    fill_body: Callable[[str], None],
+) -> None:
     """閉じる, キャンセル, and 追記 ask while something else is unsaved; Esc and a click outside go back to editing."""
     before = (data / "tasks" / "1.md").read_bytes()
     dialog = page.locator("#confirm-dialog")
     open_editing(page, server, 1)
-    page.fill("#edit-body", "書きかけの本文")
+    fill_body("書きかけの本文")
 
     page.click("#detail-close")
     expect(page.locator("#confirm-message")).to_have_text("本文")
@@ -109,7 +117,7 @@ def test_close_cancel_and_the_panels_writes_ask_first(page: Page, server: str, d
     page.click("#detail-close")
     page.mouse.click(5, 5)
     expect(dialog).to_be_hidden()
-    expect(page.locator("#edit-body")).to_have_value("書きかけの本文")
+    expect_body("書きかけの本文")
 
     page.click("#edit-cancel")
     expect(page.locator("#confirm-proceed")).to_have_text("破棄する")

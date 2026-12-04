@@ -3,6 +3,7 @@
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
 
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 
@@ -47,7 +48,7 @@ def base_on(menu: Locator) -> None:
 
 
 def test_the_draft_from_a_row_is_created_at_the_bottom_and_opened_to_read(
-    page: Page, server: str, data: Path, source: int
+    page: Page, server: str, data: Path, source: int, expect_body: Callable[[str], None]
 ) -> None:
     """⋯ opens only its menu; the draft has the source's values and 作成 adds the task at the bottom, opened to read."""
     page.goto(server)
@@ -60,7 +61,7 @@ def test_the_draft_from_a_row_is_created_at_the_bottom_and_opened_to_read(
 
     expect(page.locator("#detail-title")).to_have_text(f"新しいタスク（{source} をもとに）")
     expect(page.locator("#edit-title")).to_have_value("月次の報告")
-    expect(page.locator("#edit-body")).to_have_value("1. 集計する\n2. 送る")
+    expect_body("1. 集計する\n2. 送る")
     expect(page.locator("#edit-labels-chips .label")).to_have_text(["定型", "報告"])
     expect(page.locator("#edit-kind")).to_have_value("manage")
     expect(page.locator("#edit-assignee")).to_have_value("佐藤")
@@ -157,18 +158,20 @@ def test_a_closed_task_is_a_source_from_its_row_and_its_card(
     expect(page.locator("#detail-title")).to_have_text(f"新しいタスク（{source} をもとに）")
 
 
-def test_a_refused_draft_keeps_what_was_typed(page: Page, server: str, source: int) -> None:
+def test_a_refused_draft_keeps_what_was_typed(
+    page: Page, server: str, source: int, expect_body: Callable[[str], None], fill_body: Callable[[str], None]
+) -> None:
     """A draft the server refuses (400) stays open with what was typed, and shows the error."""
     page.goto(server)
     base_on(row(page, source))
     page.locator("#edit-assignee").fill("  ")
-    page.locator("#edit-body").fill("書きかけ")
+    fill_body("書きかけ")
 
     page.locator("#edit-save").click()
 
     expect(page.locator("#error")).to_have_text("担当が空です")
     expect(page.locator("#edit-save")).to_have_text("作成")
-    expect(page.locator("#edit-body")).to_have_value("書きかけ")
+    expect_body("書きかけ")
 
 
 def hold_creations(page: Page) -> list[Route]:
@@ -191,19 +194,21 @@ def create_held(page: Page, server: str, source: int) -> list[Route]:
     raise AssertionError("no creation was held")
 
 
-def test_a_late_creation_does_not_replace_a_draft_opened_after_it(page: Page, server: str, source: int) -> None:
+def test_a_late_creation_does_not_replace_a_draft_opened_after_it(
+    page: Page, server: str, source: int, expect_body: Callable[[str], None], fill_body: Callable[[str], None]
+) -> None:
     """Opening another draft while the first is being created keeps the second and what was typed in it."""
     held = create_held(page, server, source)
 
     base_on(row(page, 2))
     page.locator("#confirm-proceed").click()  # the draft being created is still unsaved
     expect(page.locator("#detail-title")).to_have_text("新しいタスク（2 をもとに）")
-    page.locator("#edit-body").fill("入力中")
+    fill_body("入力中")
     held[0].continue_()
     page.wait_for_load_state("networkidle")
 
     expect(page.locator("#detail-title")).to_have_text("新しいタスク（2 をもとに）")
-    expect(page.locator("#edit-body")).to_have_value("入力中")
+    expect_body("入力中")
     expect(row(page, 3)).to_be_visible()
 
 

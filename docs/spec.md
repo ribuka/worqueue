@@ -203,7 +203,7 @@
   - 画像とタスクのファイルなどを 1 コミットにする。コミットのメッセージと履歴の行は今のまま（`edit <ID>: 本文を変更`、`add <ID>: <タイトル>`。画像の行は足さない）。
 - 本文から参照が消えた画像のファイルは消さない。理由：自動で消すと、写した本文や手で書いた参照を壊しうる。`data/images/` に溜まるのは受け入れる。
 - CLI から画像を入れる手段は持たない（スクショを貼るのは人の操作。要ると分かってから別の Issue）。エージェントは本文の `../images/<名前>` を data ディレクトリの `images/<名前>` として読める（`skills/worqueue/SKILL.md`）。
-- 表示の大きさを指定する書き方と、編集中のプレビューは持たない。
+- 表示の大きさを指定する書き方は持たない。編集モードの本文の欄では、画像を絵で見せない（参照の文字のまま。下の「Web UI の本文のエディタ」）。
 
 ### 本文の書式（下線・色）（2026-12-04 決定。Issue #113）
 
@@ -244,7 +244,7 @@
     - 例：文字色の赤 2 は `light` `#cc3336`・`dark` `#f47b74`、背景色の赤 2 は `#ffd6d2`・`#4d2623`。
     - 2026-12-04、`palette.json` の 88 色すべてを、この表と上の決まりで計算し直した値と比べて一致を確かめた（Issue #113）。
   - 色の値を生成するスクリプトはコミットしない。理由：色を変える機会は少なく、`palette.json` を元にすれば 1 か所で済む。値の決め方はこの表に書く。
-- CLI は変えない（`wq edit --body` に書いた文字はそのまま本文になる）。書式を書く手段（ツールバー・貼り付け・ショートカット）と、エディタでの見せ方は続く Issue。
+- CLI は変えない（`wq edit --body` に書いた文字はそのまま本文になる）。エディタでの見せ方は下の「Web UI の本文のエディタ」（Issue #114）。書式を書く手段（ツールバー・貼り付け・ショートカット）は続く Issue。
 
 ## 優先順位（2026-11-22 ユーザー判断）
 
@@ -497,7 +497,20 @@ Web UI のポート番号のような、データではなくアプリそのも�
 | CLI | argparse（2026-11-23 ユーザー判断） | 標準ライブラリなので依存が増えない |
 | Web UI | FastAPI のサーバー + ビルド工程の無い素の JS（ES モジュール）（2026-11-23 ユーザー判断） | ddviz と同じ構成。ドラッグでの並べ替えなど、画面の動きを JS で素直に書ける |
 | Markdown の表示 | サーバーで `markdown-it-py`（2026-11-29 決定。Issue #26） | CommonMark に表と取り消し線を足して使える。JS で自前に変換すると書き方の抜けと保守が残る。依存が 1 つ増えるのは受け入れる |
+| 本文のエディタ | CodeMirror 6 を esbuild で 1 つの ES モジュールにまとめ、`src/worqueue/web/static/vendor/codemirror.js` としてコミットする（2026-12-04 決定。Issue #114） | 文字を本体にするので、触っていない所を書き換えない（#112 の調査で、開いて保存しただけなら 0 行、1 文字足したらその 1 行だけ。WYSIWYG の 3 つは 37 行中 17〜19 行を書き換えた）。まとめたファイルをコミットするのは、オフラインで動き、開発・CI・`wq serve` にビルドが要らないため（ユーザーの判断。CDN は使わない） |
 
+- 本文のエディタの作り方（2026-12-04 決定。Issue #114）：リポジトリの一番上の `vendor/` に置く。出来上がり（`static/vendor/codemirror.js`）だけがパッケージに入る（`vendor/` は `.gitattributes` で `export-ignore`、`vendor/node_modules/` は `.gitignore`。出来上がりは `linguist-generated`）。
+  - `vendor/package.json`・`vendor/package-lock.json`：版を固定する。`esbuild@0.28.2`・`@codemirror/view@6.44.2`・`@codemirror/lang-markdown@6.5.3`（#112 で測った版）、`@codemirror/state@6.7.6`・`@codemirror/commands@6.11.2`・`@codemirror/language@6.13.1`（2026-12-04 時点で `lang-markdown@6.5.3` と組める最新）。上げるときは下の手順で作り直し、出来上がりを一緒にコミットする。
+  - `vendor/codemirror.js`：入り口。画面が使う名前だけを export する。言語は `markdownLanguage` だけ（HTML のブロックを外して使う。下の「Web UI の本文のエディタ」）。理由：`markdown()` は埋め込みの HTML・CSS・JS の構文解析も含み、#112 で 516 KB になった（`markdownLanguage` だけなら 341 KB）。2026-12-04 の出来上がりは 302.6 KB。
+  - 作り直す手順（Node.js と npm が要る）：
+
+    ```sh
+    cd vendor
+    npm ci
+    npx esbuild codemirror.js --bundle --format=esm --minify --target=es2022 --outfile=../src/worqueue/web/static/vendor/codemirror.js
+    ```
+
+  - 2026-12-04、この手順で作り直したファイルが、コミットしたものとバイト単位で同じことを確かめた（Issue #114）。
 - CLI と Web UI は、同じデータの読み書きの処理（タスクのファイル、`queue.md`、`data/` の自動コミット）を共有する。Web UI のサーバーが CLI を呼び出す形にはせず、`store` のパッケージを使う（下の「パッケージ構成」）。
 - Web UI からの書き込みも、CLI と同じく 1 回の操作 = 1 コミットにする。
 
@@ -601,7 +614,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 ### Web UI の詳細パネル（2026-11-29 決定。Issue #26）
 
-一覧の行・かんばんのカード・図のノードをクリックすると開く。閉じたタスク（一覧の閉じたタスクの行、かんばんの closed の列のカード、図の閉じたノード）も開く（2026-11-29 決定。Issue #29）。GitHub の issue と同じく、閲覧モードと `編集` のボタンで切り替える編集モードを持つ。理由：読みたいだけのときに入力欄が並ぶと読みにくい。表示したまま編集する形（Typora・Obsidian 風）は CodeMirror 級のエディタが要り、ライブラリを置かない決まり（上の「技術スタック」）の中では重い。本文の表だけは、表の形で直すダイアログを持つ（下の「Web UI の表のダイアログ」。2026-12-04 決定。Issue #91）。
+一覧の行・かんばんのカード・図のノードをクリックすると開く。閉じたタスク（一覧の閉じたタスクの行、かんばんの closed の列のカード、図の閉じたノード）も開く（2026-11-29 決定。Issue #29）。GitHub の issue と同じく、閲覧モードと `編集` のボタンで切り替える編集モードを持つ。理由：読みたいだけのときに入力欄が並ぶと読みにくい。閲覧モードのまま直す形（Typora 風）は持たない。編集モードの本文の欄は CodeMirror 6 のエディタで、カーソルの無い行を書式で見せる（Obsidian 風のライブプレビュー。下の「Web UI の本文のエディタ」。2026-12-04 決定。Issue #114）。本文の表だけは、表の形で直すダイアログを持つ（下の「Web UI の表のダイアログ」。2026-12-04 決定。Issue #91）。
 
 - パネルの置き方（2026-12-01 決定。Issue #77）：
   - `.detail` を `position: fixed` にし、`top: var(--detail-top)`・`right: 16px`・`bottom: 16px` に置く。幅は `width: 420px`（左右の `padding: 12px`・`border: 1px` で外の幅 446px。上の `padding` は `0` で、見出しの行が自分で持つ。下の「見出しの行」の「スクロールで残す」）。中身が高さを越えたらパネルの中でスクロールする（`overflow-y: auto`・`overscroll-behavior: contain`）。`background: Canvas`、`box-shadow: 0 4px 12px rgb(0 0 0 / 20%)`（`.menu-body` と同じ影。どの見方でも付ける）。
@@ -658,17 +671,18 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
   - `保存`：成功したら読み直して閲覧モード。何も変わっていなければ押せない（下の「詳細パネルの未保存の変更」。2026-11-29 決定。Issue #32）。400 なら編集モードのまま入力を残す（読み直さない）。409 なら読み直す（閲覧モードに戻り、入力は捨てる。確認は出さない。サーバーが断った後なので）。
   - 未保存の変更があるまま別のタスクを開く・閉じる・`キャンセル` する・見方を切り替える（2026-11-30 決定。Issue #60）と、先に確認を出す（下の「詳細パネルの未保存の変更」）。
-  - 本文の欄の表のボタン（2026-12-04 決定。Issue #91。`js/bodytables.js` の `wireBodyTables`）：本文の欄は `<div class="wide body-field">` に、見出しの行（`<label for="edit-body">本文</label>` と、その右の `<button id="edit-table" type="button" class="icon-button" aria-label="表を挿入・編集" title="表を挿入・編集">`）と `<textarea id="edit-body">` を縦に並べる。アイコンは表の形（角の丸い四角に、見出しの下の横線 1 本と縦線 2 本）。文字の `表を挿入` のボタンは置かない（ユーザーの判断）。編集モードと下書きのどちらでも使える。
-    - 押すと：本文の欄の文字と、カーソルの行（`selectionStart` より前の `\n` の数）を取り、`POST /api/markdown/tables` に送る（エラーはエラーの帯）。応答を受けたときに欄の文字が変わっていれば何もしない。
-    - カーソルが一番外側の表の中なら、その行でダイアログを開く。`OK` で変わっていれば、その行の範囲を書き戻した行に置き換え（`setRangeText`。カーソルは表の末尾）、`input` のイベントを出す（`保存` の色と未保存の変更が描き直され、`本文` の変更になる）。保存はしない。変わっていなければ何もしない（手で揃えた表を、開いただけで書き換えない）。
+  - 本文の欄の表のボタン（2026-12-04 決定。Issue #91。`js/bodytables.js` の `wireBodyTables`）：本文の欄は `<div class="wide body-field">` に、見出しの行（`<span id="edit-body-label">本文</span>` と、その右の `<button id="edit-table" type="button" class="icon-button" aria-label="表を挿入・編集" title="表を挿入・編集">`）と本文のエディタ（`<div id="edit-body" class="body-editor">`。下の「Web UI の本文のエディタ」）を縦に並べる。アイコンは表の形（角の丸い四角に、見出しの下の横線 1 本と縦線 2 本）。文字の `表を挿入` のボタンは置かない（ユーザーの判断）。編集モードと下書きのどちらでも使える。
+    - 押すと：本文の欄の文字（エディタの `value`）と、カーソルの行（`selection.from` より前の `\n` の数）を取り、`POST /api/markdown/tables` に送る（エラーはエラーの帯）。応答を受けたときに欄の文字が変わっていれば何もしない。
+    - カーソルが一番外側の表の中なら、その行でダイアログを開く。`OK` で変わっていれば、その行の範囲を書き戻した行に置き換え（エディタの `replace`。取り消せる 1 回の編集。カーソルは表の末尾）、`input` のイベントが出る（`保存` の色と未保存の変更が描き直され、`本文` の変更になる）。保存はしない。変わっていなければ何もしない（手で揃えた表を、開いただけで書き換えない）。
     - カーソルが箇条書き・引用の中の表なら、エラーの帯に `箇条書き・引用の中の表はダイアログで編集できません` を出し、ダイアログは開かない。理由：字下げや `>` を外して付け直す処理が要らず単純（ユーザーの判断）。ボタンを押せなくするには、カーソルが動くたびに範囲を問い合わせることになるので、押したときに断る。
-    - 表の外なら、新しい表でダイアログを開き、`OK` で（変わっていなくても）入れて `input` のイベントを出す。入れる位置：カーソルの行が空白だけならその行に置き換え、そうでなければその行の後。表の直前・直後の行があって空白だけでなければ、空行を 1 つ挟む（例：`メモ` の行にカーソルがあり次の行が `続き` なら `メモ\n\n<表>\n\n続き`。本文が空なら表だけ）。
+    - 表の外なら、新しい表でダイアログを開き、`OK` で（変わっていなくても）`replace` で入れる（`input` のイベントが出る）。入れる位置：カーソルの行が空白だけならその行に置き換え、そうでなければその行の後。表の直前・直後の行があって空白だけでなければ、空行を 1 つ挟む（例：`メモ` の行にカーソルがあり次の行が `続き` なら `メモ\n\n<表>\n\n続き`。本文が空なら表だけ）。
     - ダイアログが開いている間に欄の文字が変わっていれば（フォームが初期化されたなど）、`OK` でも何もしない。
   - 本文の画像（2026-12-02 決定。Issue #83。上の「本文の画像」。`js/images.js` の `createImageInput`）：本文の欄（`#edit-body`。編集モードと下書き。空の下書きも）に、画像を貼り付けかドロップで入れる（ボタンは足さない）。
-    - `paste`：`clipboardData.files` に対象の型（`image/png`・`image/jpeg`・`image/gif`・`image/webp`）の画像があれば、既定の貼り付けを止めて仮の参照 `![](pending-image:<番号>)`（alt は空）を入れる。画像が無い貼り付け（文字など）は今のまま。
-    - `dragover`・`drop`：ファイルを含むドラッグ（`dataTransfer.types` に `Files`）では、既定の動き（ブラウザがファイルを開く）を止める。対象の型の画像は仮の参照 `![<ファイル名から最後の . 以降を除いたもの>](pending-image:<番号>)` を入れ（alt の中の `\`・`[`・`]`・`*`・`_`・`` ` ``・`~`・`&`・`<` はバックスラッシュでエスケープする。理由：角括弧などを含む名前で、画像にならない・alt が名前と変わるのを防ぐ。PR #86 のレビュー）、対象外のファイルはエラーの帯に `画像は PNG・JPEG・GIF・WebP にしてください: <ファイル名>` を出して入れない。文字のドラッグは今のまま。
+    - `paste`・`dragover`・`drop` はエディタの `EditorView.domEventHandlers` で受ける（`addExtension` で足す。画像を扱ったときは `true` を返し、エディタ自身の扱いに渡さない）。
+    - `paste`：`clipboardData.files` に対象の型（`image/png`・`image/jpeg`・`image/gif`・`image/webp`）の画像があれば、既定の貼り付けを止めて仮の参照 `![](pending-image:<番号>)`（alt は空）を入れる。画像が無い貼り付け（文字など）はエディタに任せる（文字が入る）。
+    - `dragover`・`drop`：ファイルを含むドラッグ（`dataTransfer.types` に `Files`）では、既定の動き（ブラウザがファイルを開く）を止める。対象の型の画像は仮の参照 `![<ファイル名から最後の . 以降を除いたもの>](pending-image:<番号>)` を入れ（alt の中の `\`・`[`・`]`・`*`・`_`・`` ` ``・`~`・`&`・`<` はバックスラッシュでエスケープする。理由：角括弧などを含む名前で、画像にならない・alt が名前と変わるのを防ぐ。PR #86 のレビュー）、対象外のファイルはエラーの帯に `画像は PNG・JPEG・GIF・WebP にしてください: <ファイル名>` を出して入れない。文字のドラッグはエディタに任せる。
     - 10MB を超えるものは入れず、エラーの帯に `画像が大きすぎます（10MB まで）: <ファイル名か「貼り付けた画像」>` を出す。
-    - 1 回に複数の画像を入れたら、仮の参照を `\n` でつなぐ。ファイルを base64 に読み終えてから、仮の参照を今の選択の位置に入れ（選択は置き換える。`setRangeText`）、`input` のイベントを出す（`保存` の色と未保存の変更が今の決まりで描き直され、`本文` の変更になる）。読む間にフォームを初期化したら入れない。
+    - 1 回に複数の画像を入れたら、仮の参照を `\n` でつなぐ。ファイルを base64 に読み終えてから、仮の参照を今の選択の位置に入れ（選択は置き換える。エディタの `replace`）、`input` のイベントが出る（`保存` の色と未保存の変更が今の決まりで描き直され、`本文` の変更になる）。読む間にフォームを初期化したら入れない。
     - 番号から base64 への対応は `createImageInput` が持つ。番号は `1` から始まり、編集のフォームを初期化するたび（`fillForm`：開く・下書きを開く・`追加`・`キャンセル`・書き込みが成功した後の読み直し・409 の読み直し）に対応を捨てて 1 に戻る。400 のときは入力と一緒に残す。
     - `保存`（`PATCH`）は、本文を送るときに、本文に `](pending-image:<番号>)` がある画像だけを `images` に入れる（無ければ `images` を送らない）。`作成`（`POST`）も同じ。
 - 履歴（`<div id="history" class="markdown">`）：`GET /api/tasks/{id}` の `history_html`。その下に履歴の追記のフォーム（履歴の折り畳みの中）と、閉じる・開き直すの操作（折り畳みの外）。履歴・追記・閉じる・開き直すは閲覧モードでも編集モードでも出す（読みながら追記・閉じられるように）。履歴の追記は閉じたタスクにもできる（`wq log` と同じ）。
@@ -700,7 +714,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 表：`display: block; width: max-content; max-width: 100%; overflow: auto;` で、パネルより広い表はその表だけが横にスクロールする（GitHub と同じ。2026-12-04 決定。Issue #91）。`th`・`td` は `min-width: 5em`（理由：日本語はどの 2 文字の間でも折り返せるので、これが無いと列の多い表は横にスクロールせず、セルが 1〜2 文字の幅に潰れる。2026-12-04 確認：8 列の表で `scrollWidth` と `clientWidth` が同じだった）。`th` は `font-weight: 600`、`th`・`td` は `padding: 6px 13px` と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
   - 画像：`max-width: 100%`。リンクの色は `light-dark(#0969da, #4493f8)`。
   - アラート：`.markdown-alert` は `padding: 8px 16px` と左の線 `0.25em solid <種類の色>`、見出し（`.markdown-alert-title`）は `display: flex`・`align-items: center`・`gap: 8px`・`font-weight: 500`・`line-height: 1`・`margin-bottom: 4px`・種類の色、アイコンは 16×16。中の最初と最後の子の外側の余白は 0。種類の色（明るい配色, 暗い配色。GitHub と同じ）：note `#0969da, #4493f8`、tip `#1a7f37, #3fb950`、important `#8250df, #ab7df8`、warning `#9a6700, #d29922`、caution `#d1242f, #f85149`。
-- 表示したまま編集するエディタ、編集中の Markdown のプレビューは持たない。
+- 閲覧モードのまま直す形は持たない。編集モードの本文の欄の見せ方は下の「Web UI の本文のエディタ」。
 
 詳細パネルのバケット（2026-12-04 決定。Issue #109。`js/detail.js`）：
 
@@ -783,11 +797,65 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 詳細パネルの書き込み（`保存`・`作成`・`追記`・`完了にする`・`中止にする`・`開き直す`・本文のチェックボックス）：成功でも 409 でも、未保存の変更の有無にかかわらずパネルを読み直す（`作成` だけは `reloadUnlessUnsaved`。上の「詳細パネルの下書きと `⋯` のメニュー」）（消える入力は書き込みの前に確認している。409 はサーバーが断った後なので確認しない）。
 - 入力の自動保存・下書きの保存、`beforeunload` の確認の見た目は持たない。
 
+### Web UI の本文のエディタ（2026-12-04 決定。Issue #114）
+
+編集モードと下書きの本文の欄は、CodeMirror 6 のエディタ（`js/bodyeditor.js`）。中身は Markdown の文字のまま持ち、カーソルの無い行では記号とタグを隠して書式で見せる（`js/livepreview.js`。Obsidian 風のライブプレビュー。ユーザーの判断）。保存する本文は、触った所以外 1 文字も変わらない（触っていない所の書き方が変わるのは許さない。ユーザーの判断）。
+
+- 理由：#112 の調査で、ライブラリを入れる候補のうち「触っていない所を書き換えない」を満たしたのは CodeMirror 6 だけだった（上の「技術スタック」）。本文が文字のままなので、仮の画像の参照、行で表を探す表のダイアログ、`changedFields` の比べ方はそのまま使える。
+- `createBodyEditor(host, { label })`：`host`（`<div id="edit-body" class="body-editor">`）の中に `EditorView` を作り、次を返す。`label` は欄の名前の要素の ID（`edit-body-label`）。
+  - `value`（取得）：今の文字（`state.doc.toString()`）。
+  - `setValue(text)`：文字を入れ替え、取り消しの履歴を捨てる（`EditorState` を作り直す）。`input` のイベントは出さない（フォームの初期化で、未保存の変更にしない）。
+  - `selection`：`{from, to}`（文字の位置。`<textarea>` の `selectionStart`・`selectionEnd` と同じ数え方）。
+  - `replace(from, to, text, selection?)`：その範囲を置き換える 1 回の編集（取り消せる）。`selection`（`{from, to}`）が無ければカーソルを入れた文字の後ろに置く。
+  - `focus()`、`view`（`EditorView`。続く Issue のツールバーと貼り付けが使う）、`addExtension(extension)`（拡張を足す。`setValue` の後も残る。本文の画像の `domEventHandlers` が使う）。
+- 拡張：`history()`、`keymap.of([...defaultKeymap, ...historyKeymap])`、`new LanguageSupport(<Markdown の言語>)`、`EditorView.lineWrapping`、ライブプレビュー、`contentAttributes`（`aria-labelledby="edit-body-label"`・`aria-multiline="true"`）。
+  - `Tab` は奪わない（今の `<textarea>` と同じく次の欄へ移る）。理由：箇条書きの行での字下げは、続く Issue のショートカットで足す。
+- 文字が変わる編集のたびに、`host` で `new Event("input", {bubbles: true})` を出す（`#edit-form` が受けて `保存` の色と未保存の変更を描き直す）。`setValue` では出さない。
+- `js/detail.js`：フォームの本文は `value`・`setValue` で読み書きする。開いたときの値（`current.initial.body`）はサーバーの `body` のまま。エディタは文字を書き換えないので、開いただけで未保存にならない。
+- 見た目（`app.css`。`light-dark()` で両方の配色）：
+  - 枠は `<textarea>` の既定に合わせる（`1px solid light-dark(#767676, #858585)`・`border-radius: 2px`・背景 `Field`・文字 `FieldText`）。余白は CodeMirror の既定（行の上下 4px、左 6px）。
+  - 文字はパネルの 12px の `system-ui`（等幅にしない）、`line-height: 1.4`。
+  - 高さは中身に合わせて伸び、最小は 6 行分（`.cm-content` の `min-height: calc(6lh + 8px)`。今の `rows="6"`）。中はスクロールせず、パネルがスクロールする。理由：スクロールする所が 1 つの方が、長い本文でも迷わない。
+  - フォーカスの枠は入力欄と同じ（`.body-editor:focus-within` に `outline: -webkit-focus-ring-color auto 1px`）。CodeMirror の既定の点線の枠は消す。
+  - CodeMirror の既定の見た目（`style-mod` が `app.css` の後に足す、クラス 2 つの規則）より強くするため、上書きする規則はクラスを 3 つにする。
+- Markdown の色（`--markdown-rule`・`--markdown-stripe`・`--markdown-code`・`--markdown-link`）は、`.markdown` と `.body-editor` の両方に効く 1 つの規則で決める（閲覧モードとライブプレビューで同じ色）。
+
+#### ライブプレビュー（`js/livepreview.js`。`ViewPlugin` のデコレーション）
+
+- 対象は、カーソルも選択も掛かっていない行。エディタにフォーカスがあるとき、カーソルや選択がある行には何も掛けない（記号を隠さない、部品にしない、書式も付けない）。IME の変換はカーソルのある行で行われるので、変換中の文字に飾りは掛からない。フォーカスが無いときは、すべての行を書式で見せる（開いた直後も）。
+- 構文は `syntaxTree` の Markdown の木で読む。言語は `markdownLanguage`（CommonMark と GFM）から HTML のブロックを外したもの（`new Language(markdownLanguage.data, markdownLanguage.parser.configure({ remove: ["HTMLBlock"] }), [], "markdown")`）。
+  - 理由：サーバーは生の HTML を読まない（`html: False`）ので、`<u>` だけの行も段落の一部として対を決める。HTML のブロックがあると、`<u>
+下線
+</u>` が CodeMirror では HTML のブロックになり、タグが見えたまま書式も付かなかった（PR #122 のレビューで確認）。コメント（`<!-- -->`）の行も段落の文字になる（サーバーと同じ）。`render_markdown` と同じく CommonMark の決まりで、記号のすぐ外の `**` は強調にならない（記号が見えたまま）。描き直すのは、文字・選択・フォーカス・見えている範囲・構文の木が変わったとき。見えている範囲（`viewport`）だけを読む。
+
+| 書き方 | カーソルの無い行での見せ方 |
+|---|---|
+| `**a**`・`__a__` | 記号を隠し、太字（`.cm-md-strong`。`font-weight: bold`） |
+| `*a*`・`_a_` | 記号を隠し、斜体（`.cm-md-em`） |
+| `~~a~~` | 記号を隠し、取り消し線（`.cm-md-strike`） |
+| `` `a` `` | 記号を隠し、`.markdown code` と同じ背景・等幅（`.cm-md-code`） |
+| `# a`〜`###### a` | `#` と続く空白（閉じの `#` とその前の空白も）を隠し、行に `.cm-md-h<n>`。`.markdown` の見出しと同じ大きさの比（h1 20/14・h2 18/14・h3 16/14・h4 14/14・h5 と h6 13/14 の `em`、h6 は `var(--muted)`）と `font-weight: 600` |
+| `<u>`・`<b>`・`<i>`・`<s>` と色の `span`（上の「本文の書式（下線・色）」の形で、対になるもの） | タグを隠し、下線（`.cm-md-underline`）・太字・斜体・取り消し線・色（`style` に `<property>: light-dark(<light>, <dark>)`） |
+| タスクリストの `[ ]`・`[x]`・`[X]` | チェックボックスの部品（`input.cm-md-checkbox`）。押すと、その 3 文字を `[x]`・`[ ]` に置き換える編集（取り消せる。保存はしない。未保存の変更になる）。押してもカーソルは動かない（`mousedown` を止める） |
+| リンク `[a](url)` | 文字は `.markdown a` の色（`.cm-md-link`）。`[`・`](url)` は見えたまま（`.cm-md-link-mark`。`var(--muted)`） |
+| ```` ``` ````・`~~~` のコードブロックの行 | 等幅と `.markdown pre` の背景（行に `.cm-md-code-block`。記号は見えたまま） |
+
+- 書式のタグの対の決まりは、サーバー（`web/markdown.py`）と同じにする。木の `HTMLTag` のうち `FORMAT_TAG`（サーバーの `_FORMAT_TAG` と同じ形。`i` のフラグだけで `u` のフラグを付けないので、ASCII の文字だけで大文字・小文字を同じとみなす）に合うものを、1 つの段落（タスクリストの項目は `Task`）・見出しの中で左から対にする。閉じのタグは、いま一番内側で開いているタグと同じ要素のときだけ対にする。色は `palette.json` の `light` の値だけ（`js/palette.js` から読む）。対にならないもの・パレットに無い色は文字のまま見せる。画像の中のタグは見ない。
+- 見せないもの（文字のまま）：表（中の強調やタグも）、画像、アラート・引用の枠と `>`、区切り線、書式のタグでない HTML、箇条書きの記号。表は表のダイアログで直す。
+- 隠すのは見た目だけで、文字（`value`）は変えない。
+- `js/palette.js`：`/static/palette.json` を JSON モジュールとして読み（`import palette from "../palette.json" with { type: "json" }`）、`COLUMNS`・`TEXT_COLORS`・`BACKGROUND_COLORS` を出す。
+  - 理由：Issue #114 は top-level `await` の `fetch` としていたが、`await` するモジュールがあると、ページのモジュールの実行が `load` のイベントの後になる。E2E の `test_only_the_latest_read_of_the_buckets_is_drawn` が、`goto` の後のハッシュの変更より前にアプリが動いている前提で、1 回の読み込みしか起きずに時々落ちた（2026-12-04、Chrome で確認。その 1 件だけで 3 回中 1 回落ち、所要は 4.5〜9 秒。main では 5 回とも 1.7 秒前後で通り、JSON モジュールに変えると 6 回とも 1.7 秒前後で通った）。JSON モジュールならモジュールの読み込みに含まれ、アプリの始まりは前と同じ時点になる。
+
+#### E2E での本文の欄の読み書き
+
+- `tests/e2e/conftest.py` の fixture：`body_text`（`page.evaluate` で `/static/vendor/codemirror.js` を `import` し、`EditorView.findFromDOM(<#edit-body の .cm-editor>)` の `state.doc.toString()` を読む）、`expect_body`（その文字になるまで待つ）、`fill_body`、`put_body_cursor`（フォーカスして `dispatch` でカーソルを置く）。本番のコードに試験用の口は足さない。
+- `fill_body` は、エディタのキー（`Ctrl+A`・`Delete`）で消してから `keyboard.insert_text` で入れる。理由：複数の行を選んだ上に Playwright で文字を打つ（`fill`・`keyboard.type`・`insert_text`）と、文字の後ろに空の行が残った。拡張を付けない素の CodeMirror の `EditorView` でも同じだった（2026-12-04、Playwright 1.65.2 と Chrome で確認。Issue #114）。人の打鍵で起きるかは確かめていない。
+
 ### Web UI の表のダイアログ（2026-12-04 決定。Issue #91）
 
 本文の一番外側の表を、表の形のまま挿入・編集するダイアログ。入口は、編集モードの本文の欄の表のボタンと、閲覧モードの表の編集のボタン（上の「Web UI の詳細パネル」）。
 
-- 理由：等幅でない本文の欄で `| a | b |` の形を手で打ち、行や列を足したり並べ替えたりするのが面倒（ユーザーの要望）。表のまま直せるエディタ（WYSIWYG）のライブラリは入れない。保存のたびに編集していない箇所まで Markdown の書き方が変わりうること、画像の貼り付け・未保存の変更・チェックボックスが `<textarea>` の文字を前提にしていることが理由。CodeMirror でも、表を表で見せる部分は自作になる。
+- 理由：等幅でない本文の欄で `| a | b |` の形を手で打ち、行や列を足したり並べ替えたりするのが面倒（ユーザーの要望）。表のまま直せるエディタ（WYSIWYG）のライブラリは入れない。保存のたびに編集していない箇所まで Markdown の書き方が変わりうること、画像の貼り付け・未保存の変更・チェックボックスが、文字を本体にする本文の欄（CodeMirror 6 のエディタ。上の「Web UI の本文のエディタ」）を前提にしていることが理由。CodeMirror でも、表を表で見せる部分は自作になる（ライブプレビューは表を文字のまま見せる）。
 - 対象は一番外側の表だけ。表の位置を本文の中で動かすこと、セルの中の太字などを見た目どおりに出すこと、タブ区切りの貼り付けを表にすることは持たない。
 
 #### 表のモデル（`js/table.js`）
@@ -1905,7 +1973,7 @@ src/worqueue/
     markdown.py    本文と履歴の Markdown を詳細パネルと同じに読む（render_markdown で HTML に。タスクリスト・アラート・表のセルの改行・書式のタグも。table_ranges で表の行の範囲）
     palette.py     本文の書式の色の一覧（static/palette.json）を読む（文字色と背景色の light → dark の辞書 TEXT_COLORS・BACKGROUND_COLORS）
     opener.py      タスクとラベルのローカルのリンクをこの PC で開く（open_link の確かめ、Opener と本物の SystemOpener）
-    static/        index.html、app.css、favicon.svg（タブのアイコン）、palette.json（本文の書式の色の一覧。サーバーと画面が読む）、js/（素の ES モジュール。ビルド工程・npm・CDN なし）
+    static/        index.html、app.css、favicon.svg（タブのアイコン）、palette.json（本文の書式の色の一覧。サーバーと画面が読む）、js/（素の ES モジュール。ビルド工程・npm・CDN なし）、vendor/（ビルド済みのライブラリ。上の「技術スタック」）
       js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、書き込みのエラーと読み直し
       js/api.js    fetch の呼び出しとエラー
       js/status.js タスクの状態（開いている状態 todo・doing・waiting と閉じた状態 done・canceled）と、その出し方（印と見出し）
@@ -1936,6 +2004,10 @@ src/worqueue/
       js/table.js  表のダイアログが直す表のモデル（Markdown の行との読み書き、行・列の操作、本文の中の置き換えと挿入の位置）
       js/tabledialog.js 表のダイアログ（セルの格子、端の ＋、つまみのメニューとドラッグ、Tab、閉じる前の確認）
       js/bodytables.js 本文の表のダイアログの入口（本文の欄の表のボタン、閲覧モードの表の編集のボタン）
+      js/bodyeditor.js 本文の欄のエディタ（CodeMirror 6。値・選択・置き換えの口、input のイベント）
+      js/livepreview.js 本文のエディタのライブプレビュー（カーソルの無い行で記号とタグを隠し、書式とチェックボックスで見せる）
+      js/palette.js 本文の書式の色の一覧（static/palette.json）を読む（COLUMNS・TEXT_COLORS・BACKGROUND_COLORS）
+      vendor/codemirror.js CodeMirror 6 を esbuild でまとめたもの（リポジトリの vendor/ から作る。手で直さない）
 ```
 
 - `store` と `web` は `cli` を import しない。`tests/test_layers.py` が、ソースの import 文（`ast`）でこの向きを確かめる。

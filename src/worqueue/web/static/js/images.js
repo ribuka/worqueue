@@ -2,6 +2,7 @@
 // pending references (`![<alt>](pending-image:<number>)`), keeping their content in base64 until the body is sent
 // with them, and shows an image of the body or the history shown to read in the image viewer when it is clicked.
 
+import { EditorView } from "../vendor/codemirror.js";
 import { openImageViewer } from "./imageviewer.js";
 
 // The types of images the body takes (the server checks the content too).
@@ -38,13 +39,13 @@ function readBase64(file) {
   });
 }
 
-// Wires the body field `textarea`: an image pasted (from the clipboard's files) or dropped is put at its selection
-// as a pending reference (several joined by "\n"), then an `input` event is sent (the form draws its changes). A
-// paste or a drag without files is left to the browser; a dropped file of another type, or an image larger than
-// 10MB, is not put and its error is shown by `showError(message)`. Returns {reset(), sent(body)}: reset() forgets
+// Wires the body field `editor` (bodyeditor.js): an image pasted (from the clipboard's files) or dropped is put at its
+// selection as a pending reference (several joined by "\n"), which sends an `input` event (the form draws its
+// changes). A paste or a drag without files is left to the editor; a dropped file of another type, or an image larger
+// than 10MB, is not put and its error is shown by `showError(message)`. Returns {reset(), sent(body)}: reset() forgets
 // the images (the numbers start from 1 again; call it when the form is filled), and sent(body) returns those `body`
 // refers to as `images` takes them ([{id, data}]).
-export function createImageInput(textarea, showError) {
+export function createImageInput(editor, showError) {
   let images = new Map(); // number (a string) → content in base64
   let next = 1;
   // Counts the resets: images read for an earlier form are dropped.
@@ -77,26 +78,35 @@ export function createImageInput(textarea, showError) {
       images.set(id, contents[i]);
       return `![${alt}${pendingReference(id)}`;
     });
-    textarea.setRangeText(references.join("\n"), textarea.selectionStart, textarea.selectionEnd, "end");
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    const { from, to } = editor.selection;
+    editor.replace(from, to, references.join("\n"));
   }
 
-  textarea.addEventListener("paste", (event) => {
-    const files = [...(event.clipboardData?.files ?? [])].filter((file) => IMAGE_TYPES.includes(file.type));
-    if (files.length === 0) return;
-    event.preventDefault();
-    put(files.map((file) => ({ file, alt: "", name: PASTED_NAME })));
-  });
-  // A drag of files would otherwise make the browser open them in place of the page.
+  // A drag of files would otherwise make the browser open them in place of the page. A handler that returns true
+  // keeps the event from the editor's own handling.
   const hasFiles = (event) => event.dataTransfer?.types.includes("Files") ?? false;
-  textarea.addEventListener("dragover", (event) => {
-    if (hasFiles(event)) event.preventDefault();
-  });
-  textarea.addEventListener("drop", (event) => {
-    if (!hasFiles(event)) return;
-    event.preventDefault();
-    put([...event.dataTransfer.files].map((file) => ({ file, alt: altOf(file.name), name: file.name })));
-  });
+  editor.addExtension(
+    EditorView.domEventHandlers({
+      paste(event) {
+        const files = [...(event.clipboardData?.files ?? [])].filter((file) => IMAGE_TYPES.includes(file.type));
+        if (files.length === 0) return false;
+        event.preventDefault();
+        put(files.map((file) => ({ file, alt: "", name: PASTED_NAME })));
+        return true;
+      },
+      dragover(event) {
+        if (!hasFiles(event)) return false;
+        event.preventDefault();
+        return true;
+      },
+      drop(event) {
+        if (!hasFiles(event)) return false;
+        event.preventDefault();
+        put([...event.dataTransfer.files].map((file) => ({ file, alt: altOf(file.name), name: file.name })));
+        return true;
+      },
+    }),
+  );
 
   return {
     reset() {
