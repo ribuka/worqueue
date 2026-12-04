@@ -6,3 +6,5 @@
 /CLAUDE.md export-ignore
 /tests/ export-ignore
 /.gitattributes export-ignore
+/vendor/ export-ignore
+src/worqueue/web/static/vendor/** linguist-generated

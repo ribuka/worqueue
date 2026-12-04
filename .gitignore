@@ -26,3 +26,6 @@ wheels/
 
 # local overrides of config/settings.toml (not tracked; a worktree links to the main checkout's)
 /config/settings.local.toml
+
+# node packages of vendor/ (the build of static/vendor/codemirror.js)
+vendor/node_modules/
