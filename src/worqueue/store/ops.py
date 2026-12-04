@@ -33,6 +33,7 @@ from worqueue.store.task import (
     HISTORY_HEADING,
     KINDS,
     MY_ASSIGNEE,
+    NO_BUCKET,
     OPEN_STATUSES,
     STATUSES,
     Link,
@@ -40,6 +41,7 @@ from worqueue.store.task import (
     all_tasks,
     append_history,
     body_of,
+    check_bucket,
     check_link,
     checked_labels,
     checked_links,
@@ -66,6 +68,8 @@ class NewTask:
         ``manage`` or ``implement``.
     assignee : str
         ``me`` or a member's name.
+    bucket : str or None
+        Bucket name, checked as ``check_bucket`` does. None for none.
     due : date or None
         Due date.
     depends_on : tuple of int
@@ -88,6 +92,7 @@ class NewTask:
     title: str
     kind: str
     assignee: str = MY_ASSIGNEE
+    bucket: str | None = None
     due: date | None = None
     depends_on: tuple[int, ...] = ()
     labels: tuple[str, ...] = ()
@@ -122,12 +127,13 @@ def add_task(
     Raises
     ------
     WorqueueError
-        If the title, a label, or a link is invalid, a dependency or the task it is based on
+        If the title, the bucket, a label, or a link is invalid, a dependency or the task it is based on
         does not exist, an image the body refers to is invalid, data/ is malformed, git is
         unusable, the lock is not acquired, or the commit fails.
     """
     title = _one_line("タイトル", new.title)
     assignee = _one_line("担当", new.assignee)
+    bucket = None if new.bucket is None else check_bucket(new.bucket)
     labels = checked_labels(new.labels)
     links = checked_links(new.links)
     if new.kind not in KINDS:
@@ -150,6 +156,7 @@ def add_task(
             status=new.status,
             kind=new.kind,
             assignee=assignee,
+            bucket=bucket,
             due=new.due,
             depends_on=depends_on,
             labels=labels,
@@ -231,6 +238,10 @@ class TaskFilter:
         Labels the task must all have.
     assignee : str or None
         The exact assignee.
+    bucket : str or None
+        The exact bucket.
+    no_bucket : bool
+        The task must have no bucket. Not with ``bucket``.
     kind : str or None
         The kind.
     status : str or None
@@ -241,6 +252,8 @@ class TaskFilter:
 
     labels: tuple[str, ...] = ()
     assignee: str | None = None
+    bucket: str | None = None
+    no_bucket: bool = False
     kind: str | None = None
     status: str | None = None
     search: str | None = None
@@ -256,12 +269,15 @@ class TaskFilter:
         Returns
         -------
         bool
-            True if it has all ``labels``, equals each of ``assignee``, ``kind``,
-            and ``status`` given, and its title holds ``search`` (if given).
+            True if it has all ``labels``, equals each of ``assignee``, ``bucket``,
+            ``kind``, and ``status`` given, has no bucket if ``no_bucket``, and its
+            title holds ``search`` (if given).
         """
         return (
             all(label in task.labels for label in self.labels)
             and self.assignee in (None, task.assignee)
+            and self.bucket in (None, task.bucket)
+            and not (self.no_bucket and task.bucket is not None)
             and self.kind in (None, task.kind)
             and self.status in (None, task.status)
             and (self.search is None or self.search.casefold() in task.title.casefold())
@@ -271,6 +287,7 @@ class TaskFilter:
 def checked_filter(
     labels: tuple[str, ...] = (),
     assignee: str | None = None,
+    bucket: str | None = None,
     kind: str | None = None,
     status: str | None = None,
     search: str | None = None,
@@ -283,6 +300,9 @@ def checked_filter(
         Labels. Surrounding whitespace is removed.
     assignee : str or None
         Assignee. Surrounding whitespace is removed.
+    bucket : str or None
+        Bucket. Surrounding whitespace is removed; ``None`` (the text) means
+        the tasks without a bucket.
     kind : str or None
         One of ``KINDS``.
     status : str or None
@@ -298,16 +318,19 @@ def checked_filter(
     Raises
     ------
     WorqueueError
-        If a label, the assignee, or the search text is empty after stripping, or
+        If a label, the assignee, the bucket, or the search text is empty after stripping, or
         the kind or status is not one of its values.
     """
     if kind is not None and kind not in KINDS:
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {kind}")
     if status is not None and status not in STATUSES:
         raise WorqueueError(f"状態は {', '.join(STATUSES)} のどれかにしてください: {status}")
+    bucket = None if bucket is None else _filled("バケット", bucket)
     return TaskFilter(
         labels=tuple(_filled("ラベル", label) for label in labels),
         assignee=None if assignee is None else _filled("担当", assignee),
+        bucket=None if bucket == NO_BUCKET else bucket,
+        no_bucket=bucket == NO_BUCKET,
         kind=kind,
         status=status,
         search=None if search is None else _filled("検索の文字", search),
@@ -705,6 +728,10 @@ class TaskEdit:
         New kind, one of ``KINDS``.
     assignee : str or None
         New assignee. Surrounding whitespace is removed.
+    bucket : str or None
+        New bucket, checked as ``check_bucket`` does.
+    clear_bucket : bool
+        Remove the bucket. Not with ``bucket``.
     due : date or None
         New due date.
     clear_due : bool
@@ -757,6 +784,8 @@ class TaskEdit:
     status: str | None = None
     kind: str | None = None
     assignee: str | None = None
+    bucket: str | None = None
+    clear_bucket: bool = False
     due: date | None = None
     clear_due: bool = False
     add_depends_on: tuple[int, ...] = ()
@@ -775,7 +804,7 @@ class TaskEdit:
     images: tuple[NewImage, ...] = ()
 
 
-EDIT_FIELDS = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "links", "body")
+EDIT_FIELDS = ("title", "status", "kind", "assignee", "bucket", "due", "depends_on", "labels", "links", "body")
 
 
 @dataclass(frozen=True)
@@ -802,11 +831,14 @@ class EditResult:
     description: str
 # Fields whose change is written without the values before and after: long, and kept in data/'s git.
 _UNDESCRIBED_FIELDS = {"links": "リンクを変更", "body": "本文を変更"}
+# How a field written with its values shows no value, when not ``なし``: no bucket is shown as ``None``.
+_NONE_TEXTS = {"bucket": NO_BUCKET}
 _FIELD_LABELS = {
     "title": "タイトル",
     "status": "状態",
     "kind": "種別",
     "assignee": "担当",
+    "bucket": "バケット",
     "due": "期限",
     "depends_on": "依存先",
     "labels": "ラベル",
@@ -865,7 +897,7 @@ def edit_task(
         unusable, the lock is not acquired, or the commit fails.
         ``StaleError`` (a subclass) if a file of ``expected`` changed.
     ValueError
-        If ``edit`` sets both ``due`` and ``clear_due``, both ``remove_depends_on``
+        If ``edit`` sets both ``bucket`` and ``clear_bucket``, both ``due`` and ``clear_due``, both ``remove_depends_on``
         and ``clear_depends_on``, or ``depends_on`` with another dependency option,
         or the same for the labels or the links.
     """
@@ -873,6 +905,7 @@ def edit_task(
         edit,
         title=_optional_one_line("タイトル", edit.title),
         assignee=_optional_one_line("担当", edit.assignee),
+        bucket=None if edit.bucket is None else check_bucket(edit.bucket),
         add_labels=checked_labels(edit.add_labels),
         remove_labels=checked_labels(edit.remove_labels),
         labels=None if edit.labels is None else checked_labels(edit.labels),
@@ -932,6 +965,8 @@ def _checked_body(body: str | None) -> str | None:
 
 def _check_edit_options(edit: TaskEdit) -> None:
     """Raise if ``edit`` has an invalid status or kind, or contradicting options."""
+    if edit.bucket is not None and edit.clear_bucket:
+        raise ValueError("cannot set both bucket and clear_bucket")
     if edit.due is not None and edit.clear_due:
         raise ValueError("cannot set both due and clear_due")
     check_list_options(
@@ -997,6 +1032,7 @@ def _edited(task: Task, edit: TaskEdit) -> Task:
         status=task.status if edit.status is None else edit.status,
         kind=task.kind if edit.kind is None else edit.kind,
         assignee=task.assignee if edit.assignee is None else edit.assignee,
+        bucket=None if edit.clear_bucket else task.bucket if edit.bucket is None else edit.bucket,
         due=None if edit.clear_due else task.due if edit.due is None else edit.due,
         depends_on=edited_list(task.depends_on, _dependency_change(edit)),
         labels=edited_list(task.labels, _label_change(edit)),
@@ -1025,13 +1061,16 @@ def _describe_change(name: str, before: Task, after: Task) -> str:
     """Return how one field changed, as written in the history and the commit message."""
     if name in _UNDESCRIBED_FIELDS:
         return _UNDESCRIBED_FIELDS[name]
-    return f"{_FIELD_LABELS[name]} {_field_text(getattr(before, name))} → {_field_text(getattr(after, name))}"
+    none_text = _NONE_TEXTS.get(name, "なし")
+    before_text = _field_text(getattr(before, name), none_text)
+    after_text = _field_text(getattr(after, name), none_text)
+    return f"{_FIELD_LABELS[name]} {before_text} → {after_text}"
 
 
-def _field_text(value: object) -> str:
-    """Return a field's value as text: ``なし`` for none, IDs or label names joined by ``, ``."""
+def _field_text(value: object, none_text: str) -> str:
+    """Return a field's value as text: ``none_text`` for none, IDs or label names joined by ``, ``."""
     if value is None or value == ():
-        return "なし"
+        return none_text
     if isinstance(value, tuple):
         return ", ".join(str(v) for v in value)
     return str(value)

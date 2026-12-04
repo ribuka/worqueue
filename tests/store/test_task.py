@@ -12,6 +12,7 @@ from worqueue.store.task import (
     Task,
     append_history,
     body_of,
+    check_bucket,
     check_label,
     check_link,
     checked_links,
@@ -33,6 +34,7 @@ def make_task(now: datetime, **changes: object) -> Task:
         status="todo",
         kind="manage",
         assignee="me",
+        bucket=None,
         due=date(2026, 11, 27),
         depends_on=(38,),
         labels=(),
@@ -54,6 +56,7 @@ def test_write_task_writes_the_documented_form(data: Path, now: datetime) -> Non
         "status: todo\n"
         "kind: manage\n"
         "assignee: me\n"
+        "bucket: null\n"
         "due: 2026-11-27\n"
         "depends_on: [38]\n"
         "labels: []\n"
@@ -147,6 +150,80 @@ def test_check_label_accepts_a_name_with_dots_that_is_not_only_dots(name: str) -
 def test_check_label_strips_the_name_and_keeps_case_and_inner_spaces() -> None:
     """``check_label`` removes surrounding whitespace only."""
     assert check_label("  Bug 調査 ") == "Bug 調査"
+
+
+@pytest.mark.parametrize("bucket", ["案件X", "a: b", "123", "null", "none", "a/b"])
+def test_read_task_returns_the_bucket_that_was_written(data: Path, now: datetime, bucket: str) -> None:
+    """A bucket name YAML would read as another value comes back as the same string, after ``assignee``."""
+    task = make_task(now, bucket=bucket)
+    write_task(data, task)
+
+    assert read_task(data, 42) == task
+    lines = task_path(data, 42).read_text(encoding="utf-8").split("\n")
+    assert lines[lines.index("assignee: me") + 1].startswith("bucket: ")
+
+
+def test_write_task_without_a_bucket_writes_null_and_reads_it_back(data: Path, now: datetime) -> None:
+    """No bucket is written ``bucket: null`` between ``assignee`` and ``due``, and read as None."""
+    write_task(data, make_task(now, bucket=None))
+
+    assert "assignee: me\nbucket: null\ndue: 2026-11-27\n" in task_path(data, 42).read_text(encoding="utf-8")
+    assert read_task(data, 42).bucket is None
+
+
+def test_read_task_takes_a_file_without_a_bucket_as_none(data: Path, now: datetime) -> None:
+    """A file written before buckets existed is read with no bucket."""
+    write_task(data, make_task(now, bucket="案件X"))
+    path = task_path(data, 42)
+    path.write_text(path.read_text(encoding="utf-8").replace("bucket: 案件X\n", ""), encoding="utf-8")
+
+    assert read_task(data, 42).bucket is None
+
+
+@pytest.mark.parametrize(
+    "bucket",
+    ["''", "' '", "' 案件X'", "a,b", '"a\\nb"', '"a\\rb"', "'.'", "'..'", "None", "1", "[案件X]"],
+    ids=["empty", "blank", "leading-space", "comma", "newline", "carriage-return", "dot", "dot-dot", "none", "number",
+         "list"],
+)  # fmt: skip
+def test_read_task_rejects_an_invalid_bucket(data: Path, now: datetime, bucket: str) -> None:
+    """A bucket that is neither null nor a name as ``check_bucket`` returns it is an error naming the file."""
+    write_task(data, make_task(now))
+    path = task_path(data, 42)
+    path.write_text(path.read_text(encoding="utf-8").replace("bucket: null", f"bucket: {bucket}"), encoding="utf-8")
+
+    with pytest.raises(WorqueueError) as excinfo:
+        read_task(data, 42)
+    rule = "bucket は「,」と改行を含まず「.」「..」「None」でない空でない文字列か null にしてください"
+    assert str(excinfo.value).startswith(f"tasks/42.md: {rule}: ")
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("", "バケットが空です"), (" \t", "バケットが空です"), ("a\nb", "バケットに改行は入れられません"),
+     ("a\rb", "バケットに改行は入れられません"), (" a,b ", "バケットに「,」は入れられません: a,b"),
+     ("None,", "バケットに「,」は入れられません: None,"), (".", "バケットを「.」や「..」だけにはできません: ."),
+     (" .. ", "バケットを「.」や「..」だけにはできません: .."), ("None", "バケットを「None」にはできません: None"),
+     (" None ", "バケットを「None」にはできません: None")],
+    ids=["empty", "blank", "newline", "carriage-return", "comma", "comma-before-none", "dot", "dot-dot", "none",
+         "spaced-none"],
+)  # fmt: skip
+def test_check_bucket_rejects_an_invalid_name(name: str, message: str) -> None:
+    """``check_bucket`` refuses, in this order, an empty name, a line break, a comma, only dots, and ``None``."""
+    with pytest.raises(WorqueueError) as excinfo:
+        check_bucket(name)
+    assert str(excinfo.value) == message
+
+
+@pytest.mark.parametrize("name", ["none", "NONE", "Nones", "...", "a/b"])
+def test_check_bucket_accepts_other_names_case_sensitively(name: str) -> None:
+    """Only exactly ``None`` is refused (case sensitive); other names pass unchanged."""
+    assert check_bucket(name) == name
+
+
+def test_check_bucket_strips_the_name_and_keeps_inner_spaces() -> None:
+    """``check_bucket`` removes surrounding whitespace only."""
+    assert check_bucket("  案件 X ") == "案件 X"
 
 
 def test_write_task_writes_links_in_flow_style_and_reads_them_back(data: Path, now: datetime) -> None:

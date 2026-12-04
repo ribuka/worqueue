@@ -64,7 +64,7 @@ def test_edit_changes_several_fields_in_one_commit(
     assert result.out == f"変えました: 2 見積もりを出す（{description}）\n"
     created = now.astimezone().replace(microsecond=0).isoformat()
     assert front_matter(data, 2) == (
-        "title: 見積もりを出す\nstatus: doing\nkind: implement\nassignee: 佐藤\ndue: 2026-12-01\n"
+        "title: 見積もりを出す\nstatus: doing\nkind: implement\nassignee: 佐藤\nbucket: null\ndue: 2026-12-01\n"
         f"depends_on: [1, 3]\nlabels: []\nlinks: []\ncreated: '{created}'\n"
     )
     text = (data / "tasks" / "2.md").read_text(encoding="utf-8")
@@ -188,6 +188,7 @@ def test_edit_add_link_with_the_same_name_changes_nothing(wq: Callable, data: Pa
     "args",
     [
         ["--due", "2026-12-01", "--no-due"],
+        ["--bucket", "案件X", "--no-bucket"],
         ["--remove-depends-on", "1", "--clear-depends-on"],
         ["--remove-label", "バグ", "--clear-labels"],
         ["--remove-link", r"C:\x", "--clear-links"],
@@ -196,7 +197,7 @@ def test_edit_add_link_with_the_same_name_changes_nothing(wq: Callable, data: Pa
         ["--status", "canceled"],
         ["--due", "2026-12-32"],
     ],
-    ids=["due-and-no-due", "remove-and-clear", "remove-and-clear-labels", "remove-and-clear-links", "link-values",
+    ids=["due-and-no-due", "bucket-and-no-bucket", "remove-and-clear", "remove-and-clear-labels", "remove-and-clear-links", "link-values",
          "done", "canceled", "bad-date"],
 )
 def test_edit_rejects_bad_arguments_with_usage_error(
@@ -244,6 +245,8 @@ def test_edit_without_a_field_to_change_is_a_usage_error(
         ([], ["--add-link", "relative"], "リンクは http(s):// の URL か絶対パスにしてください: relative"),
         ([], ["--add-link", "https://a", " "], "リンクの表示名が空です"),
         ([], ["--remove-link", ""], "リンクの場所が空です"),
+        ([], ["--bucket", " "], "バケットが空です"),
+        ([], ["--bucket", "None"], "バケットを「None」にはできません: None"),
     ],
     ids=[
         "self",
@@ -266,6 +269,8 @@ def test_edit_without_a_field_to_change_is_a_usage_error(
         "relative-link",
         "empty-link-title",
         "empty-link-to-remove",
+        "empty-bucket",
+        "none-bucket",
     ],
 )
 def test_edit_rejects_bad_values_without_writing(
@@ -284,6 +289,24 @@ def test_edit_rejects_bad_values_without_writing(
     assert {p.name: p.read_bytes() for p in (data / "tasks").iterdir()} == files
     assert (data / "queue.md").read_bytes() == queue
     assert commit_count(git, data) == count
+
+
+def test_edit_sets_changes_and_removes_the_bucket(wq: Callable, tasks: None, data: Path, now: datetime, git: Git) -> None:
+    """``--bucket`` and ``--no-bucket`` write the change as ``バケット <前> → <後>`` with ``None`` for no bucket."""
+    set_bucket = wq("edit", "2", "--bucket", " 案件X ", "--json")
+    changed = wq("edit", "2", "--bucket", "案件Y")
+    removed = wq("edit", "2", "--no-bucket")
+
+    assert (set_bucket.code, json.loads(set_bucket.out)["changed"]) == (0, ["bucket"])
+    assert json.loads(set_bucket.out)["task"]["bucket"] == "案件X"
+    assert changed.out == "変えました: 2 見積もる（バケット 案件X → 案件Y）\n"
+    assert removed.out == "変えました: 2 見積もる（バケット 案件Y → None）\n"
+    assert "\nassignee: me\nbucket: null\ndue: null\n" in front_matter(data, 2)
+    assert (data / "tasks" / "2.md").read_text(encoding="utf-8").endswith(
+        f"- {stamp(now)} バケット None → 案件X\n- {stamp(now)} バケット 案件X → 案件Y\n"
+        f"- {stamp(now)} バケット 案件Y → None\n"
+    )
+    assert git(data, "log", "-1", "--format=%s") == "edit 2: バケット 案件Y → None\n"
 
 
 def test_edit_reports_a_cycle_over_several_tasks(wq: Callable, tasks: None) -> None:

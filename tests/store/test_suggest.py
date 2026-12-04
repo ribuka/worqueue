@@ -29,6 +29,7 @@ def task(task_id: int, **fields: object) -> Task:
         status="todo",
         kind="implement",
         assignee="me",
+        bucket=None,
         due=None,
         depends_on=(),
         labels=(),

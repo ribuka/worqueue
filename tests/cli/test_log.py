@@ -28,6 +28,7 @@ def test_log_appends_lines_to_the_history_in_one_commit_each(
         "status: todo\n"
         "kind: manage\n"
         "assignee: me\n"
+        "bucket: null\n"
         "due: null\n"
         "depends_on: []\n"
         "labels: []\n"

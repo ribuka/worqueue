@@ -315,6 +315,36 @@ def test_close_task_rejects_a_status_that_is_not_closed_without_writing(data: Pa
     assert commit_count(git, data) == 1
 
 
+@pytest.mark.parametrize(
+    ("typed", "matching"),
+    [(" 案件X ", ["案件X"]), ("None", [None]), ("none", ["none"])],
+    ids=["name", "no-bucket", "lowercase-none"],
+)
+def test_checked_filter_narrows_by_the_bucket(data: Path, now: datetime, typed: str, matching: list) -> None:
+    """A bucket is matched exactly; the text ``None`` matches the tasks without a bucket."""
+    for bucket in ("案件X", "none", None, "案件Y"):
+        add(data, now, bucket=bucket)
+    condition = checked_filter(bucket=typed)
+
+    assert [task.bucket for task in list_queue(data) if condition.matches(task)] == matching
+
+
+def test_checked_filter_ands_the_bucket_with_the_other_parts(data: Path, now: datetime) -> None:
+    """The bucket narrows together with the other parts of the condition."""
+    add(data, now, bucket="案件X", assignee="佐藤")
+    add(data, now, bucket="案件X")
+    add(data, now, assignee="佐藤")
+    condition = checked_filter(bucket="案件X", assignee="佐藤")
+
+    assert [task.id for task in list_queue(data) if condition.matches(task)] == [1]
+
+
+def test_checked_filter_rejects_an_empty_bucket() -> None:
+    """A bucket that is empty after stripping is an error."""
+    with pytest.raises(WorqueueError, match="^バケットが空です$"):
+        checked_filter(bucket=" ")
+
+
 @pytest.mark.parametrize("status", ["todo", "doing", "waiting", "done", "canceled"])
 def test_checked_filter_takes_every_status(status: str) -> None:
     """``checked_filter`` takes the closed statuses too."""
@@ -562,6 +592,7 @@ def test_edit_task_reopens_a_done_task_left_in_the_queue_where_it_is(data: Path,
 @pytest.mark.parametrize(
     "edit",
     [
+        TaskEdit(bucket="案件X", clear_bucket=True),
         TaskEdit(due=date(2026, 12, 1), clear_due=True),
         TaskEdit(remove_depends_on=(1,), clear_depends_on=True),
         TaskEdit(depends_on=(1,), add_depends_on=(2,)),
@@ -572,6 +603,7 @@ def test_edit_task_reopens_a_done_task_left_in_the_queue_where_it_is(data: Path,
         TaskEdit(labels=(), clear_labels=True),
     ],
     ids=[
+        "bucket",
         "due",
         "depends_on",
         "whole-list-and-add",
@@ -588,6 +620,39 @@ def test_edit_task_rejects_contradicting_options(data: Path, now: datetime, edit
 
     with pytest.raises(ValueError, match="^cannot set "):
         edit_task(data, 1, edit, None, now)
+
+
+def test_edit_task_sets_changes_and_clears_the_bucket(data: Path, now: datetime) -> None:
+    """The bucket is checked, and its change is written with ``None`` for no bucket."""
+    task_id = add(data, now)
+
+    set_bucket = edit_task(data, task_id, TaskEdit(bucket=" 案件X "), None, now)
+    changed = edit_task(data, task_id, TaskEdit(bucket="案件Y"), None, now)
+    cleared = edit_task(data, task_id, TaskEdit(clear_bucket=True), None, now)
+
+    assert (set_bucket.changed, set_bucket.description) == (("bucket",), "バケット None → 案件X")
+    assert changed.description == "バケット 案件X → 案件Y"
+    assert (cleared.task.bucket, cleared.description) == (None, "バケット 案件Y → None")
+    assert read_task(data, task_id).bucket is None
+
+
+def test_edit_task_rejects_an_invalid_bucket_without_writing(data: Path, now: datetime) -> None:
+    """A bucket ``check_bucket`` refuses is an error before anything is read or written."""
+    task_id = add(data, now)
+    before = read_task(data, task_id)
+
+    with pytest.raises(WorqueueError, match="^バケットを「None」にはできません: None$"):
+        edit_task(data, task_id, TaskEdit(bucket="None"), None, now)
+    assert read_task(data, task_id) == before
+
+
+def test_add_task_checks_the_bucket(data: Path, now: datetime) -> None:
+    """``add_task`` writes the bucket stripped, and refuses one ``check_bucket`` refuses."""
+    task, _ = add_task(data, NewTask(title="タスク", kind="implement", bucket=" 案件X "), now)
+
+    assert read_task(data, task.id).bucket == "案件X"
+    with pytest.raises(WorqueueError, match="^バケットに「,」は入れられません: a,b$"):
+        add_task(data, NewTask(title="タスク", kind="implement", bucket="a,b"), now)
 
 
 @pytest.mark.parametrize("status", ["done", "canceled"])
