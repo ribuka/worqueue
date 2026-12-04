@@ -3,6 +3,7 @@
 // (reopening), or done.
 
 import { keepDragsOffControls } from "./drag.js";
+import { showsStatus } from "./filter.js";
 import { labelChips } from "./labels.js";
 import { kindLabel, moveTarget } from "./queue.js";
 import { closedName, isClosed, statusMark } from "./status.js";
@@ -26,19 +27,11 @@ export function dropAction(board, draggedId, status, place) {
   return before === undefined ? null : { kind: "move", before };
 }
 
-// Returns whether the board shows the column of `column` (an open status or "closed") for the filter's status:
-// every column for null (the open tasks: the board shows the whole flow), only the closed one for a status of the
-// closed tasks, and only its own column for an open status.
-function showsColumn(column, status) {
-  if (status === null) return true;
-  return column === CLOSED ? status === CLOSED || isClosed(status) : column === status;
-}
-
 // Wires the board's columns once and returns {render(board)}. `board` is what was read for one drawing:
 // {tasks, shown, status, closed, closedTotal, queueVersion, taskVersions, reasons}: `shown` the tasks of the queue
-// that match the filter, `status` the filter's status (see showsColumn), `closed` the closed tasks shown and
-// `closedTotal` how many match, `reasons` the suggestions (a Map of reasonsById), shown on the cards of the open
-// columns. `onOpen(id)` runs on a click of a card, `onDrop(id, action, board)` on a drop that writes (see
+// that match the filter, `status` the filter's status (the columns shown: see showsStatus), `closed` the closed
+// tasks shown and `closedTotal` how many match, `reasons` the suggestions (a Map of reasonsById), shown on the cards
+// of the open columns. `onOpen(id)` runs on a click of a card, `onDrop(id, action, board)` on a drop that writes (see
 // dropAction), with the board drawn when it was dropped, so the write carries the versions of the files as the
 // cards show them. `onLabel(name)` runs on a click of a chip, `onBase(id)` on このタスクをもとに作る of a card's ⋯ menu.
 export function createBoard(root, { onDrop, ...handlers }) {
@@ -76,7 +69,7 @@ export function createBoard(root, { onDrop, ...handlers }) {
     current = board;
     for (const column of columns) {
       const status = column.dataset.status;
-      column.hidden = !showsColumn(status, board.status);
+      column.hidden = !showsStatus(board.status, status);
       const tasks = status === CLOSED ? board.closed : board.shown.filter((t) => t.status === status);
       column.querySelector(".column-count").textContent = String(status === CLOSED ? board.closedTotal : tasks.length);
       const suggestion = (task) => (status === CLOSED ? null : suggestText(task, board.reasons));

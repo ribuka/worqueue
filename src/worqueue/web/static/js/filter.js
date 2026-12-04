@@ -34,6 +34,14 @@ export function isClosedFilter(filter) {
   return filter.status === CLOSED || CLOSED_STATUSES.includes(filter.status);
 }
 
+// Returns whether a view of the whole flow (the board) shows the tasks of `status` (an open status, or "closed" for
+// all the closed tasks) for the filter's status `filterStatus`: every status for null (the open tasks: such a view
+// shows the whole flow), only the closed tasks for a status of theirs, and only its own for an open status.
+export function showsStatus(filterStatus, status) {
+  if (filterStatus === null) return true;
+  return status === CLOSED ? isClosedFilter({ status: filterStatus }) : status === filterStatus;
+}
+
 // Returns {view, filter, edit} from a hash: "board" for `#kanban`, "graph" for `#graph`, "settings" for
 // `#settings`, "list" otherwise. Unknown keys, a kind or status not among its values, blank values, and a page that
 // is not an integer of 2 or more (or that is given with the open tasks) are ignored. The settings have no filter,
