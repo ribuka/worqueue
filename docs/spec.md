@@ -554,7 +554,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | 見方 | 内容 |
 | --- | --- |
 | キューの一覧 | 並び順の一覧。各行に状態・種別・担当・期限・ラベル・指摘を出し、ドラッグで並べ替える。管理と実装の比率と指摘の件数は左のサイドバーに出す（下の「Web UI のサイドバー」。2026-12-04 決定。Issue #95）。状態の絞り込みで closed を選ぶと、閉じたタスクを 100 件ごとのページで出す（下の「Web UI のキューの一覧」の「閉じたタスクの一覧」。2026-11-29 決定。Issue #29） |
-| かんばん | 状態（`todo`・`doing`・`waiting`）ごとの列と、閉じたタスク（`done`・`canceled`）の closed の列。列の中はキューの順。列の中の上下の移動でキューの並び順が、列の間の移動で状態が変わる（下の「Web UI のかんばん」） |
+| かんばん | 状態（`todo`・`doing`・`waiting`）ごとの列と、閉じたタスク（`done`・`canceled`）の closed の列。列の中はキューの順。列の中の上下の移動でキューの並び順が、列の間の移動で状態が変わる。かんばんの上の「列: 状態 / バケット / 担当」で、列をバケットごと・担当ごとにも切り替えられ、その列の間の移動ではバケット・担当が変わる（2026-12-05 決定。Issue #117）（下の「Web UI のかんばん」） |
 | 依存関係の図 | タスクをノード、依存を矢印で描く。詰まっているところを見る |
 | リンク | 絞り込みに合うタスクに付いたラベルのリンク（Label related）と、タスクのリンク（Job related の Open と Closed）を、折り畳める節に分けて一望する（下の「Web UI のリンクの一覧」。2026-12-04 決定。Issue #104） |
 | 設定 | ラベルの一覧と、ラベルのリンクの編集（下の「Web UI の設定の画面」。2026-11-29 決定。Issue #31）。上の帯の ⚙ から開き、見方の切り替えのボタンには足さない |
@@ -604,6 +604,8 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - 上の帯の下の縁は、毎フレーム `header.bar` の `getBoundingClientRect().bottom` で測る（帯が折り返して高さが変わっても合わせ直さなくてよい）。
   - `document` の `dragover` でポインタの位置を覚え、`requestAnimationFrame` で毎フレーム回す。ポインタが止まっていてもスクロールが続くように。`dragend`・`drop`・ウィンドウの外に出る `dragleave`（`relatedTarget` が `null`）で止め、次の `dragover` でまた始める。
   - 画面の端から約 20px の帯では、ブラウザ自身のスクロールも重なる。それはそのままにする。
+  - 横（2026-12-05 決定。Issue #117）：ドラッグ中のポインタが、横にスクロールできる（`scrollWidth > clientWidth`）かんばんの `.board-columns`（「列: バケット」「列: 担当」で列が収まらないとき。下の「Web UI のかんばん」）の上にあり、その左の端か右の端から 48px 以内なら、`.board-columns` を左か右へスクロールする。1 フレームの量は縦と同じ（帯の内側の端で 0、外側の端で 20px まで、深さに比例。`scrollStep` を横にも使う）。`dragover` の `target` から `.board-columns` を探し、毎フレーム `getBoundingClientRect` で左右の端を測る。縦のページのスクロールは今のまま。
+    - 理由：列が画面の外にあると、その列へドラッグで運べないため。
 - 行をクリックすると、横に詳細パネルを開く（下の「Web UI の詳細パネル」）。
 - 詳細の読み込みは、開くたび・閉じるたびに世代を進め、古い世代の応答は捨てる。1 → 2 と続けて開いたときに 1 の遅い応答で 2 の入力が消えたり、閉じた後に開き直したりしないようにするため。
 - 書き込みが成功したら、一覧と詳細を読み直す（入力中の値は捨てる。ただし詳細パネルの外からの書き込みでは、パネルに未保存の変更があればパネルは読み直さない。下の「詳細パネルの未保存の変更」）。エラーはエラーの帯に出し、409 のときは読み直す。画面の自動の更新（ポーリングなど）はしない。ファイルの変化は書き込みのときの 409 で知らせる。
@@ -1080,6 +1082,8 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 ### Web UI のかんばん（2026-11-25 決定。Issue #15）
 
+この節の列・カード・ドラッグは「列: 状態」（既定）のもの。「列: バケット」「列: 担当」は下の「列の種類」。
+
 - 列は左から `todo`・`doing`・`waiting`・closed（`data-status="closed"`。2026-11-29 決定。Issue #29）。見出しは状態の値（closed の列は `closed`）と件数（closed の列は条件に合う閉じたタスク全体の数）。
   - 理由：閉じたタスクは 1 列にして、完了（`done`）とやめた（`canceled`）は印で見分ける（ユーザーの判断。GitHub Projects と同じ。2 列は冗長）。
 - `todo`・`doing`・`waiting` の列は、`GET /api/queue` のタスクを状態で分け、キューの順に上から並べる。closed の列は `GET /api/closed`（今の条件。`status` は `done`・`canceled` ならそれ。1 ページ目）のタスクの先頭 20 件（ID の大きい順）で、`total` がそれより多ければ列の最後に `ほか <total - 20> 件`（2026-11-29 決定。Issue #28。件数 20 は `js/app.js` の `BOARD_CLOSED_SHOWN`）。
@@ -1105,6 +1109,47 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 理由：状態を変えたことで優先順位が暗黙に動かないようにし、1 回のドラッグ = 1 回の操作 = 1 コミットを保つ。
 - closed の列の中の移動は何も送らない（閉じたタスクには並び順が無い）。
 - 書き込みの後の読み直しとエラーの出し方は、キューの一覧と同じ（409 なら読み直す）。
+
+#### 列の種類（2026-12-05 決定。Issue #117）
+
+かんばんの上の「列: 状態 / バケット / 担当」で、列を状態ごと（上のとおり）・バケットごと・担当ごとに切り替える。新しい見方は作らない（ユーザーの判断。Microsoft Planner のボードの「グループ化」と同じ）。画面での呼び名は `バケット`、バケットの無いことは `None`、担当の `me` は `自分`（サイドバーと同じ。`js/filter.js` の `assigneeText`）。
+
+- 形：`#board` の中の一番上に `<div class="board-options">`、その中に `<div id="board-columns-choice" class="segmented" role="group" aria-label="列">`（`列:` の文字と、`data-columns="status"` の `状態`・`"bucket"` の `バケット`・`"assignee"` の `担当` のボタン。選んでいるボタンは `aria-pressed="true"`）。列はその下の `<div class="board-columns" data-columns="<status|bucket|assignee>">` の中。`#board` は縦に `.board-options` と `.board-columns` を並べ、列の grid の決まり（`grid-auto-flow: column`・`grid-auto-columns: minmax(0, 1fr)`・`gap: 12px`）は `.board-columns` が持つ。`.board-options` は `#board` の中なので、かんばんにだけ出る。
+- 覚え方（`js/boardchoice.js`）：`localStorage` の `worqueue.board.columns` に `status`・`bucket`・`assignee` のどれか。読み書きは `try`/`catch` で包み、失敗しても動く（覚えないだけ。そのページの中では選んだものを使う）。無い・読めない・知らない値なら `status`。`localStorage` はページを開いたときに 1 回読む。
+  - hash には持たない（`#kanban?…` は条件だけ）。見方を切り替えても、読み込み直しても、覚えた列の種類で開く。理由：サイドバーの開閉と同じ見た目の好みで、見方を切り替えても残したい（ユーザーの判断）。ブックマークで列の種類を渡せないことは受け入れる。
+  - ボタンを押すと `localStorage` に書き、見方を読み直す（`loadView`）。同じ種類のボタンなら何もしない。
+- 「列: 状態」は上のとおりで、変えない（ユーザーの判断）。
+
+「列: バケット」「列: 担当」（`js/groupboard.js`。値の列と呼ぶ）：
+
+- 列は値ごとに 1 つ：`.board-columns` の中に `<div class="column" data-group="<値>">`（バケットの無い列は `None`。バケットの名前に `None` は使えないので紛れない）。状態の 4 つの列は隠す。
+- 出す値：絞り込みに関係なく、キュー（`GET /api/queue`）の開いているタスクに出てくる値。バケットは名前を `sort()` の順に、最後に `None`（キューにバケットの無いタスクがあるときだけ。`bucketsOf`）。担当は `me` を先頭に、残りを `sort()` の順（`assigneesOf`）で、`None` の列は無い。
+  - 絞り込みにその項目の条件があるとき（「列: バケット」で `bucket`、「列: 担当」で `assignee`）は、その値の列 1 つだけ（キューに無い値でも出す。`bucket=None` ならバケットの無い列）。横幅いっぱいになる。
+  - 閉じたタスクにしか無い値の列は出さない（そのタスクはこのモードのかんばんには出ない）。理由：絞り込みと同じ値にして、絞り込んでも落とし先の列が消えないように（サイドバー・絞り込みの帯と同じ）。閉じたタスクにしか無い値の閉じたタスクが見えないことは受け入れる。
+  - 出す値が 1 つも無ければ、列の代わりに `<p class="board-empty muted">キューは空です</p>`。
+  - 新しいバケットの列をかんばんから作る手段は持たない（バケットの定義のファイルが無く、空の列はページの外に残せない。詳細パネルで付ければ列ができる）。
+- 見出し（`<h2>`）：値（`None`、`me` は `自分`）と `.column-count`。
+- 列の中は状態の条件（絞り込みの帯の `状態`）で決める：
+  - 既定（open）：上に、その値の開いているタスクのうち絞り込みに合うものをキューの順に `.cards` のカードで並べ、見出しの数はその件数。末尾に閉じたタスクのアコーディオン `<details class="column-closed">`：`<summary>` は `closed <n> 件`（`n` は下の `GET /api/closed/groups` の `total`）、中は `.cards` に ID の大きい順で最大 20 件（`BOARD_CLOSED_SHOWN`）のカード、`n` が 20 より多ければ `<p class="more muted">ほか <n - 20> 件</p>`。`n` が 0 ならアコーディオンを出さない。理由：開いているタスクを主に見て、閉じたタスクは畳んで場所を取らない（ユーザーの判断）。
+  - `todo`・`doing`・`waiting`：その状態の開いているタスクだけ。アコーディオンは出さず、`GET /api/closed/groups` も読まない。
+  - `closed`・`done`・`canceled`：開いているタスクは出さず、各列の `.cards` にその値の閉じたタスク（`done`・`canceled` ならその状態だけ）を直にカードで最大 20 件と `ほか <n - 20> 件`。見出しの数は `total`。閉じたタスクが 0 件の列も、出す値の列なら空のまま出す。理由：閉じたタスクを選んだときに畳んだ中に隠すと見えないため。
+- アコーディオンは既定で畳む。開閉は、列の種類と値の組ごとにページの中だけで覚える（書き込みの後の読み直し・条件の変更で描き直しても開いたまま。読み込み直すと畳む。`localStorage` には書かない）。理由：サイドバーの指摘のグループと同じ（ユーザーの判断）。
+- カード：「列: 状態」と同じ形（`js/boardcard.js`）に、次を変える。
+  - 開いているタスクは `card-meta` の先頭に状態（`<span class="status status-<状態>">`。文字は `statusText`）。閉じたタスクは今の印（`✓`・`⊘`）のまま、状態は足さない。
+  - `card-meta` から列の項目（「列: バケット」ならバケット、「列: 担当」なら担当）を外す（見出しと同じで冗長）。ほかの項目は今の順のまま。
+  - 閉じたタスクのカード（`.card-closed`）は、closed の列と同じく薄く出す（`opacity: 0.7`。⋯ のメニューは除く）。
+  - 指摘の行は開いているタスクのカードにだけ出す。クリック・チップ・⋯ のメニューは今と同じ。
+- 横の幅：`.board-columns` を `grid-auto-columns: minmax(240px, 1fr)`・`overflow-x: auto` にする。収まるうちは横幅を分け合い、収まらなければ `.board-columns` の中を横にスクロールする（ページ全体は横にスクロールさせない）。ドラッグ中は左右の端で自動でスクロールする（上の「Web UI のキューの一覧」のドラッグ中のスクロールの「横」）。理由：Planner・Trello と同じ。折り返すと下の段が遠くなる。
+- ドラッグ（`groupDropAction`）：動かすタスクの値（バケットか担当。バケットが無ければ `None`）と、落とした列の値で決める。
+  - 違う列へ：その項目だけを変える。`PATCH /api/tasks/{id}` に `{"version", "bucket": <名前か null>}`（「列: 担当」なら `{"version", "assignee": <名前>}`）。状態とキューの並び順は変えず、落とした位置は使わない。開いているタスクも閉じたタスクも同じ（閉じたタスクは閉じたまま。`edit_task` は閉じたタスクも受け付ける）。担当は自分とメンバーの間も確認なしで変える。理由：1 回のドラッグ = 1 回の書き込み = 1 コミットを保ち、変更は履歴に残る（ユーザーの判断）。
+  - 同じ列の中：開いているタスクはキューの並び順を変える（`place` は列の開いているタスクのカード（アコーディオンの中は数えない）のうち、ポインタより上に縦の中央があるものの数。`moveTarget` で `before` を決めて `POST /api/tasks/{id}/move`。「列: 状態」の列の中の移動と同じ）。アコーディオンの上に落とすと、列の最後のカードの後。閉じたタスクは何も送らない。
+  - アコーディオンは落とし先として特別に扱わない。落としても閉じない（完了にしない）。閉じるのは「列: 状態」の closed の列か詳細パネルのボタン。理由：「値の列の間は項目だけ」の決まりを保つ。
+  - 渡す版はカードを描いたときの `task_versions`（キュー・`GET /api/closed`・`GET /api/closed/groups` の応答を合わせたもの。無ければ `"none"` で 409）。書き込みの後の読み直しとエラーの出し方は「列: 状態」と同じ。
+  - 落とし先の印（列の枠の色とカードの間の線。`js/columndrop.js`）は「列: 状態」と同じ。線は開いているタスクのカードの間にだけ引く。
+- 読み込み（`js/app.js` の `loadView`）：かんばんで、列の種類が `bucket`・`assignee` で、状態の条件が既定（open）か閉じたもの（`closed`・`done`・`canceled`）のとき、`GET /api/queue`・`GET /api/closed`（状態の選択の件数のため。今のまま）・`GET /api/suggest` と一緒に `GET /api/closed/groups?by=<種類>&<条件>`（条件は `GET /api/closed` と同じ形で `page` なし。`js/filter.js` の `closedConditions`）を読む。世代（`viewReads`）は同じもの。それ以外では読まない。列の種類は読み始めたときのものを使い、描くときもそれで描く。
+  - `GET /api/closed` と `GET /api/closed/groups` で 2 回すべてのタスクのファイルを読むが、状態の選択の件数の作りを変えずに済むので受け入れる。
+  - 列ごとに `GET /api/closed` を読まないのは、列の数だけすべてのタスクのファイルを読み直すため（ユーザーの判断）。
+- 入れないもの：スイムレーン（#118）、列の並びを件数の順にすること、列を手で並べ替えること。
 
 ### Web UI の依存関係の図（2026-11-29 決定。Issue #14）
 
@@ -1228,7 +1273,7 @@ Label related：
   - 見方の読み込み（キューと、一覧とかんばんとリンクの見方では条件で絞った閉じたタスク）は、始めるたびに世代を進め、最後に始めたものの応答だけを描く。理由：条件 A の読み込み中に条件 B へ変えると、遅れて届いた A の応答で閉じたタスクだけが A の結果になりうるため（PR #23 のレビュー）。
   - `bucket` の値は前後の空白を除く。`None` はバケットの無いタスク（`matches` は `task.bucket === null`）、それ以外の値はちょうどその名前（`task.bucket === <値>`。`js/filter.js` の `inBucket`）。条件があるか（`isFiltered`）・条件を変えたら 1 ページ目に戻る決まり・`条件をクリア` はほかの条件と同じ。
   - 知らないクエリのキー、`kind`・`status` の決まった値以外（`status=open` も無視して open にする）、前後の空白を除いて空の `label`・`bucket`・`assignee`・`q`、2 以上の整数でない `page` と state が open のときの `page` は無視する。同じ `label` は 1 つにする。理由：`GET /api/closed` は空の値を 400 にするので、手で書いた hash でエラーの帯を出さないため。
-- かんばん：`todo`・`doing`・`waiting` の列は、キューのタスクを同じ条件で絞って出し、見出しの件数は絞った後の数。closed の列は `GET /api/closed` に同じ条件（`label`・`bucket`・`assignee`・`kind`・`q`、`status` は `done`・`canceled` のときだけ。`js/filter.js` の `closedQuery`）を渡して読み、見出しの件数は応答の `total`、`ほか <n> 件` は `total - 出した数`。状態の条件で出す列は上の「Web UI のかんばん」の「出す列」。
+- かんばん：`todo`・`doing`・`waiting` の列は、キューのタスクを同じ条件で絞って出し、見出しの件数は絞った後の数。closed の列は `GET /api/closed` に同じ条件（`label`・`bucket`・`assignee`・`kind`・`q`、`status` は `done`・`canceled` のときだけ。`js/filter.js` の `closedQuery`）を渡して読み、見出しの件数は応答の `total`、`ほか <n> 件` は `total - 出した数`。状態の条件で出す列は上の「Web UI のかんばん」の「出す列」。「列: バケット」「列: 担当」（2026-12-05 決定。Issue #117）では、開いているタスクを同じ条件で絞って値の列に出し、閉じたタスクは `GET /api/closed/groups` に同じ条件（`js/filter.js` の `closedConditions`）を渡して読む。その項目の条件（`bucket`・`assignee`）があればその値の列だけを出し、状態の条件で列の中身が変わる（上の「Web UI のかんばん」の「列の種類」）。
   - 出す列は横幅を分け合う（`.board` は `grid-auto-flow: column` で、隠した列は場所を取らない）。状態の条件で 1 列だけのときは、その列が横幅いっぱいになる。理由：1 列のために 4 分の 1 の幅に詰めると、カードのタイトルとチップが無駄に折り返す。
 - 絞り込んでいるときのドラッグ（一覧の行と、かんばんの列の中のカード）：見えている並び `V`（キューの順。かんばんでは列の見えているカード）で、上の「かんばんでの移動とキューの並び順の関係」と同じ決まりで `before` を決める（`js/queue.js` の `moveTarget(V, キューの全体, 動かす ID, place)`。一覧とかんばんで共有）。`place == len(V)` なら、キューの全体から動かすタスクを除いた並びで `V[-1]` の次のタスクの前（無ければ末尾）。絞り込みが無いときは今までと同じ結果になる。列の間の移動と closed の列への移動は今までと同じ。
   - 理由：見た目の順と送る `before` がずれない。間にある見えないタスクを飛び越えるが、狙った行の前後に入れる意図に合うので受け入れる。
@@ -1450,6 +1495,7 @@ Label related：
 | `GET /api/queue` | — | `{"tasks": [<タスクの JSON>, ...], "version": <queue.md の版>, "task_versions": {"<ID>": <タスクのファイルの版>, ...}}` |
 | `GET /api/suggest` | — | `{"suggestions": [{"task": <タスクの JSON>, "reasons": [<理由の JSON>, ...]}, ...]}`（`wq suggest --json` と同じ） |
 | `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`bucket`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
+| `GET /api/closed/groups` | クエリ `by`（`bucket` か `assignee`。必須）と、`GET /api/closed` と同じ条件 `label`（繰り返し可）・`assignee`・`bucket`・`kind`・`q`・`status`（`done` か `canceled`）。`page` は無い | `{"groups": [{"value": <バケットか担当。バケットの無いタスクは null>, "total": <数>, "tasks": [<タスクの JSON（position は null）>, ...]}, ...], "task_versions": {"<ID>": <版>, ...}}` |
 | `GET /api/graph` | — | `{"tasks": [<タスクの JSON>, ...], "missing": [<ID>, ...]}` |
 | `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>, "links": [<リンク>, ...], "color": <#rrggbb か null>}, ...], "version": <labels.yml の版>}` |
 | `PATCH /api/labels/{name}` | `version`（`labels.yml` の版。必須）、`links`（リンクの全体）・`color`（`#rrggbb` か `null`）のどちらか 1 つ以上 | `{"name": <名前>, "links": [<リンク>, ...], "color": <#rrggbb か null>}` |
@@ -1477,6 +1523,12 @@ Label related：
   - `tasks` は条件に合う閉じたタスクの `(page - 1) * 100` 件目から最大 100 件。最後のページより後なら `[]`（エラーにしない）。`total` は条件に合う数。`task_versions` は `tasks` の各タスクの版。1 ページの件数 100 は `web/app.py` の `CLOSED_PER_PAGE`。
   - `counts` は `status` 以外の条件（`bucket` も含む）に合う閉じたタスクの、状態ごとの数。理由：#29 の状態の選択に、選んでいない状態の件数も出すため。
   - 理由：閉じたタスクは増え続けるので、全件を返さずにページに分ける。かんばんの closed の列でも、古い閉じたタスクがラベルで出るように、サーバーで絞ってから分ける。
+- `GET /api/closed/groups`（2026-12-05 決定。Issue #117）：かんばんの「列: バケット」「列: 担当」の各列の閉じたタスクと件数を、1 回の読み込みで返す。
+  - `groups`：条件に合う閉じたタスク（`list_closed`）を `by` の項目の値で分けたもの。閉じたタスクが 1 件以上ある値だけ。並びは値の Python の文字列の順、`null`（バケットの無いタスク）は最後。`by=assignee` では `null` は出ない。
+  - `total` はその値の条件に合う閉じたタスクの数、`tasks` はそのうち ID の大きい順に最大 20 件（`web/app.py` の `CLOSED_GROUP_SHOWN`。かんばんの `BOARD_CLOSED_SHOWN` とそろえる）。`task_versions` は `tasks` のすべてのタスクの版。
+  - 読み方は `GET /api/closed` と同じ（`web/app.py` の `_read_closed`：`status` を確かめ、条件を `checked_filter` で確かめ、`tasks/` のすべてのタスクのファイルの版 → `list_closed` の順に読む）。ロックを取らず、`data/` が無くても何も作らず `{"groups": [], "task_versions": {}}`。
+  - エラー：`by` が `bucket`・`assignee` 以外なら 400 `グループは bucket, assignee のどれかにしてください: <値>`。`by` が無ければ FastAPI の 422。ほかの条件の誤り（空の値・知らない `kind`・`status`）は `GET /api/closed` と同じ 400。読めないタスクのファイルがあれば 400。
+  - 理由：列ごとに `GET /api/closed` を読むと、列の数だけすべてのタスクのファイルを読み直すため（ユーザーの判断）。`page` を持たないのは、列には先頭の 20 件と `ほか n 件` だけを出すため。
 - `GET /api/labels`（2026-11-29 決定。Issue #20）：`tasks/` のすべてのタスクのファイル（閉じたものを含む）のラベルと、それを持つタスクの数。並びは名前の Python の文字列の順。`data/` が無くても何も作らず `{"labels": [], "version": "none"}`。読めないタスクのファイルがあれば 400（`GET /api/closed` と同じ）。`store/label_ops.py` の `list_labels(data)` が数える。
   - 理由：画面の選択で、閉じたタスクにしか残っていないラベルも選べるように。すべてのファイルを読むが、手で管理する数では問題にならない。
   - `labels.yml` のリンクと色（上の「ラベルのリンク」。2026-11-29 決定。Issue #31・#34）：各ラベルに `links`（`{"url", "title"}` のリスト。無ければ `[]`）と `color`（`#rrggbb`。無ければ `null`）を持ち、`labels.yml` にだけあるラベルも `count` 0 で出す。`version` は `labels.yml` の版（無ければ `"none"`）で、中身より先に読む。`labels.yml` の誤りは 400。
@@ -2112,7 +2164,7 @@ src/worqueue/
       js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、書き込みのエラーと読み直し
       js/api.js    fetch の呼び出しとエラー
       js/status.js タスクの状態（開いている状態 todo・doing・waiting と閉じた状態 done・canceled）と、その出し方（印と見出し）
-      js/filter.js 絞り込みの条件（hash の読み書き。設定の画面の hash も。タスクが合うか、選べるバケット、GET /api/closed のクエリ）と絞り込みの帯、帯の下のラベルのリンク
+      js/filter.js 絞り込みの条件（hash の読み書き。設定の画面の hash も。タスクが合うか、選べるバケットと担当の並びと担当の呼び名、GET /api/closed と GET /api/closed/groups のクエリ）と絞り込みの帯、帯の下のラベルのリンク
       js/labels.js ラベルのチップと色（色の表）、ラベルの選択の一覧（帯と詳細パネルで共有）
       js/dependencies.js 詳細パネルの依存先のチップと候補の一覧（入力の比べ方、閉じたタスクの検索）
       js/links.js  タスクとラベルのリンクの表示（閲覧のリンクと開くボタン、横に並べる形、タスクの編集モードの行）
@@ -2125,11 +2177,13 @@ src/worqueue/
       js/menu.js   選択の一覧（details.menu）を外のクリックと Esc で閉じる
       js/taskmenu.js タスクの ⋯ のメニュー（このタスクをもとに作る）
       js/drag.js   行とカードのドラッグを、中の操作（チップ・⋯）から始めない
-      js/autoscroll.js ドラッグ中、上の帯の下と画面の下の端の近くでページをスクロールする
+      js/autoscroll.js ドラッグ中、上の帯の下と画面の下の端の近くでページを、かんばんの横にスクロールする列の左右の端の近くでその列を、スクロールする
       js/queue.js  キューの一覧、比率、ドラッグでの並べ替え（見えている並びでの行き先。かんばんと共有）
       js/closed.js 閉じたタスクの一覧の 1 ページ分の行（ID の大きい順。ドラッグと指摘なし）と、その下のページ送り（createPager。リンクの見方と共有）
       js/suggest.js 指摘の文言（wq suggest と同じ）、ID での引き当て、行とカードの指摘の行
-      js/board.js  かんばん、カードのドラッグ（並べ替え・状態の変更・完了）
+      js/board.js  かんばん（列の種類による切り替え）と状態の列、そのカードのドラッグ（並べ替え・状態の変更・完了）
+      js/boardchoice.js かんばんの列の種類（状態・バケット・担当）の選択のボタンと、その localStorage での覚え方
+      js/groupboard.js かんばんの値の列（バケットごと・担当ごと。出す値と並び、閉じたタスクのアコーディオンとその開閉の覚え方、ドラッグでの項目の変更と並べ替え）
       js/boardcard.js かんばんのカード（項目・ラベルのチップ・⋯ のメニュー・指摘の行・クリック・ドラッグ）
       js/columndrop.js かんばんの列への落とし先（ドラッグ中の列の枠とカードの間の線、落とす位置）
       js/linksview.js リンクの見方（Label related と Job related の Open・Closed の節、その畳みの覚え方、ラベルとタスクのリンクを開く）
