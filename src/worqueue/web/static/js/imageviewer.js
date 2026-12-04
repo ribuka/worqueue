@@ -229,9 +229,14 @@ function startPress(event) {
   };
 }
 
-// Moves the image with the press, once it has moved DRAG_DISTANCE.
+// Moves the image with the press, once it has moved DRAG_DISTANCE. A press whose button was released outside the
+// stage before it became a drag (its pointerup did not reach the stage) ends here.
 function movePress(event) {
   if (press === null || event.pointerId !== press.id || size === null) return;
+  if ((event.buttons & 1) === 0) {
+    endPress(event);
+    return;
+  }
   if (!press.dragging) {
     if (Math.hypot(event.clientX - press.startX, event.clientY - press.startY) < DRAG_DISTANCE) return;
     press.dragging = true;

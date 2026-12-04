@@ -257,6 +257,29 @@ def test_a_zoomed_image_moves_with_a_drag_in_its_limits(page: Page, server: str,
     expect(page.locator("#image-viewer")).to_be_visible()
 
 
+def test_a_press_released_outside_the_stage_does_not_move_the_image_later(
+    page: Page, server: str, image_task: None
+) -> None:
+    """A press released on the bar before it became a drag ends: moving back over the stage does not move the image."""
+    open_viewer(page, server)
+    page.click("#image-viewer-zoom")
+    image = page.locator("#image-viewer-image")
+    stage = box(page.locator("#image-viewer-stage"))
+    before = box(image)
+    x = stage["x"] + stage["width"] / 2
+
+    page.mouse.move(x, stage["y"] + 1)
+    page.mouse.down()
+    page.mouse.move(x, stage["y"] - 1)
+    page.mouse.up()
+    page.mouse.move(x, stage["y"] + 100, steps=5)
+    page.mouse.move(x + 100, stage["y"] + 100, steps=5)
+
+    after = box(image)
+    assert abs(after["x"] - before["x"]) <= 1
+    assert abs(after["y"] - before["y"]) <= 1
+
+
 def test_a_fitted_image_does_not_move_with_a_drag(page: Page, server: str, image_task: None) -> None:
     """A fitted image stays where it is under a drag."""
     open_viewer(page, server)
