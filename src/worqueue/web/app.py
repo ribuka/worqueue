@@ -54,6 +54,7 @@ from worqueue.store.queue import QUEUE_FILE, read_queue
 from worqueue.store.task import (
     CLOSED_STATUSES,
     Link,
+    Task,
     body_of,
     history_of,
     task_ids,
@@ -188,15 +189,9 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
         status: str | None = None,
         page: int = 1,
     ) -> dict:
-        if status is not None and status not in CLOSED_STATUSES:
-            raise WorqueueError(f"状態は {', '.join(CLOSED_STATUSES)} のどれかにしてください: {status}")
         if page < 1:
             raise WorqueueError(f"ページは 1 以上にしてください: {page}")
-        # ``counts`` leaves out the status, so that each status shows how many it would hold.
-        condition = checked_filter(labels=tuple(label or ()), assignee=assignee, bucket=bucket, kind=kind, search=q)
-        versions = _task_versions(data, task_ids(data))
-        matching = [task for task in list_closed(data) if condition.matches(task)]
-        tasks = [task for task in matching if status in (None, task.status)]
+        versions, matching, tasks = _read_closed(data, tuple(label or ()), assignee, bucket, kind, q, status)
         start = (page - 1) * CLOSED_PER_PAGE
         shown = tasks[start : start + CLOSED_PER_PAGE]
         return {
@@ -360,6 +355,51 @@ def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:
         label = show_label(data, name)
         check_versions(data, (FileVersion(labels_path(data), body.version),))
         return open_nth(label.links, index, body)
+
+
+def _read_closed(
+    data: Path,
+    labels: tuple[str, ...],
+    assignee: str | None,
+    bucket: str | None,
+    kind: str | None,
+    q: str | None,
+    status: str | None,
+) -> tuple[dict[int, str], list[Task], list[Task]]:
+    """Return the versions of every task file, then the closed tasks that match the conditions, as the page asked.
+
+    Reads only: takes no lock and creates nothing. The versions are read before the tasks, so a change in
+    between makes them stale, never newer.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory. It may not exist.
+    labels : tuple of str
+        Labels a task must all have.
+    assignee, bucket, kind, q : str or None
+        The assignee, the bucket (``None``, the text, for none), the kind, and the text of the title; None for any.
+    status : str or None
+        One of ``CLOSED_STATUSES``, or None for both.
+
+    Returns
+    -------
+    tuple of (dict of int to str, list of Task, list of Task)
+        The version of each task file by ID; the closed tasks that match the conditions but the status, the
+        largest ID first; and those of them that match the status too.
+
+    Raises
+    ------
+    WorqueueError
+        If ``status`` is not one of ``CLOSED_STATUSES``, a condition is not valid (see ``checked_filter``), or a
+        task file is malformed.
+    """
+    if status is not None and status not in CLOSED_STATUSES:
+        raise WorqueueError(f"状態は {', '.join(CLOSED_STATUSES)} のどれかにしてください: {status}")
+    condition = checked_filter(labels=labels, assignee=assignee, bucket=bucket, kind=kind, search=q)
+    versions = _task_versions(data, task_ids(data))
+    matching = [task for task in list_closed(data) if condition.matches(task)]
+    return versions, matching, [task for task in matching if status in (None, task.status)]
 
 
 def _task_versions(data: Path, ids: list[int]) -> dict[int, str]:
