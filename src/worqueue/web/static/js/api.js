@@ -1,6 +1,6 @@
 // Calls the server's API and turns its error responses into ApiError.
 
-import { closedQuery } from "./filter.js";
+import { closedConditions, closedQuery } from "./filter.js";
 
 // An error response: the HTTP status and the message to show.
 export class ApiError extends Error {
@@ -45,6 +45,14 @@ export const getSuggest = () => request("GET", "/api/suggest");
 // filter (its status one of done and canceled, or null for both), the largest ID first; how many match; how many of
 // each closed status match the filter but its status; and the versions of the tasks of the page.
 export const getClosed = (filter, page) => request("GET", `/api/closed?${closedQuery(filter, page)}`);
+
+// Returns {groups: [{value, total, tasks}], task_versions}: the closed tasks that match the filter (as getClosed),
+// grouped by `by` ("bucket" or "assignee"; the value null for the tasks without a bucket, last): how many each value
+// has, and its 20 largest IDs; with the versions of those tasks.
+export const getClosedGroups = (by, filter) => {
+  const query = closedConditions(filter);
+  return request("GET", `/api/closed/groups?by=${by}${query === "" ? "" : `&${query}`}`);
+};
 
 // Returns {tasks, missing}: the tasks of the dependency graph (the queue in queue order, then the direct dependencies
 // out of it by ID, with a null position) and the IDs of the dependencies without a file.

@@ -136,11 +136,16 @@ export function settingsHash(edit) {
   return edit === null ? "#settings" : `#settings?${new URLSearchParams({ edit })}`;
 }
 
-// Returns the query of GET /api/closed for the conditions of a filter and a page: its status only when it is done or
-// canceled (both closed statuses otherwise).
-export function closedQuery(filter, page) {
+// Returns the query of the conditions of a filter for the closed tasks (GET /api/closed and GET /api/closed/groups):
+// its status only when it is done or canceled (both closed statuses otherwise).
+export function closedConditions(filter) {
   const status = CLOSED_STATUSES.includes(filter.status) ? filter.status : null;
-  const query = queryOf({ ...filter, status }, CONDITION_KEYS);
+  return queryOf({ ...filter, status }, CONDITION_KEYS);
+}
+
+// Returns the query of GET /api/closed for the conditions of a filter (see closedConditions) and a page.
+export function closedQuery(filter, page) {
+  const query = closedConditions(filter);
   return `${query === "" ? "" : `${query}&`}page=${page}`;
 }
 
