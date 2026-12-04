@@ -1,10 +1,12 @@
-"""``wq add``: create a task at the end of the queue, from scratch or from an existing task (``--from``)."""
+"""``wq add``: create a task at the end of the queue, from scratch, from an existing task (``--from``), or from a note (``--note``)."""
 
 import argparse
+from dataclasses import replace
 
 from worqueue.cli import clock
 from worqueue.cli.args import add_link_option, parse_date, parse_links
 from worqueue.cli.output import add_json_option, print_json
+from worqueue.store.note_ops import show_note
 from worqueue.store.ops import NewTask, add_task, show_task
 from worqueue.store.paths import data_dir
 from worqueue.store.task import KINDS, OPEN_STATUSES, Link, Task, body_of
@@ -22,16 +24,21 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "title", nargs="?", metavar="<タイトル>", help="1 行のタイトル。--from があれば省ける（省くともとのタイトル）"
     )
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
         "--from", dest="based_on", type=int, metavar="<ID>", help="もとにするタスク。ほかの項目を省くと、もとの値を引き継ぐ"
     )
+    source.add_argument(
+        "--note", type=int, metavar="<ID>",
+        help="もとにするメモ。バケットとラベルを引き継ぎ、作ったタスクをメモの関連するタスクに足す",
+    )  # fmt: skip
     parser.add_argument(
         "--kind", choices=KINDS, help="manage（管理）か implement（実装）。--from が無ければ必須"
     )
     parser.add_argument("--assignee", metavar="<名前>", help="担当。既定は me（自分）")
     bucket = parser.add_mutually_exclusive_group()
     bucket.add_argument("--bucket", metavar="<名前>", help="バケット")
-    bucket.add_argument("--no-bucket", action="store_true", help="バケットを引き継がない（--from と一緒のときだけ）")
+    bucket.add_argument("--no-bucket", action="store_true", help="バケットを引き継がない（--from か --note と一緒のときだけ）")
     due = parser.add_mutually_exclusive_group()
     due.add_argument("--due", type=parse_date, metavar="<YYYY-MM-DD>", help="期限")
     due.add_argument("--no-due", action="store_true", help="期限を引き継がない（--from と一緒のときだけ）")
@@ -41,7 +48,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     )  # fmt: skip
     parser.add_argument(
         "--label", action="append", default=[], metavar="<名前>",
-        help="ラベル（繰り返し可。--from と一緒なら、もとのラベルを置き換える）",
+        help="ラベル（繰り返し可。--from か --note と一緒なら、もとのラベルを置き換える）",
     )  # fmt: skip
     add_link_option(
         parser, "--link", "リンク：URL か絶対パスと、任意の表示名（繰り返し可。--from と一緒なら、もとのリンクを置き換える）"
@@ -59,17 +66,21 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     ----------
     parser : argparse.ArgumentParser
         The parser of ``wq add``, to report a missing title or kind, ``--no-bucket``
-        or ``--no-due`` without ``--from``, and a ``--link`` with too many values.
+        without ``--from`` or ``--note``, ``--no-due`` without ``--from``, and a
+        ``--link`` with too many values.
     args : argparse.Namespace
         Parsed arguments.
     """
     links = parse_links(parser, "--link", args.link)
     data = data_dir()
-    if args.based_on is None:
+    if args.based_on is not None:
+        source = _source_values(show_task(data, args.based_on)[0])
+    else:
         _check_without_source(parser, args)
         source = NewTask(title=args.title, kind=args.kind)
-    else:
-        source = _source_values(show_task(data, args.based_on)[0])
+    if args.note is not None:
+        note = show_note(data, args.note)
+        source = replace(source, bucket=note.bucket, labels=note.labels)
     task, position = add_task(data, _new_task(args, links, source), now=clock.now())
     if args.json:
         print_json({"task": task.summary(position)})
@@ -83,8 +94,8 @@ def _check_without_source(parser: argparse.ArgumentParser, args: argparse.Namesp
         parser.error("タイトルを指定してください")
     if args.kind is None:
         parser.error("--kind を指定してください")
-    if args.no_bucket:
-        parser.error("--no-bucket は --from と一緒に使ってください")
+    if args.no_bucket and args.note is None:
+        parser.error("--no-bucket は --from か --note と一緒に使ってください")
     if args.no_due:
         parser.error("--no-due は --from と一緒に使ってください")
 
@@ -118,6 +129,7 @@ def _new_task(args: argparse.Namespace, links: tuple[Link, ...], source: NewTask
         status=args.status,
         body=_given(args.body, source.body),
         based_on=args.based_on,
+        note=args.note,
     )
 
 

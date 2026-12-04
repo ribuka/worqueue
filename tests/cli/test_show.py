@@ -37,6 +37,7 @@ def test_show_prints_the_fields_body_and_history(wq: Callable, tasks: None, now:
         "DEPENDS_ON: 1, 2\n"
         "LABELS:     バグ, 調査\n"
         "LINKS:      -\n"
+        "NOTES:      -\n"
         f"CREATED:    {now.isoformat()}\n"
         "POSITION:   3\n"
         "\n"
@@ -64,6 +65,7 @@ def test_show_prints_dashes_for_missing_values(wq: Callable, tasks: None, now: d
         "DEPENDS_ON: -\n"
         "LABELS:     -\n"
         "LINKS:      -\n"
+        "NOTES:      -\n"
         f"CREATED:    {now.isoformat()}\n"
         "POSITION:   4\n"
         "\n"
@@ -80,7 +82,7 @@ def test_show_prints_one_link_a_line_indented_to_the_values(wq: Callable) -> Non
     result = wq("show", "1")
 
     assert result.code == 0
-    assert "\nLABELS:     -\nLINKS:      設計書 https://a\n            C:\\x\n            \\\\srv\\s\nCREATED:" in result.out
+    assert "\nLABELS:     -\nLINKS:      設計書 https://a\n            C:\\x\n            \\\\srv\\s\nNOTES:      -\nCREATED:" in result.out
 
 
 def test_show_prints_no_blank_line_without_markdown(wq: Callable, tasks: None, data: Path) -> None:
@@ -115,7 +117,8 @@ def test_show_json_prints_the_task_with_its_markdown(wq: Callable, tasks: None, 
             "links": [],
             "created": now.isoformat(),
             "markdown": f"命名をそろえる。\n\n## 履歴\n\n- {now.strftime('%Y-%m-%d %H:%M')} 作成",
-        }
+        },
+        "notes": [],
     }
 
 
@@ -154,3 +157,22 @@ def test_show_reports_a_missing_task(wq: Callable, data: Path) -> None:
 def test_show_rejects_a_non_integer_id(wq: Callable) -> None:
     """``wq show`` rejects an ID that is not an integer with exit code 2."""
     assert wq("show", "abc").code == 2
+
+
+def test_show_lists_the_notes_related_to_the_task_marking_archived_ones(wq: Callable, tasks: None) -> None:
+    """``NOTES:`` has one note a line, the latest date first, indented as ``LINKS:``; JSON adds ``notes``."""
+    wq("note", "add", "定例", "--date", "2026-12-01", "--task", "3")
+    wq("note", "add", "メール", "--date", "2026-12-04", "--task", "1", "--task", "3")
+    wq("note", "add", "別件", "--task", "1")
+    wq("note", "edit", "1", "--archive")
+
+    result = wq("show", "3")
+
+    assert "\nNOTES:      2 2026-12-04 メール\n            1 2026-12-01 定例 [アーカイブ]\nCREATED:" in result.out
+    shown = json.loads(wq("show", "3", "--json").out)
+    assert shown["notes"] == [
+        {"id": 2, "title": "メール", "date": "2026-12-04", "archived": False},
+        {"id": 1, "title": "定例", "date": "2026-12-01", "archived": True},
+    ]
+    assert "notes" not in shown["task"]
+    assert "notes" not in json.loads(wq("list", "--json").out)["tasks"][0]

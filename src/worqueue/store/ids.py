@@ -1,13 +1,15 @@
-"""Allocating task IDs (``next_id``) so that an ID is never reused."""
+"""Allocating task IDs (``next_id``) and note IDs (``next_note_id``) so that an ID is never reused."""
 
 from collections.abc import Iterable
 from pathlib import Path
 
 from worqueue.store.atomic import write_text_atomic
 from worqueue.store.errors import WorqueueError
+from worqueue.store.note import note_ids
 from worqueue.store.task import task_ids
 
 NEXT_ID_FILE = "next_id"
+NEXT_NOTE_ID_FILE = "next_note_id"
 
 
 def next_id(data: Path) -> int:
@@ -48,6 +50,46 @@ def write_next_id(data: Path, value: int) -> Path:
         The file written.
     """
     return _write(data, NEXT_ID_FILE, value)
+
+
+def next_note_id(data: Path) -> int:
+    """Return the ID for the next note.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory.
+
+    Returns
+    -------
+    int
+        The larger of the value in ``next_note_id`` and the largest ID in ``notes/`` plus
+        one; 1 when neither exists.
+
+    Raises
+    ------
+    WorqueueError
+        If ``next_note_id`` does not hold a positive integer.
+    """
+    return _next(data, NEXT_NOTE_ID_FILE, note_ids(data))
+
+
+def write_next_note_id(data: Path, value: int) -> Path:
+    """Write the ID for the next note.
+
+    Parameters
+    ----------
+    data : Path
+        The data/ directory.
+    value : int
+        The next ID.
+
+    Returns
+    -------
+    Path
+        The file written.
+    """
+    return _write(data, NEXT_NOTE_ID_FILE, value)
 
 
 def _next(data: Path, file_name: str, ids: Iterable[int]) -> int:

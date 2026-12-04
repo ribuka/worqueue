@@ -56,7 +56,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 def _register_list(commands: argparse._SubParsersAction) -> None:
     """Add ``wq label list``."""
     parser = commands.add_parser(
-        "list", help="ラベルの一覧", description="タスクに付いているラベルと、labels.yml にあるラベルを名前の順に出す"
+        "list", help="ラベルの一覧", description="タスクとメモに付いているラベルと、labels.yml にあるラベルを名前の順に出す"
     )
     add_json_option(parser)
     parser.set_defaults(run=run_list)
@@ -65,7 +65,7 @@ def _register_list(commands: argparse._SubParsersAction) -> None:
 def _register_show(commands: argparse._SubParsersAction) -> None:
     """Add ``wq label show``."""
     parser = commands.add_parser(
-        "show", help="1 つのラベルを表示する", description="ラベルの付いているタスクの数と色とリンクを出す"
+        "show", help="1 つのラベルを表示する", description="ラベルの付いているタスクとメモの数と色とリンクを出す"
     )
     parser.add_argument("name", metavar="<名前>", help="ラベルの名前")
     add_json_option(parser)
@@ -94,7 +94,7 @@ def _register_rename(commands: argparse._SubParsersAction) -> None:
     parser = commands.add_parser(
         "rename",
         help="ラベルの名前を変える",
-        description="ラベルの名前を、それを持つすべてのタスク（閉じたものも）と labels.yml で変える（1 コミット）",
+        description="ラベルの名前を、それを持つすべてのタスク（閉じたものも）とメモ（アーカイブしたものも）と labels.yml で変える（1 コミット）",
     )
     parser.add_argument("old", metavar="<旧>", help="今の名前")
     parser.add_argument("new", metavar="<新>", help="新しい名前")
@@ -108,7 +108,7 @@ def _register_delete(commands: argparse._SubParsersAction) -> None:
     parser = commands.add_parser(
         "delete",
         help="ラベルを削除する",
-        description="ラベルを、それを持つすべてのタスク（閉じたものも）から外し、labels.yml から消す（1 コミット）",
+        description="ラベルを、それを持つすべてのタスク（閉じたものも）とメモ（アーカイブしたものも）から外し、labels.yml から消す（1 コミット）",
     )
     parser.add_argument("name", metavar="<名前>", help="ラベルの名前")
     parser.add_argument("--yes", action="store_true", help="削除する（無ければ何もしない）")
@@ -131,8 +131,11 @@ def run_list(args: argparse.Namespace) -> None:
     if not labels:
         print(NO_LABELS_MESSAGE)
         return
-    rows = [[label.name, str(label.count), label.color or NO_COLOR, str(len(label.links))] for label in labels]
-    print(render_table(["NAME", "COUNT", "COLOR", "LINKS"], rows))
+    rows = [
+        [label.name, str(label.count), str(label.note_count), label.color or NO_COLOR, str(len(label.links))]
+        for label in labels
+    ]
+    print(render_table(["NAME", "COUNT", "NOTES", "COLOR", "LINKS"], rows))
 
 
 def run_show(args: argparse.Namespace) -> None:
@@ -150,6 +153,7 @@ def run_show(args: argparse.Namespace) -> None:
     fields = [
         ("NAME", label.name),
         ("COUNT", str(label.count)),
+        ("NOTES", str(label.note_count)),
         ("COLOR", label.color or NO_COLOR),
         ("LINKS", render_links(label.links, LABEL_WIDTH)),
     ]
@@ -211,19 +215,19 @@ def run_rename(args: argparse.Namespace) -> None:
     """
     data = data_dir()
     try:
-        tasks, merged = rename_label(data, args.old, args.new, args.merge)
+        tasks, notes, merged = rename_label(data, args.old, args.new, args.merge)
     except LabelExistsError as e:
         raise WorqueueError(f"{e}。まとめるには --merge を付けてください") from None
     label = show_label(data, args.new)
     if args.json:
-        print_json({"label": label.summary(), "tasks": tasks})
+        print_json({"label": label.summary(), "tasks": tasks, "notes": notes})
         return
     done = "まとめました" if merged else "名前を変えました"
-    print(f"{done}: ラベル {args.old.strip()} → {label.name}（{len(tasks)} 件のタスク）")
+    print(f"{done}: ラベル {args.old.strip()} → {label.name}（{len(tasks)} 件のタスク、{len(notes)} 件のメモ）")
 
 
 def run_delete(args: argparse.Namespace) -> None:
-    """Carry out ``wq label delete``: without ``--yes``, refuse naming how many tasks have the label.
+    """Carry out ``wq label delete``: without ``--yes``, refuse naming how many tasks and notes have the label.
 
     Parameters
     ----------
@@ -238,10 +242,13 @@ def run_delete(args: argparse.Namespace) -> None:
     data = data_dir()
     if not args.yes:
         label = existing_label(data, args.name)
-        raise WorqueueError(f"ラベル {label.name} は {label.count} 件のタスクに付いています。削除するには --yes を付けてください")
-    tasks = delete_label(data, args.name)
+        raise WorqueueError(
+            f"ラベル {label.name} は {label.count} 件のタスクと {label.note_count} 件のメモに付いています。"
+            "削除するには --yes を付けてください"
+        )
+    tasks, notes = delete_label(data, args.name)
     name = args.name.strip()
     if args.json:
-        print_json({"name": name, "tasks": tasks})
+        print_json({"name": name, "tasks": tasks, "notes": notes})
         return
-    print(f"削除しました: ラベル {name}（{len(tasks)} 件のタスクから外しました）")
+    print(f"削除しました: ラベル {name}（{len(tasks)} 件のタスク、{len(notes)} 件のメモから外しました）")

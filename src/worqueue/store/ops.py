@@ -26,6 +26,7 @@ from worqueue.store.list_edit import (
     resolved_links,
 )
 from worqueue.store.lock import LOCK_TIMEOUT_SECONDS
+from worqueue.store.note import Note, existing_note, write_note
 from worqueue.store.queue import read_queue, write_queue
 from worqueue.store.suggest import Suggestion, judge_queue
 from worqueue.store.task import (
@@ -85,6 +86,10 @@ class NewTask:
     based_on : int or None
         ID of an existing task (open or closed) this task is made from, for the
         history entry ``作成（<ID> をもとに）``. None for a task made from scratch.
+    note : int or None
+        ID of an existing note (archived or not) this task is made from, for the history
+        entry ``作成（メモ <ID> をもとに）``; the task's ID is added to the end of the
+        note's ``tasks`` unless already there. Not with ``based_on``. None for none.
     images : tuple of NewImage
         Images the body refers to by pending references, saved as ``place_images`` does.
     """
@@ -100,6 +105,7 @@ class NewTask:
     status: str = "todo"
     body: str = ""
     based_on: int | None = None
+    note: int | None = None
     images: tuple[NewImage, ...] = ()
 
 
@@ -127,9 +133,11 @@ def add_task(
     Raises
     ------
     WorqueueError
-        If the title, the bucket, a label, or a link is invalid, a dependency or the task it is based on
-        does not exist, an image the body refers to is invalid, data/ is malformed, git is
-        unusable, the lock is not acquired, or the commit fails.
+        If the title, the bucket, a label, or a link is invalid, a dependency, the task it is based on,
+        or the note it is made from does not exist, an image the body refers to is invalid, data/ is
+        malformed, git is unusable, the lock is not acquired, or the commit fails.
+    ValueError
+        If ``new`` sets both ``based_on`` and ``note``.
     """
     title = one_line("タイトル", new.title)
     assignee = one_line("担当", new.assignee)
@@ -140,6 +148,9 @@ def add_task(
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {new.kind}")
     if new.status not in OPEN_STATUSES:
         raise WorqueueError(f"作るタスクの状態は todo, doing, waiting のどれかにしてください: {new.status}")
+    if new.based_on is not None and new.note is not None:
+        raise ValueError("cannot set both based_on and note")
+
     def prepare() -> tuple[tuple[Task, int], Change]:
         depends_on = tuple(dict.fromkeys(new.depends_on))
         for dependency in depends_on:
@@ -147,6 +158,7 @@ def add_task(
                 raise WorqueueError(f"タスク {dependency} がありません")
         if new.based_on is not None and not task_path(data, new.based_on).is_file():
             raise WorqueueError(f"タスク {new.based_on} がありません")
+        note = None if new.note is None else existing_note(data, new.note)
         queue = read_queue(data)
         position = len(_shown_tasks(data, queue)) + 1
         body, images = place_images(data, new.body.strip(), new.images, now)
@@ -162,13 +174,14 @@ def add_task(
             labels=labels,
             links=links,
             created=now.astimezone().replace(microsecond=0).isoformat(),
-            markdown=initial_markdown(body, now, _creation(new.based_on)),
+            markdown=initial_markdown(body, now, _creation(new.based_on, new.note)),
         )
 
         def write() -> list[Path]:
             return [
                 *write_images(images),
                 write_task(data, task),
+                *([] if note is None else [write_note(data, _with_task(note, task.id))]),
                 write_next_id(data, task.id + 1),
                 write_queue(data, [*queue, task.id]),
             ]
@@ -1121,9 +1134,16 @@ def _shown_ids(data: Path, queue: list[int], replacing: Task | None = None) -> l
     return [task.id for task in _shown_tasks(data, queue, replacing)]
 
 
-def _creation(based_on: int | None) -> str:
-    """Return the history entry of a new task, naming the task it is made from if any."""
+def _creation(based_on: int | None, note: int | None) -> str:
+    """Return the history entry of a new task, naming the task or the note it is made from if any."""
+    if note is not None:
+        return f"作成（メモ {note} をもとに）"
     return "作成" if based_on is None else f"作成（{based_on} をもとに）"
+
+
+def _with_task(note: Note, task_id: int) -> Note:
+    """Return ``note`` with ``task_id`` at the end of its tasks, unless already there."""
+    return note if task_id in note.tasks else replace(note, tasks=(*note.tasks, task_id))
 
 
 def one_line(label: str, value: str) -> str:

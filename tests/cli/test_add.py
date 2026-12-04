@@ -269,7 +269,7 @@ def test_add_rejects_an_invalid_bucket_without_writing(wq: Callable, data: Path,
         (["t"], "--kind を指定してください"),
         (["t", "--no-due", "--kind", "implement"], "--no-due は --from と一緒に使ってください"),
         (["--from", "1", "--due", "2026-12-01", "--no-due"], "not allowed with argument"),
-        (["t", "--no-bucket", "--kind", "implement"], "--no-bucket は --from と一緒に使ってください"),
+        (["t", "--no-bucket", "--kind", "implement"], "--no-bucket は --from か --note と一緒に使ってください"),
         (["--from", "1", "--bucket", "案件X", "--no-bucket"], "not allowed with argument"),
     ],
     ids=["no-title", "no-kind", "no-due-without-from", "due-and-no-due", "no-bucket-without-from",
@@ -292,3 +292,80 @@ def test_add_from_a_missing_task_is_exit_code_1(wq: Callable, data: Path) -> Non
     result = wq("add", "--from", "99")
 
     assert (result.code, result.out, result.err) == (1, "", "タスク 99 がありません\n")
+
+
+@pytest.fixture
+def note(wq: Callable) -> None:
+    """Create note 1 in bucket 案件X with labels 設計 and API, related to no task yet."""
+    wq("note", "add", "定例", "--bucket", "案件X", "--label", "設計", "--label", "API", "--link", "https://a")
+
+
+def test_add_note_takes_over_the_bucket_and_labels_and_adds_the_task_to_the_note(
+    wq: Callable, data: Path, now: datetime, git: Git, note: None
+) -> None:
+    """Only the bucket and the labels come from the note; the task and the note are written in one commit."""
+    count = int(git(data, "rev-list", "--count", "HEAD"))
+
+    result = wq("add", "宿題", "--kind", "implement", "--note", "1", "--json")
+
+    task = json.loads(result.out)["task"]
+    assert (result.code, task["bucket"], task["labels"], task["links"], task["title"]) == (
+        0, "案件X", ["設計", "API"], [], "宿題",
+    )  # fmt: skip
+    assert json.loads(wq("note", "show", "1", "--json").out)["note"]["tasks"] == [1]
+    assert json.loads(wq("show", "1", "--json").out)["task"]["markdown"].endswith(
+        f"{now.strftime('%Y-%m-%d %H:%M')} 作成（メモ 1 をもとに）"
+    )
+    assert int(git(data, "rev-list", "--count", "HEAD")) == count + 1
+
+
+@pytest.mark.parametrize(
+    ("args", "bucket", "labels"),
+    [
+        (["--bucket", "案件Y"], "案件Y", ["設計", "API"]),
+        (["--no-bucket"], None, ["設計", "API"]),
+        (["--label", "調査"], "案件X", ["調査"]),
+    ],
+)
+def test_add_note_replaces_the_bucket_or_labels_given(
+    wq: Callable, note: None, args: list[str], bucket: str | None, labels: list[str]
+) -> None:
+    """``--bucket`` and ``--no-bucket`` replace the bucket; any ``--label`` replaces the labels."""
+    task = json.loads(wq("add", "宿題", "--kind", "manage", "--note", "1", *args, "--json").out)["task"]
+
+    assert (task["bucket"], task["labels"]) == (bucket, labels)
+
+
+def test_add_note_from_an_archived_note(wq: Callable, note: None) -> None:
+    """An archived note can be made a task from."""
+    wq("note", "edit", "1", "--archive")
+
+    result = wq("add", "宿題", "--kind", "manage", "--note", "1")
+
+    assert (result.code, result.out) == (0, "追加しました: 1 宿題（キューの 1 番目）\n")
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["t", "--kind", "manage", "--note", "1", "--from", "1"], "not allowed with argument"),
+        (["--kind", "manage", "--note", "1"], "タイトルを指定してください"),
+        (["t", "--note", "1"], "--kind を指定してください"),
+        (["t", "--kind", "manage", "--note", "1", "--no-due"], "--no-due は --from と一緒に使ってください"),
+    ],
+    ids=["with-from", "no-title", "no-kind", "no-due"],
+)
+def test_add_note_misuse_is_a_usage_error(wq: Callable, data: Path, args: list[str], message: str) -> None:
+    """``--note`` excludes ``--from``, and still needs a title and a kind."""
+    result = wq("add", *args)
+
+    assert (result.code, message in result.err) == (2, True)
+    assert not data.exists()
+
+
+def test_add_note_of_a_missing_note_is_exit_code_1(wq: Callable, data: Path) -> None:
+    """``--note`` naming no note is exit code 1, and nothing is written."""
+    result = wq("add", "t", "--kind", "manage", "--note", "3")
+
+    assert (result.code, result.out, result.err) == (1, "", "メモ 3 がありません\n")
+    assert not data.exists()

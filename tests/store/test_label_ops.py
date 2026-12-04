@@ -20,6 +20,8 @@ from worqueue.store.label_ops import (
     show_label,
 )
 from worqueue.store.labels import LabelSettings
+from worqueue.store.note import read_note
+from worqueue.store.note_ops import NewNote, NoteEdit, add_note, edit_note
 from worqueue.store.ops import (
     NewTask,
     add_task,
@@ -85,7 +87,7 @@ def test_edit_label_changes_the_links_as_wq_edit_does(data: Path, change: LabelE
     edit_label(data, "バグ", LabelEdit(add_links=(Link("https://a", "一覧"), Link("C:\\x"))))
 
     assert edit_label(data, "バグ", change) == (LabelSettings(expected), ("links",))
-    assert list_labels(data) == [Label("バグ", 0, expected, None)]
+    assert list_labels(data) == [Label("バグ", 0, 0, expected, None)]
 
 
 def test_edit_label_sets_and_takes_out_the_color_with_the_links_in_one_commit(data: Path, git: Git) -> None:
@@ -118,7 +120,7 @@ def test_edit_label_keeps_a_label_with_only_a_color(data: Path) -> None:
     edit_label(data, "バグ", LabelEdit(clear_links=True))
 
     assert (data / "labels.yml").read_text(encoding="utf-8") == "バグ: {color: '#d73a4a'}\n"
-    assert show_label(data, "バグ") == Label("バグ", 0, (), "#d73a4a")
+    assert show_label(data, "バグ") == Label("バグ", 0, 0, (), "#d73a4a")
 
 
 @pytest.mark.parametrize(
@@ -174,14 +176,15 @@ def test_list_labels_has_the_labels_of_tasks_and_of_labels_yml(data: Path, now: 
     edit_label(data, "色", LabelEdit(color="#d73a4a"))
 
     assert list_labels(data) == [
-        Label("バグ", 2, (Link("https://a"),), None),
-        Label("色", 0, (), "#d73a4a"),
-        Label("設計", 0, (Link("C:\\design"),), None),
-        Label("調査", 1, (), None),
+        Label("バグ", 2, 0, (Link("https://a"),), None),
+        Label("色", 0, 0, (), "#d73a4a"),
+        Label("設計", 0, 0, (Link("C:\\design"),), None),
+        Label("調査", 1, 0, (), None),
     ]
     assert list_labels(data)[0].summary() == {
         "name": "バグ",
         "count": 2,
+        "note_count": 0,
         "links": [{"url": "https://a", "title": None}],
         "color": None,
     }
@@ -192,8 +195,8 @@ def test_show_label_has_any_name_even_one_nowhere(data: Path, now: datetime) -> 
     add(data, now, labels=("バグ",))
     edit_label(data, "バグ", LabelEdit(add_links=(Link("https://a"),), color="#d73a4a"))
 
-    assert show_label(data, " バグ ") == Label("バグ", 1, (Link("https://a"),), "#d73a4a")
-    assert show_label(data, "無い") == Label("無い", 0, (), None)
+    assert show_label(data, " バグ ") == Label("バグ", 1, 0, (Link("https://a"),), "#d73a4a")
+    assert show_label(data, "無い") == Label("無い", 0, 0, (), None)
     with pytest.raises(WorqueueError, match="^ラベルが空です$"):
         show_label(data, " ")
 
@@ -203,8 +206,8 @@ def test_existing_label_refuses_a_name_nowhere(data: Path, now: datetime) -> Non
     add(data, now, labels=("バグ",))
     edit_label(data, "設計", LabelEdit(color="#d73a4a"))
 
-    assert existing_label(data, " バグ ") == Label("バグ", 1, (), None)
-    assert existing_label(data, "設計") == Label("設計", 0, (), "#d73a4a")
+    assert existing_label(data, " バグ ") == Label("バグ", 1, 0, (), None)
+    assert existing_label(data, "設計") == Label("設計", 0, 0, (), "#d73a4a")
     with pytest.raises(WorqueueError, match="^ラベル 無い がありません$"):
         existing_label(data, "無い")
 
@@ -228,12 +231,12 @@ def test_rename_label_renames_it_on_every_task_and_in_labels_yml_in_one_commit(
     before = {task_id: read_task(data, task_id).markdown for task_id in bug_tasks}
     count = commit_count(git, data)
 
-    assert rename_label(data, " Bug ", " バグ ", merge=False) == ([first, second], False)
+    assert rename_label(data, " Bug ", " バグ ", merge=False) == ([first, second], [], False)
 
     assert read_task(data, first).labels == ("設計", "バグ", "調査")
     assert read_task(data, second).labels == ("バグ",)
     assert {task_id: read_task(data, task_id).markdown for task_id in bug_tasks} == before
-    assert show_label(data, "バグ") == Label("バグ", 2, (Link("https://example.com/bugs", "一覧"),), None)
+    assert show_label(data, "バグ") == Label("バグ", 2, 0, (Link("https://example.com/bugs", "一覧"),), None)
     assert "Bug" not in (data / "labels.yml").read_text(encoding="utf-8")
     assert commit_count(git, data) == count + 1
     assert git(data, "log", "-1", "--format=%s") == "label rename Bug → バグ\n"
@@ -250,7 +253,7 @@ def test_rename_label_only_on_tasks_leaves_labels_yml_alone(data: Path, git: Git
     """A label only on tasks renames them; ``labels.yml``, which does not hold it, is not written."""
     first, second, third = bug_tasks
 
-    assert rename_label(data, "調査", "investigation", merge=False) == ([first, third], False)
+    assert rename_label(data, "調査", "investigation", merge=False) == ([first, third], [], False)
 
     assert git(data, "show", "--name-only", "--format=", "HEAD").split() == [f"tasks/{first}.md", f"tasks/{third}.md"]
     assert read_task(data, first).labels == ("設計", "Bug", "investigation")
@@ -261,7 +264,7 @@ def test_rename_label_to_the_same_name_writes_nothing(data: Path, git: Git, bug_
     """The same name (after stripping) does nothing."""
     count = commit_count(git, data)
 
-    assert rename_label(data, "Bug", " Bug ", merge=False) == ([], False)
+    assert rename_label(data, "Bug", " Bug ", merge=False) == ([], [], False)
 
     assert commit_count(git, data) == count
 
@@ -291,10 +294,10 @@ def test_rename_label_refuses_an_existing_name_without_merge(data: Path, git: Gi
 
 def test_rename_label_with_merge_makes_one_label(data: Path, git: Git, two_bugs: int) -> None:
     """Merging keeps one ``バグ`` where it is, its links then those of ``bug`` it lacks, and its color."""
-    assert rename_label(data, "bug", "バグ", merge=True) == ([two_bugs], True)
+    assert rename_label(data, "bug", "バグ", merge=True) == ([two_bugs], [], True)
 
     assert read_task(data, two_bugs).labels == ("バグ", "調査")
-    assert show_label(data, "バグ") == Label("バグ", 1, (Link("https://b", "B"), Link("https://a", "A")), "#d73a4a")
+    assert show_label(data, "バグ") == Label("バグ", 1, 0, (Link("https://b", "B"), Link("https://a", "A")), "#d73a4a")
     assert "bug" not in (data / "labels.yml").read_text(encoding="utf-8")
     assert git(data, "log", "-1", "--format=%s") == "label merge bug → バグ\n"
 
@@ -306,12 +309,12 @@ def test_rename_label_merging_into_a_label_without_a_color_takes_the_old_color(d
 
     rename_label(data, "bug", "バグ", merge=True)
 
-    assert show_label(data, "バグ") == Label("バグ", 1, (), "#0e8a16")
+    assert show_label(data, "バグ") == Label("バグ", 1, 0, (), "#0e8a16")
 
 
 def test_rename_label_with_merge_to_a_new_name_is_a_rename(data: Path, git: Git, bug_tasks: tuple[int, int, int]) -> None:
     """``merge`` with a name that is not a label renames, with the commit of a rename."""
-    assert rename_label(data, "Bug", "バグ", merge=True) == ([bug_tasks[0], bug_tasks[1]], False)
+    assert rename_label(data, "Bug", "バグ", merge=True) == ([bug_tasks[0], bug_tasks[1]], [], False)
 
     assert git(data, "log", "-1", "--format=%s") == "label rename Bug → バグ\n"
 
@@ -355,7 +358,7 @@ def test_delete_label_takes_it_off_every_task_and_out_of_labels_yml_in_one_commi
     before = {task_id: read_task(data, task_id).markdown for task_id in bug_tasks}
     count = commit_count(git, data)
 
-    assert delete_label(data, " Bug ") == [first, second]
+    assert delete_label(data, " Bug ") == ([first, second], [])
 
     assert read_task(data, first).labels == ("設計", "調査")
     assert read_task(data, second).labels == ()
@@ -370,7 +373,7 @@ def test_delete_label_of_labels_yml_only_writes_only_it(data: Path, git: Git) ->
     """A label that no task has, only in ``labels.yml``, is taken out of it alone."""
     edit_label(data, "色", LabelEdit(color="#d73a4a"))
 
-    assert delete_label(data, "色") == []
+    assert delete_label(data, "色") == ([], [])
 
     assert git(data, "show", "--name-only", "--format=", "HEAD").split() == ["labels.yml"]
     assert list_labels(data) == []
@@ -396,3 +399,54 @@ def test_delete_label_refuses_a_stale_labels_yml(data: Path, git: Git, bug_tasks
         delete_label(data, "Bug", expected=(FileVersion(path, read),))
 
     assert read_task(data, bug_tasks[0]).labels == ("設計", "Bug", "調査")
+
+
+def add_note_with(data: Path, now: datetime, **fields: object) -> int:
+    """Create a note with ``add_note`` and return its ID."""
+    return add_note(data, replace(NewNote(title="メモ"), **fields), now).id
+
+
+def test_labels_count_the_notes_apart_and_include_names_only_notes_have(data: Path, now: datetime) -> None:
+    """``note_count`` counts the notes (archived ones too); a name only notes have is a label."""
+    add(data, now, labels=("バグ",))
+    add_note_with(data, now, labels=("バグ", "会議"))
+    archived = add_note_with(data, now, labels=("会議",))
+    edit_note(data, archived, NoteEdit(archived=True), now)
+
+    assert list_labels(data) == [Label("バグ", 1, 1, (), None), Label("会議", 0, 2, (), None)]
+    assert show_label(data, "会議") == existing_label(data, "会議") == Label("会議", 0, 2, (), None)
+    assert list_labels(data)[1].summary() == {"name": "会議", "count": 0, "note_count": 2, "links": [], "color": None}
+
+
+def test_rename_label_renames_it_on_the_notes_too_in_one_commit(data: Path, now: datetime, git: Git) -> None:
+    """A name only notes have can be renamed and merged; tasks and notes are written in one commit."""
+    task = add(data, now, labels=("bug",))
+    only_old = add_note_with(data, now, labels=("会議", "bug"))
+    both = add_note_with(data, now, labels=("バグ", "bug"))
+    count = commit_count(git, data)
+
+    with pytest.raises(LabelExistsError, match="ラベル バグ はもうあります"):
+        rename_label(data, "bug", "バグ", merge=False)
+    assert rename_label(data, "bug", "バグ", merge=True) == ([task], [only_old, both], True)
+
+    assert [read_note(data, i).labels for i in (only_old, both)] == [("会議", "バグ"), ("バグ",)]
+    assert commit_count(git, data) == count + 1
+    assert sorted(git(data, "show", "--name-only", "--format=", "HEAD").split()) == [
+        f"notes/{only_old}.md",
+        f"notes/{both}.md",
+        f"tasks/{task}.md",
+    ]
+    assert rename_label(data, "会議", "定例", merge=False) == ([], [only_old], False)
+
+
+def test_delete_label_takes_it_off_the_notes_too(data: Path, now: datetime, git: Git) -> None:
+    """A name only notes have can be deleted; the notes changed are returned, the smallest first."""
+    first = add_note_with(data, now, labels=("会議", "設計"))
+    second = add_note_with(data, now, labels=("会議",))
+    count = commit_count(git, data)
+
+    assert delete_label(data, "会議") == ([], [first, second])
+
+    assert [read_note(data, i).labels for i in (first, second)] == [("設計",), ()]
+    assert commit_count(git, data) == count + 1
+    assert git(data, "log", "-1", "--format=%s") == "label delete 会議\n"

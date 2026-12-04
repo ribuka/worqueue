@@ -10,6 +10,8 @@ import pytest
 
 from worqueue.store.bucket_ops import Bucket, list_buckets, rename_bucket, show_bucket
 from worqueue.store.errors import BucketExistsError, WorqueueError
+from worqueue.store.note import read_note
+from worqueue.store.note_ops import NewNote, NoteEdit, add_note, edit_note
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import read_task
 
@@ -42,10 +44,10 @@ def test_list_buckets_counts_every_task_by_name_without_the_tasks_lacking_one(
     data: Path, bucket_tasks: tuple[int, int, int, int]
 ) -> None:
     """Closed tasks are counted, names come in the order of the strings, and no bucket is not a bucket."""
-    assert list_buckets(data) == [Bucket("案件X", 2), Bucket("案件Y", 1)]
+    assert list_buckets(data) == [Bucket("案件X", 2, 0), Bucket("案件Y", 1, 0)]
     assert [bucket.summary() for bucket in list_buckets(data)] == [
-        {"name": "案件X", "count": 2},
-        {"name": "案件Y", "count": 1},
+        {"name": "案件X", "count": 2, "note_count": 0},
+        {"name": "案件Y", "count": 1, "note_count": 0},
     ]
 
 
@@ -57,8 +59,8 @@ def test_list_buckets_reads_without_creating_data(data: Path) -> None:
 
 def test_show_bucket_counts_a_name_no_task_has_as_zero(data: Path, bucket_tasks: tuple[int, int, int, int]) -> None:
     """``show_bucket`` strips the name, and a name no task has is a bucket with a count of 0."""
-    assert show_bucket(data, " 案件X ") == Bucket("案件X", 2)
-    assert show_bucket(data, "無い") == Bucket("無い", 0)
+    assert show_bucket(data, " 案件X ") == Bucket("案件X", 2, 0)
+    assert show_bucket(data, "無い") == Bucket("無い", 0, 0)
 
 
 def test_rename_bucket_renames_it_on_every_task_in_one_commit(
@@ -69,7 +71,7 @@ def test_rename_bucket_renames_it_on_every_task_in_one_commit(
     before = {task_id: read_task(data, task_id).markdown for task_id in bucket_tasks}
     count = commit_count(git, data)
 
-    assert rename_bucket(data, " 案件X ", " 案件Z ", merge=False) == ([first, second], False)
+    assert rename_bucket(data, " 案件X ", " 案件Z ", merge=False) == ([first, second], [], False)
 
     assert [read_task(data, task_id).bucket for task_id in bucket_tasks] == ["案件Z", "案件Z", "案件Y", None]
     assert {task_id: read_task(data, task_id).markdown for task_id in bucket_tasks} == before
@@ -99,9 +101,9 @@ def test_rename_bucket_with_merge_makes_one_bucket(data: Path, git: Git, bucket_
     """Merging moves the tasks of the old bucket into the existing one, with the commit of a merge."""
     first, second, _, _ = bucket_tasks
 
-    assert rename_bucket(data, "案件X", "案件Y", merge=True) == ([first, second], True)
+    assert rename_bucket(data, "案件X", "案件Y", merge=True) == ([first, second], [], True)
 
-    assert list_buckets(data) == [Bucket("案件Y", 3)]
+    assert list_buckets(data) == [Bucket("案件Y", 3, 0)]
     assert git(data, "log", "-1", "--format=%s") == "bucket merge 案件X → 案件Y\n"
 
 
@@ -109,7 +111,7 @@ def test_rename_bucket_with_merge_to_a_new_name_is_a_rename(
     data: Path, git: Git, bucket_tasks: tuple[int, int, int, int]
 ) -> None:
     """``merge`` with a name no task has renames, with the commit of a rename."""
-    assert rename_bucket(data, "案件Y", "案件Z", merge=True) == ([bucket_tasks[2]], False)
+    assert rename_bucket(data, "案件Y", "案件Z", merge=True) == ([bucket_tasks[2]], [], False)
 
     assert git(data, "log", "-1", "--format=%s") == "bucket rename 案件Y → 案件Z\n"
 
@@ -120,7 +122,7 @@ def test_rename_bucket_to_the_same_name_writes_nothing(
     """The same name (after stripping) changes no task and makes no commit."""
     count = commit_count(git, data)
 
-    assert rename_bucket(data, "案件X", " 案件X ", merge=False) == ([], False)
+    assert rename_bucket(data, "案件X", " 案件X ", merge=False) == ([], [], False)
 
     assert commit_count(git, data) == count
 
@@ -141,3 +143,37 @@ def test_rename_bucket_refuses_a_missing_bucket_or_an_invalid_name(
         rename_bucket(data, old, new, merge=False)
 
     assert commit_count(git, data) == count
+
+
+def add_note_with(data: Path, now: datetime, **fields: object) -> int:
+    """Create a note with ``add_note`` and return its ID."""
+    return add_note(data, replace(NewNote(title="メモ"), **fields), now).id
+
+
+def test_buckets_count_the_notes_apart_and_include_names_only_notes_have(data: Path, now: datetime) -> None:
+    """``note_count`` counts the notes (archived ones too); a name only notes have is a bucket."""
+    add(data, now, bucket="案件X")
+    add_note_with(data, now, bucket="案件X")
+    archived = add_note_with(data, now, bucket="案件Y")
+    edit_note(data, archived, NoteEdit(archived=True), now)
+    add_note_with(data, now)
+
+    assert list_buckets(data) == [Bucket("案件X", 1, 1), Bucket("案件Y", 0, 1)]
+    assert show_bucket(data, "案件Y").summary() == {"name": "案件Y", "count": 0, "note_count": 1}
+
+
+def test_rename_bucket_renames_it_on_the_notes_too_in_one_commit(data: Path, now: datetime, git: Git) -> None:
+    """A name only notes have can be renamed; a name only notes have is already a bucket."""
+    task = add(data, now, bucket="案件X")
+    note = add_note_with(data, now, bucket="案件X")
+    only_note = add_note_with(data, now, bucket="案件Y")
+    count = commit_count(git, data)
+
+    with pytest.raises(BucketExistsError, match="バケット 案件Y はもうあります"):
+        rename_bucket(data, "案件X", "案件Y", merge=False)
+    assert rename_bucket(data, "案件X", "案件Y", merge=True) == ([task], [note], True)
+
+    assert [read_note(data, i).bucket for i in (note, only_note)] == ["案件Y", "案件Y"]
+    assert commit_count(git, data) == count + 1
+    assert sorted(git(data, "show", "--name-only", "--format=", "HEAD").split()) == [f"notes/{note}.md", f"tasks/{task}.md"]
+    assert rename_bucket(data, "案件Y", "案件Z", merge=False) == ([task], [note, only_note], False)

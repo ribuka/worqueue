@@ -1,8 +1,8 @@
 """Operations on the labels of data/ (list, show, existing, edit, rename, delete).
 
 They are list_labels, show_label, existing_label, edit_label (links and color),
-rename_label, and delete_label. A label is a name that tasks have, with its links and
-color in ``labels.yml``. Writing ones lock, read, write, and commit as one step.
+rename_label, and delete_label. A label is a name that tasks or notes have or
+``labels.yml`` holds, with its links and color in ``labels.yml``. Writing ones lock, read, write, and commit as one step.
 """
 
 from collections import Counter
@@ -19,6 +19,7 @@ from worqueue.store.list_edit import (
     resolved_links,
 )
 from worqueue.store.lock import LOCK_TIMEOUT_SECONDS
+from worqueue.store.note import Note, all_notes, write_note
 from worqueue.store.task import (
     Link,
     Task,
@@ -34,7 +35,7 @@ from worqueue.store.writing import Change, write_locked
 
 @dataclass(frozen=True)
 class Label:
-    """A label: how many tasks have it, its links, and its color.
+    """A label: how many tasks and notes have it, its links, and its color.
 
     Attributes
     ----------
@@ -42,6 +43,8 @@ class Label:
         The name.
     count : int
         The number of tasks in ``tasks/`` (closed ones too) with it.
+    note_count : int
+        The number of notes in ``notes/`` (archived ones too) with it.
     links : tuple of Link
         Its links in ``labels.yml``, in their order.
     color : str or None
@@ -50,6 +53,7 @@ class Label:
 
     name: str
     count: int
+    note_count: int
     links: tuple[Link, ...]
     color: str | None
 
@@ -59,19 +63,20 @@ class Label:
         Returns
         -------
         dict
-            ``{"name", "count", "links", "color"}``, each link as ``Link.summary``
-            returns it.
+            ``{"name", "count", "note_count", "links", "color"}``, each link as
+            ``Link.summary`` returns it.
         """
         return {
             "name": self.name,
             "count": self.count,
+            "note_count": self.note_count,
             "links": [link.summary() for link in self.links],
             "color": self.color,
         }
 
 
 def list_labels(data: Path) -> list[Label]:
-    """Return the labels of all the tasks and of ``labels.yml``, with how many tasks have each, their links and color.
+    """Return the labels of all the tasks and notes and of ``labels.yml``, with their counts, links, and color.
 
     Reads only: takes no lock and creates nothing.
 
@@ -83,21 +88,24 @@ def list_labels(data: Path) -> list[Label]:
     Returns
     -------
     list of Label
-        Each label of a task in ``tasks/`` (closed ones too) or in ``labels.yml``
-        (a count of 0 when no task has it), in the order of the names.
+        Each label of a task in ``tasks/`` (closed ones too), of a note in
+        ``notes/`` (archived ones too), or in ``labels.yml`` (a count of 0 when no task
+        or note has it), in the order of the names.
 
     Raises
     ------
     WorqueueError
-        If a task file or ``labels.yml`` is malformed.
+        If a task file, a note file, or ``labels.yml`` is malformed.
     """
     counts = Counter(label for task in all_tasks(data) for label in task.labels)
+    note_counts = Counter(label for note in all_notes(data) for label in note.labels)
     labels = read_labels(data)
-    return [_label(name, counts[name], labels) for name in sorted(counts.keys() | labels.keys())]
+    names = sorted(counts.keys() | note_counts.keys() | labels.keys())
+    return [_label(name, counts[name], note_counts[name], labels) for name in names]
 
 
 def show_label(data: Path, name: str) -> Label:
-    """Return one label, with how many tasks have it, its links and color.
+    """Return one label, with how many tasks and notes have it, its links and color.
 
     Reads only: takes no lock and creates nothing.
 
@@ -106,9 +114,9 @@ def show_label(data: Path, name: str) -> Label:
     data : Path
         The data/ directory. It may not exist.
     name : str
-        The label's name, checked as ``check_label`` does. A name that no task has
-        and ``labels.yml`` does not hold is a label with a count of 0, no links,
-        and no color.
+        The label's name, checked as ``check_label`` does. A name that no task or
+        note has and ``labels.yml`` does not hold is a label with counts of 0, no
+        links, and no color.
 
     Returns
     -------
@@ -118,14 +126,14 @@ def show_label(data: Path, name: str) -> Label:
     Raises
     ------
     WorqueueError
-        If the name is invalid, or a task file or ``labels.yml`` is malformed.
+        If the name is invalid, or a task file, a note file, or ``labels.yml`` is malformed.
     """
     name = check_label(name)
-    return _label(name, _count(name, all_tasks(data)), read_labels(data))
+    return _label(name, _count(name, all_tasks(data)), _count(name, all_notes(data)), read_labels(data))
 
 
 def existing_label(data: Path, name: str) -> Label:
-    """Return a label as ``show_label`` does, or raise if no task has it and ``labels.yml`` does not hold it.
+    """Return a label as ``show_label`` does, or raise if no task or note has it and ``labels.yml`` does not hold it.
 
     Reads only: takes no lock and creates nothing.
 
@@ -145,29 +153,30 @@ def existing_label(data: Path, name: str) -> Label:
     ------
     WorqueueError
         If the name is invalid or not a label (``ラベル <名前> がありません``), or a
-        task file or ``labels.yml`` is malformed.
+        task file, a note file, or ``labels.yml`` is malformed.
     """
     name = check_label(name)
     tasks = all_tasks(data)
+    notes = all_notes(data)
     labels = read_labels(data)
-    _check_label_exists(name, tasks, labels)
-    return _label(name, _count(name, tasks), labels)
+    _check_label_exists(name, tasks, notes, labels)
+    return _label(name, _count(name, tasks), _count(name, notes), labels)
 
 
-def _count(name: str, tasks: list[Task]) -> int:
-    """Return how many of ``tasks`` have the label ``name``."""
-    return sum(name in task.labels for task in tasks)
+def _count(name: str, items: list[Task] | list[Note]) -> int:
+    """Return how many of ``items`` (tasks or notes) have the label ``name``."""
+    return sum(name in item.labels for item in items)
 
 
-def _label(name: str, count: int, labels: dict[str, LabelSettings]) -> Label:
-    """Return the label ``name`` that ``count`` tasks have, with its links and color of ``labels.yml`` as read."""
+def _label(name: str, count: int, note_count: int, labels: dict[str, LabelSettings]) -> Label:
+    """Return the label ``name`` with its counts, and its links and color of ``labels.yml`` as read."""
     settings = labels.get(name, LabelSettings())
-    return Label(name, count, settings.links, settings.color)
+    return Label(name, count, note_count, settings.links, settings.color)
 
 
-def _check_label_exists(name: str, tasks: list[Task], labels: dict[str, LabelSettings]) -> None:
-    """Raise ``ラベル <名前> がありません`` unless a task has the label or ``labels.yml`` holds it."""
-    if name not in labels and _count(name, tasks) == 0:
+def _check_label_exists(name: str, tasks: list[Task], notes: list[Note], labels: dict[str, LabelSettings]) -> None:
+    """Raise ``ラベル <名前> がありません`` unless a task or a note has the label or ``labels.yml`` holds it."""
+    if name not in labels and _count(name, tasks) + _count(name, notes) == 0:
         raise WorqueueError(f"ラベル {name} がありません")
 
 
@@ -285,11 +294,11 @@ def rename_label(
     lock_timeout: float = LOCK_TIMEOUT_SECONDS,
     *,
     expected: tuple[FileVersion, ...] = (),
-) -> tuple[list[int], bool]:
-    """Rename a label on every task (closed ones too) and in ``labels.yml``, in one commit.
+) -> tuple[list[int], list[int], bool]:
+    """Rename a label on every task (closed ones too), every note (archived ones too), and in ``labels.yml``, in one commit.
 
-    A task that has both names keeps ``new`` where it is and loses ``old``; the
-    others get ``new`` where ``old`` was. Merging into a label of ``labels.yml``
+    A task or a note that has both names keeps ``new`` where it is and loses
+    ``old``; the others get ``new`` where ``old`` was. Merging into a label of ``labels.yml``
     puts the links of ``old`` whose location ``new`` lacks after those of ``new``,
     and keeps the color of ``new`` (that of ``old`` when ``new`` has none). No
     task's history is written. The same name writes and commits nothing.
@@ -308,41 +317,44 @@ def rename_label(
         Seconds to wait for the write lock.
     expected : tuple of FileVersion
         Versions of the files the caller read, checked under the lock first. The
-        task files are not checked: they are read again under the lock.
+        task and note files are not checked: they are read again under the lock.
 
     Returns
     -------
-    tuple of (list of int, bool)
-        The IDs of the tasks changed, the smallest first, and whether ``new`` was
-        already a label (the two were merged).
+    tuple of (list of int, list of int, bool)
+        The IDs of the tasks changed and of the notes changed, each the smallest
+        first, and whether ``new`` was already a label (the two were merged).
 
     Raises
     ------
     WorqueueError
-        If a name is invalid, ``old`` is not a label, a task file or ``labels.yml``
-        is malformed, git is unusable, the lock is not acquired, or the commit
+        If a name is invalid, ``old`` is not a label, a task file, a note file, or
+        ``labels.yml`` is malformed, git is unusable, the lock is not acquired, or the commit
         fails. ``LabelExistsError`` (a subclass) if ``new`` is a label and ``merge``
         is false; ``StaleError`` (a subclass) if a file of ``expected`` changed.
     """
     old = check_label(old)
     new = check_label(new)
     if new == old:
-        return [], False
+        return [], [], False
 
-    def prepare() -> tuple[tuple[list[int], bool], Change | None]:
+    def prepare() -> tuple[tuple[list[int], list[int], bool], Change | None]:
         tasks = all_tasks(data)
+        notes = all_notes(data)
         labels = read_labels(data)
-        _check_label_exists(old, tasks, labels)
-        exists = new in labels or any(new in task.labels for task in tasks)
+        _check_label_exists(old, tasks, notes, labels)
+        exists = new in labels or _count(new, tasks) + _count(new, notes) > 0
         if exists and not merge:
             raise LabelExistsError(f"ラベル {new} はもうあります")
         changed = [replace(task, labels=_renamed(task.labels, old, new)) for task in tasks if old in task.labels]
+        changed_notes = [replace(note, labels=_renamed(note.labels, old, new)) for note in notes if old in note.labels]
         kept = None
         if old in labels:
             kept = {label: settings for label, settings in labels.items() if label != old}
             kept[new] = _merged(labels.get(new, LabelSettings()), labels[old])
-        ids, change = _label_tasks_change(data, changed, kept, f"label {'merge' if exists else 'rename'} {old} → {new}")
-        return (ids, exists), change
+        message = f"label {'merge' if exists else 'rename'} {old} → {new}"
+        task_ids, note_ids, change = _label_files_change(data, changed, changed_notes, kept, message)
+        return (task_ids, note_ids, exists), change
 
     return write_locked(data, lock_timeout, prepare, expected)
 
@@ -353,8 +365,8 @@ def delete_label(
     lock_timeout: float = LOCK_TIMEOUT_SECONDS,
     *,
     expected: tuple[FileVersion, ...] = (),
-) -> list[int]:
-    """Take a label off every task (closed ones too) and out of ``labels.yml``, in one commit.
+) -> tuple[list[int], list[int]]:
+    """Take a label off every task (closed ones too), every note (archived ones too), and out of ``labels.yml``, in one commit.
 
     No task's history is written.
 
@@ -371,35 +383,39 @@ def delete_label(
 
     Returns
     -------
-    list of int
-        The IDs of the tasks changed, the smallest first.
+    tuple of (list of int, list of int)
+        The IDs of the tasks changed and of the notes changed, each the smallest first.
 
     Raises
     ------
     WorqueueError
-        If the name is invalid or not a label, a task file or ``labels.yml`` is
-        malformed, git is unusable, the lock is not acquired, or the commit fails.
+        If the name is invalid or not a label, a task file, a note file, or
+        ``labels.yml`` is malformed, git is unusable, the lock is not acquired, or the commit fails.
         ``StaleError`` (a subclass) if a file of ``expected`` changed.
     """
     name = check_label(name)
 
-    def prepare() -> tuple[list[int], Change | None]:
+    def prepare() -> tuple[tuple[list[int], list[int]], Change | None]:
         tasks = all_tasks(data)
+        notes = all_notes(data)
         labels = read_labels(data)
-        _check_label_exists(name, tasks, labels)
-        changed = [
-            replace(task, labels=tuple(label for label in task.labels if label != name))
-            for task in tasks
-            if name in task.labels
-        ]
+        _check_label_exists(name, tasks, notes, labels)
+        changed = [replace(task, labels=_without(task.labels, name)) for task in tasks if name in task.labels]
+        changed_notes = [replace(note, labels=_without(note.labels, name)) for note in notes if name in note.labels]
         kept = {label: settings for label, settings in labels.items() if label != name} if name in labels else None
-        return _label_tasks_change(data, changed, kept, f"label delete {name}")
+        task_ids, note_ids, change = _label_files_change(data, changed, changed_notes, kept, f"label delete {name}")
+        return (task_ids, note_ids), change
 
     return write_locked(data, lock_timeout, prepare, expected)
 
 
+def _without(labels: tuple[str, ...], name: str) -> tuple[str, ...]:
+    """Return a task's or a note's labels without ``name``."""
+    return tuple(label for label in labels if label != name)
+
+
 def _renamed(labels: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:
-    """Return a task's labels with ``old`` renamed to ``new``: in its place, or taken out when ``new`` is there."""
+    """Return a task's or a note's labels with ``old`` renamed to ``new``: in its place, or taken out when ``new`` is there."""
     if new in labels:
         return tuple(label for label in labels if label != old)
     return tuple(new if label == old else label for label in labels)
@@ -412,16 +428,17 @@ def _merged(kept: LabelSettings, merged: LabelSettings) -> LabelSettings:
     return LabelSettings(links, merged.color if kept.color is None else kept.color)
 
 
-def _label_tasks_change(
-    data: Path, tasks: list[Task], labels: dict[str, LabelSettings] | None, message: str
-) -> tuple[list[int], "Change"]:
-    """Return the IDs of ``tasks`` and the change that writes them and, unless None, ``labels.yml``."""
+def _label_files_change(
+    data: Path, tasks: list[Task], notes: list[Note], labels: dict[str, LabelSettings] | None, message: str
+) -> tuple[list[int], list[int], Change]:
+    """Return the IDs of ``tasks`` and ``notes`` and the change that writes them and, unless None, ``labels.yml``."""
     tasks = sorted(tasks, key=lambda task: task.id)
+    notes = sorted(notes, key=lambda note: note.id)
 
     def write() -> list[Path]:
-        written = [write_task(data, task) for task in tasks]
+        written = [*(write_task(data, task) for task in tasks), *(write_note(data, note) for note in notes)]
         if labels is not None:
             written.append(write_labels(data, labels))
         return written
 
-    return [task.id for task in tasks], Change(write, message)
+    return [task.id for task in tasks], [note.id for note in notes], Change(write, message)

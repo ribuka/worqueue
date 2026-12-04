@@ -1,13 +1,17 @@
-"""``wq show``: show one task's fields, body, and history."""
+"""``wq show``: show one task's fields, the notes related to it, its body, and its history."""
 
 import argparse
 
 from worqueue.cli.output import add_json_option, print_json
+from worqueue.store.note import Note
+from worqueue.store.note_ops import notes_of_task
 from worqueue.store.ops import show_task
 from worqueue.store.paths import data_dir
 from worqueue.store.task import Link, Task
 
 LABEL_WIDTH = len("DEPENDS_ON: ")
+# The mark of an archived note, in what is shown.
+ARCHIVED_MARK = "[アーカイブ]"
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:
@@ -34,18 +38,20 @@ def run(args: argparse.Namespace) -> None:
     args : argparse.Namespace
         Parsed arguments.
     """
-    task, position = show_task(data_dir(), args.id)
+    data = data_dir()
+    task, position = show_task(data, args.id)
+    notes = notes_of_task(data, args.id)
     markdown = task.markdown.strip("\n")
     if args.json:
-        print_json({"task": {**task.summary(position), "markdown": markdown}})
+        print_json({"task": {**task.summary(position), "markdown": markdown}, "notes": [note.brief() for note in notes]})
         return
-    print(render_fields(task, position))
+    print(render_fields(task, position, notes))
     if markdown:
         print()
         print(markdown)
 
 
-def render_fields(task: Task, position: int | None) -> str:
+def render_fields(task: Task, position: int | None, notes: list[Note]) -> str:
     """Return the lines of a task's fields, each ``<NAME>:`` padded to one width.
 
     Parameters
@@ -54,12 +60,14 @@ def render_fields(task: Task, position: int | None) -> str:
         The task.
     position : int or None
         Its position, or None for none.
+    notes : list of Note
+        The notes related to it.
 
     Returns
     -------
     str
-        The lines, without a trailing newline. ``LINKS:`` has one link a line, the
-        lines after its first indented to the values.
+        The lines, without a trailing newline. ``LINKS:`` has one link a line and
+        ``NOTES:`` one note a line, the lines after their first indented to the values.
     """
     fields = [
         ("ID", str(task.id)),
@@ -72,10 +80,17 @@ def render_fields(task: Task, position: int | None) -> str:
         ("DEPENDS_ON", ", ".join(map(str, task.depends_on)) or "-"),
         ("LABELS", ", ".join(task.labels) or "-"),
         ("LINKS", render_links(task.links, LABEL_WIDTH)),
+        ("NOTES", ("\n" + " " * LABEL_WIDTH).join(map(_note_text, notes)) or "-"),
         ("CREATED", task.created),
         ("POSITION", "-" if position is None else str(position)),
     ]
     return "\n".join(f"{name + ':':<{LABEL_WIDTH}}{value}" for name, value in fields)
+
+
+def _note_text(note: Note) -> str:
+    """Return a note as ``wq show`` writes it: ``<ID> <日付> <タイトル>``, and `` [アーカイブ]`` if archived."""
+    text = f"{note.id} {note.date.isoformat()} {note.title}"
+    return f"{text} {ARCHIVED_MARK}" if note.archived else text
 
 
 def render_links(links: tuple[Link, ...], indent: int) -> str:

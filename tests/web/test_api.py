@@ -678,9 +678,9 @@ def test_the_labels_are_counted_over_all_tasks_in_the_order_of_the_names(client:
     client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
 
     assert client.get("/api/labels").json()["labels"] == [
-        {"name": "Bug", "count": 1, "links": [], "color": None},
-        {"name": "バグ", "count": 2, "links": [], "color": None},
-        {"name": "調査", "count": 1, "links": [], "color": None},
+        {"name": "Bug", "count": 1, "note_count": 0, "links": [], "color": None},
+        {"name": "バグ", "count": 2, "note_count": 0, "links": [], "color": None},
+        {"name": "調査", "count": 1, "note_count": 0, "links": [], "color": None},
     ]
 
 
@@ -699,8 +699,8 @@ def test_the_labels_have_their_links_and_those_only_in_labels_yml(client: TestCl
 
     assert client.get("/api/labels").json() == {
         "labels": [
-            {"name": "バグ", "count": 1, "links": [{"url": "https://a", "title": "一覧"}], "color": None},
-            {"name": "設計", "count": 0, "links": [{"url": "C:\\design", "title": None}], "color": None},
+            {"name": "バグ", "count": 1, "note_count": 0, "links": [{"url": "https://a", "title": "一覧"}], "color": None},
+            {"name": "設計", "count": 0, "note_count": 0, "links": [{"url": "C:\\design", "title": None}], "color": None},
         ],
         "version": file_version(data / "labels.yml"),
     }
@@ -1089,7 +1089,7 @@ def test_renaming_a_label_answers_as_wq_label_rename_json(client: TestClient, da
     """``POST /api/labels/{name}/rename`` renames on every task and in ``labels.yml``, answering the label and tasks."""
     assert label_write(client, "POST", "/api/labels/Bug/rename", {"name": " 不具合 "}) == (
         200,
-        {"label": {"name": "不具合", "count": 2, "links": [{"url": "https://a", "title": None}], "color": None}, "tasks": [1, 2]},
+        {"label": {"name": "不具合", "count": 2, "note_count": 0, "links": [{"url": "https://a", "title": None}], "color": None}, "tasks": [1, 2], "notes": []},
     )
     assert [read_task(data, task_id).labels for task_id in (1, 2)] == [("不具合",), ("不具合", "調査")]
     assert git(data, "log", "-1", "--format=%s") == "label rename Bug → 不具合\n"
@@ -1115,7 +1115,7 @@ def test_renaming_a_label_to_an_existing_name_needs_merge(client: TestClient, da
 @pytest.mark.usefixtures("bugs")
 def test_deleting_a_label_answers_as_wq_label_delete_json(client: TestClient, data: Path, git: Git) -> None:
     """``POST /api/labels/{name}/delete`` takes the label off every task and out of ``labels.yml``."""
-    assert label_write(client, "POST", "/api/labels/Bug/delete", {}) == (200, {"name": "Bug", "tasks": [1, 2]})
+    assert label_write(client, "POST", "/api/labels/Bug/delete", {}) == (200, {"name": "Bug", "tasks": [1, 2], "notes": []})
     assert [read_task(data, task_id).labels for task_id in (1, 2)] == [(), ("調査",)]
     assert [label["name"] for label in client.get("/api/labels").json()["labels"]] == ["バグ", "調査"]
     assert git(data, "log", "-1", "--format=%s") == "label delete Bug\n"
@@ -1149,7 +1149,7 @@ def test_a_label_name_with_url_characters_is_renamed_and_deleted(client: TestCli
     assert label_write(client, "POST", f"/api/labels/{quote(name, safe='')}/rename", {"name": f"{name}2"})[0] == 200
     assert label_write(client, "POST", f"/api/labels/{quote(name + '2', safe='')}/delete", {}) == (
         200,
-        {"name": f"{name}2", "tasks": [1]},
+        {"name": f"{name}2", "tasks": [1], "notes": []},
     )
 
 
@@ -1485,7 +1485,7 @@ def test_the_buckets_answer_as_wq_bucket_list_json(client: TestClient, data: Pat
     add(client, "c")
     client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
 
-    assert client.get("/api/buckets").json() == {"buckets": [{"name": "案件X", "count": 1}, {"name": "案件Y", "count": 1}]}
+    assert client.get("/api/buckets").json() == {"buckets": [{"name": "案件X", "count": 1, "note_count": 0}, {"name": "案件Y", "count": 1, "note_count": 0}]}
 
 
 def test_the_buckets_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:
@@ -1513,7 +1513,7 @@ def test_renaming_a_bucket_answers_as_wq_bucket_rename_json(client: TestClient, 
     """``POST /api/buckets/{name}/rename`` renames on every task, answering the bucket and the tasks."""
     response = client.post("/api/buckets/案件X/rename", json={"name": " 案件Z "})
 
-    assert (response.status_code, response.json()) == (200, {"bucket": {"name": "案件Z", "count": 2}, "tasks": [1, 2]})
+    assert (response.status_code, response.json()) == (200, {"bucket": {"name": "案件Z", "count": 2, "note_count": 0}, "tasks": [1, 2], "notes": []})
     assert [read_task(data, task_id).bucket for task_id in (1, 2, 3)] == ["案件Z", "案件Z", "案件Y"]
     assert git(data, "log", "-1", "--format=%s") == "bucket rename 案件X → 案件Z\n"
 
@@ -1530,7 +1530,7 @@ def test_renaming_a_bucket_to_an_existing_name_needs_merge(client: TestClient, d
 
     merged = client.post("/api/buckets/案件X/rename", json={"name": "案件Y", "merge": True})
 
-    assert (merged.status_code, merged.json()) == (200, {"bucket": {"name": "案件Y", "count": 3}, "tasks": [1, 2]})
+    assert (merged.status_code, merged.json()) == (200, {"bucket": {"name": "案件Y", "count": 3, "note_count": 0}, "tasks": [1, 2], "notes": []})
     assert git(data, "log", "-1", "--format=%s") == "bucket merge 案件X → 案件Y\n"
 
 
@@ -1572,3 +1572,287 @@ def test_renaming_a_bucket_with_a_malformed_body_is_422(client: TestClient, data
 
     assert client.post("/api/buckets/案件X/rename", json=body).status_code == 422
     assert read_task(data, 1).bucket == "案件X"
+
+
+def add_note_by_api(client: TestClient, **fields: object) -> dict:
+    """Create a note through the API and return its JSON."""
+    response = client.post("/api/notes", json=fields)
+    assert response.status_code == 201, response.text
+    return response.json()["note"]
+
+
+def note_version(client: TestClient, note_id: int) -> str:
+    """Return the version of a note's file as ``GET /api/notes/{id}`` gives it."""
+    return client.get(f"/api/notes/{note_id}").json()["version"]
+
+
+def test_adding_a_note_commits_it_and_answers_as_wq_note_add_json(
+    client: TestClient, data: Path, now: datetime, git: Git
+) -> None:
+    """Every field may be left out: the title is the creation time; the answer is 201 with the note."""
+    response = client.post("/api/notes", json={})
+
+    assert (response.status_code, response.json()) == (
+        201,
+        {
+            "note": {
+                "id": 1, "title": "2026-11-24T09:10:00", "date": "2026-11-24", "people": [], "bucket": None,
+                "labels": [], "tasks": [], "links": [], "archived": False, "created": now.isoformat(),
+            }
+        },
+    )  # fmt: skip
+    assert git(data, "log", "--format=%s") == "note add 1: 2026-11-24T09:10:00\n"
+
+
+def test_a_note_has_its_body_version_html_and_tasks(client: TestClient, data: Path) -> None:
+    """``GET /api/notes/{id}`` gives the note with its body, its version, its body's HTML, and its tasks."""
+    add(client, "設計", status="doing")
+    add(client, "消す")
+    add_note_by_api(client, title="定例", date="2026-12-04", people=["佐藤"], bucket="案件X", labels=["設計"],
+                    tasks=[1, 2], links=[{"url": "https://a", "title": "A"}], body="**太字**")  # fmt: skip
+    (data / "tasks" / "2.md").unlink()
+
+    response = client.get("/api/notes/1").json()
+
+    assert response["note"] == {
+        "id": 1, "title": "定例", "date": "2026-12-04", "people": ["佐藤"], "bucket": "案件X", "labels": ["設計"],
+        "tasks": [1, 2], "links": [{"url": "https://a", "title": "A"}], "archived": False,
+        "created": response["note"]["created"], "body": "**太字**",
+    }  # fmt: skip
+    assert (response["body"], response["version"]) == ("**太字**", file_version(data / "notes" / "1.md"))
+    assert "<strong>太字</strong>" in response["body_html"]
+    assert response["tasks"] == [{"id": 1, "title": "設計", "status": "doing"}, {"id": 2, "title": None, "status": None}]
+
+
+def test_a_missing_note_is_400(client: TestClient, data: Path) -> None:
+    """A note without a file is answered with 400 and nothing is created."""
+    response = client.get("/api/notes/3")
+
+    assert (response.status_code, response.json()) == (400, {"error": "メモ 3 がありません"})
+    assert not data.exists()
+
+
+def test_the_notes_are_narrowed_as_wq_note_list_json(client: TestClient) -> None:
+    """``GET /api/notes`` takes the conditions of ``wq note list``, ``q`` for ``--search``, active by default."""
+    add_note_by_api(client, title="a", date="2026-12-01", people=["佐藤"], bucket="案件X", labels=["設計"])
+    add_note_by_api(client, title="b", date="2026-12-03", people=["佐藤", "鈴木"], labels=["設計", "API"])
+    add_note_by_api(client, title="c", date="2026-12-02", body="API の命名")
+    client.patch("/api/notes/3", json={"version": note_version(client, 3), "archived": True})
+
+    def ids(query: str = "") -> list[int]:
+        response = client.get(f"/api/notes{query}")
+        assert response.status_code == 200, response.text
+        return [note["id"] for note in response.json()["notes"]]
+
+    assert ids() == [2, 1]
+    assert ids("?state=all") == [2, 3, 1]
+    assert ids("?state=archived") == [3]
+    assert ids("?person=佐藤&person=鈴木") == [2]
+    assert ids("?label=設計&label=API") == [2]
+    assert ids("?bucket=None") == [2]
+    assert ids("?bucket=案件X") == [1]
+    assert ids("?q=api&state=all") == [3]
+    shown = client.get("/api/notes/2").json()["note"]
+    assert client.get("/api/notes").json()["notes"][0] == {key: value for key, value in shown.items() if key != "body"}
+
+
+@pytest.mark.parametrize(
+    ("query", "message"),
+    [("?state=open", "状態は active, archived, all のどれかにしてください: open"), ("?person=%20", "人の名前が空です")],
+)
+def test_narrowing_the_notes_by_an_invalid_condition_is_400(client: TestClient, query: str, message: str) -> None:
+    """An unknown state or an empty value is 400."""
+    response = client.get(f"/api/notes{query}")
+
+    assert (response.status_code, response.json()) == (400, {"error": message})
+
+
+def test_adding_a_note_with_an_image_replaces_its_pending_reference(
+    client: TestClient, data: Path, image_contents: dict[str, bytes]
+) -> None:
+    """The images the body refers to are saved and referred to as from ``notes/<ID>.md``."""
+    add_note_by_api(client, body="![](pending-image:1)", images=[{"id": "1", "data": b64(image_contents["png"])}])
+
+    body = client.get("/api/notes/1").json()["body"]
+
+    assert body == "![](../images/20261124T091000.png)"
+    assert (data / "images" / "20261124T091000.png").read_bytes() == image_contents["png"]
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "error"),
+    [
+        ({"tasks": [9]}, 400, "タスク 9 がありません"),
+        ({"people": ["a,b"]}, 400, "人の名前に「,」は入れられません: a,b"),
+        ({"title": " "}, 400, "タイトルが空です"),
+        ({"date": "2026-13-01"}, 422, None),
+        ({"owner": "me"}, 422, None),
+        ({"people": "佐藤"}, 422, None),
+    ],
+)
+def test_adding_an_invalid_note_is_400_or_422(
+    client: TestClient, data: Path, body: dict, status: int, error: str | None
+) -> None:
+    """A value against a rule is 400 with the message; a body of the wrong shape is 422; no note is written."""
+    response = client.post("/api/notes", json=body)
+
+    assert response.status_code == status
+    if error is not None:
+        assert response.json() == {"error": error}
+    assert not (data / "notes").exists()
+
+
+def test_patching_a_note_replaces_whole_lists_and_answers_the_changed_fields(
+    client: TestClient, data: Path, git: Git, image_contents: dict[str, bytes]
+) -> None:
+    """Lists are replaced whole, ``bucket: null`` removes the bucket, and the images of the body are saved."""
+    add(client, "a")
+    add(client, "b")
+    add_note_by_api(client, title="定例", people=["佐藤"], bucket="案件X", tasks=[1])
+    count = commit_count(git, data)
+    body = {
+        "version": note_version(client, 1), "title": "新", "date": "2026-12-05", "people": ["鈴木", "佐藤"],
+        "bucket": None, "labels": ["設計"], "tasks": [2], "links": [{"url": "https://a"}],
+        "body": "![](pending-image:1)", "images": [{"id": "1", "data": b64(image_contents["png"])}], "archived": True,
+    }  # fmt: skip
+
+    response = client.patch("/api/notes/1", json=body)
+
+    assert response.status_code == 200, response.text
+    note = response.json()["note"]
+    assert response.json()["changed"] == [
+        "title", "date", "people", "bucket", "labels", "tasks", "links", "body", "archived",
+    ]  # fmt: skip
+    assert (note["people"], note["bucket"], note["tasks"], note["archived"]) == (["佐藤", "鈴木"], None, [2], True)
+    assert client.get("/api/notes/1").json()["body"] == "![](../images/20261124T091000.png)"
+    assert commit_count(git, data) == count + 1
+
+
+def test_patching_a_note_with_nothing_changed_answers_no_changed_fields(client: TestClient, data: Path, git: Git) -> None:
+    """The same values write and commit nothing."""
+    add_note_by_api(client, title="定例", bucket="案件X")
+    count = commit_count(git, data)
+
+    response = client.patch("/api/notes/1", json={"version": note_version(client, 1), "title": "定例", "bucket": "案件X"})
+
+    assert (response.status_code, response.json()["changed"]) == (200, [])
+    assert commit_count(git, data) == count
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"version": "v", "people": None}, {"version": "v", "archived": None}, {"version": "v", "owner": "me"}],
+)
+def test_patching_a_note_with_a_malformed_body_is_422(client: TestClient, body: dict) -> None:
+    """No version, a null where it is not allowed, or an unknown key is 422."""
+    add_note_by_api(client)
+
+    assert client.patch("/api/notes/1", json=body).status_code == 422
+
+
+def test_patching_or_deleting_a_note_changed_after_reading_is_409(client: TestClient, data: Path) -> None:
+    """A version read before another writer changed the note is answered with 409 and writes nothing."""
+    add_note_by_api(client, title="定例")
+    read = note_version(client, 1)
+    client.patch("/api/notes/1", json={"version": read, "title": "別の画面"})
+
+    patched = client.patch("/api/notes/1", json={"version": read, "title": "古い画面"})
+    deleted = client.post("/api/notes/1/delete", json={"version": read})
+
+    assert (patched.status_code, deleted.status_code) == (409, 409)
+    assert "notes/1.md は画面を読み込んだ後に変わりました" in patched.json()["error"]
+    assert client.get("/api/notes/1").json()["note"]["title"] == "別の画面"
+
+
+def test_deleting_a_note_answers_its_id(client: TestClient, data: Path, git: Git) -> None:
+    """``POST /api/notes/{id}/delete`` deletes the file in one commit and answers as ``wq note delete --json``."""
+    add_note_by_api(client, title="定例")
+
+    response = client.post("/api/notes/1/delete", json={"version": note_version(client, 1)})
+
+    assert (response.status_code, response.json()) == (200, {"id": 1})
+    assert not (data / "notes" / "1.md").exists()
+    assert git(data, "log", "-1", "--format=%s") == "note delete 1: 定例\n"
+    assert client.post("/api/notes/1/delete", json={"version": "none"}).json() == {"error": "メモ 1 がありません"}
+
+
+def test_opening_a_note_link_checks_the_version_and_the_index(
+    client: TestClient, tmp_path: Path, opened: list[tuple[str, str]]
+) -> None:
+    """A note's links open as a task's do; an old version is 409 and a missing index 400."""
+    document = tmp_path / "議事録.docx"
+    document.write_bytes(b"")
+    add_note_by_api(client, links=[{"url": str(document)}, {"url": "https://a"}])
+    version = note_version(client, 1)
+
+    def open_link(index: int, action: str, at: str = version) -> tuple[int, dict]:
+        response = client.post(f"/api/notes/1/links/{index}/open", json={"version": at, "action": action})
+        return response.status_code, response.json()
+
+    assert open_link(0, "folder") == (200, {"opened": str(document)})
+    assert open_link(1, "open") == (400, {"error": "ウェブのリンクはブラウザで開いてください"})
+    assert open_link(2, "open") == (400, {"error": "リンク 2 がありません"})
+    assert open_link(0, "open", "old")[0] == 409
+    assert opened == [("reveal", str(document.resolve()))]
+
+
+def test_a_task_has_the_notes_related_to_it(client: TestClient) -> None:
+    """``GET /api/tasks/{id}`` adds the notes as ``wq show --json``, archived ones too; the task's JSON is unchanged."""
+    add(client, "設計")
+    add_note_by_api(client, title="定例", date="2026-12-01", tasks=[1])
+    add_note_by_api(client, title="メール", date="2026-12-04", tasks=[1])
+    client.patch("/api/notes/1", json={"version": note_version(client, 1), "archived": True})
+
+    response = client.get("/api/tasks/1").json()
+
+    assert response["notes"] == [
+        {"id": 2, "title": "メール", "date": "2026-12-04", "archived": False},
+        {"id": 1, "title": "定例", "date": "2026-12-01", "archived": True},
+    ]
+    assert "notes" not in response["task"]
+    assert "notes" not in client.get("/api/queue").json()["tasks"][0]
+
+
+def test_adding_a_task_from_a_note_adds_it_to_the_note(client: TestClient, data: Path, git: Git) -> None:
+    """``note`` names the note in the history and adds the task to its tasks, in one commit; nothing is taken over."""
+    add_note_by_api(client, title="定例", bucket="案件X", labels=["設計"])
+    count = commit_count(git, data)
+
+    created = add(client, "宿題", note=1)
+
+    task = client.get(f"/api/tasks/{created}").json()["task"]
+    assert task["markdown"].endswith("作成（メモ 1 をもとに）")
+    assert (task["bucket"], task["labels"]) == (None, [])
+    assert client.get("/api/notes/1").json()["note"]["tasks"] == [created]
+    assert commit_count(git, data) == count + 1
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [({"based_on": 1, "note": 1}, "based_on と note は一緒に使えません"), ({"note": 4}, "メモ 4 がありません")],
+)
+def test_adding_a_task_from_a_note_wrongly_is_400(client: TestClient, data: Path, fields: dict, error: str) -> None:
+    """``based_on`` with ``note``, or a missing note, is 400 and writes no task."""
+    response = client.post("/api/tasks", json={"title": "t", "kind": "manage", **fields})
+
+    assert (response.status_code, response.json()) == (400, {"error": error})
+    assert not (data / "tasks").exists()
+
+
+def test_labels_and_buckets_count_the_notes_and_their_writes_answer_the_notes(client: TestClient) -> None:
+    """Names only notes have are labels and buckets; rename and delete answer the notes changed."""
+    add(client, "t", labels=["設計"], bucket="案件X")
+    add_note_by_api(client, labels=["会議"], bucket="案件Y")
+    version = client.get("/api/labels").json()["version"]
+
+    assert client.get("/api/labels").json()["labels"] == [
+        {"name": "会議", "count": 0, "note_count": 1, "links": [], "color": None},
+        {"name": "設計", "count": 1, "note_count": 0, "links": [], "color": None},
+    ]
+    assert client.get("/api/buckets").json()["buckets"][1] == {"name": "案件Y", "count": 0, "note_count": 1}
+    renamed = client.post("/api/labels/会議/rename", json={"version": version, "name": "定例"}).json()
+    assert (renamed["label"]["note_count"], renamed["tasks"], renamed["notes"]) == (1, [], [1])
+    deleted = client.post("/api/labels/定例/delete", json={"version": version}).json()
+    assert deleted == {"name": "定例", "tasks": [], "notes": [1]}
+    bucket = client.post("/api/buckets/案件Y/rename", json={"name": "案件X", "merge": True}).json()
+    assert bucket == {"bucket": {"name": "案件X", "count": 1, "note_count": 1}, "tasks": [], "notes": [1]}

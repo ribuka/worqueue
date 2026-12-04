@@ -1,6 +1,7 @@
 """Bodies of the Web UI's requests (its writes, and the finding of a body's tables), and how they become the data layer's inputs."""
 
 import base64
+import datetime as dt
 from datetime import date
 from typing import Self
 
@@ -9,11 +10,13 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from worqueue.store.errors import WorqueueError
 from worqueue.store.images import NewImage, pending_reference
 from worqueue.store.label_ops import LabelEdit
+from worqueue.store.note_ops import NewNote, NoteEdit
 from worqueue.store.ops import NewTask, TaskEdit
 from worqueue.store.task import MY_ASSIGNEE, Link
 from worqueue.web.opener import OpenAction
 
 _NOT_NULL_EDIT_FIELDS = ("title", "status", "kind", "assignee", "depends_on", "labels", "links", "body", "images", "reason")
+_NOT_NULL_NOTE_EDIT_FIELDS = ("title", "date", "people", "labels", "tasks", "links", "body", "images", "archived")
 
 
 class _Body(BaseModel):
@@ -71,7 +74,10 @@ def _images(body: str | None, bodies: list[ImageBody]) -> tuple[NewImage, ...]:
 
 
 class NewTaskBody(_Body):
-    """``POST /api/tasks``: the task to create, as ``wq add`` takes it, and the task it is made from."""
+    """``POST /api/tasks``: the task to create, as ``wq add`` takes it, and the task or the note it is made from.
+
+    The fields are taken as given: nothing is taken over from ``based_on`` or ``note``.
+    """
 
     title: str
     kind: str
@@ -84,6 +90,7 @@ class NewTaskBody(_Body):
     status: str = "todo"
     body: str = ""
     based_on: int | None = None
+    note: int | None = None
     images: list[ImageBody] = []
 
     def to_new_task(self) -> NewTask:
@@ -97,8 +104,10 @@ class NewTaskBody(_Body):
         Raises
         ------
         WorqueueError
-            If an image the body refers to is not base64.
+            If both ``based_on`` and ``note`` are given, or an image the body refers to is not base64.
         """
+        if self.based_on is not None and self.note is not None:
+            raise WorqueueError("based_on と note は一緒に使えません")
         return NewTask(
             title=self.title,
             kind=self.kind,
@@ -111,6 +120,7 @@ class NewTaskBody(_Body):
             status=self.status,
             body=self.body,
             based_on=self.based_on,
+            note=self.note,
             images=_images(self.body, self.images),
         )
 
@@ -180,6 +190,112 @@ class EditBody(_Body):
         )
 
 
+class NewNoteBody(_Body):
+    """``POST /api/notes``: the note to create, as ``wq note add`` takes it. Every field may be left out."""
+
+    title: str | None = None
+    date: dt.date | None = None
+    people: list[str] = []
+    bucket: str | None = None
+    labels: list[str] = []
+    tasks: list[int] = []
+    links: list[LinkBody] = []
+    body: str = ""
+    images: list[ImageBody] = []
+
+    def to_new_note(self) -> NewNote:
+        """Return the note for ``add_note``.
+
+        Returns
+        -------
+        NewNote
+            The same values, with the images the body refers to decoded.
+
+        Raises
+        ------
+        WorqueueError
+            If an image the body refers to is not base64.
+        """
+        return NewNote(
+            title=self.title,
+            date=self.date,
+            people=tuple(self.people),
+            bucket=self.bucket,
+            labels=tuple(self.labels),
+            tasks=tuple(self.tasks),
+            links=_links(self.links),
+            body=self.body,
+            images=_images(self.body, self.images),
+        )
+
+
+class NoteEditBody(_Body):
+    """``PATCH /api/notes/{id}``: the fields to change. A field left out keeps its value.
+
+    ``bucket`` may be null (remove the bucket); the other fields may not. ``people``,
+    ``labels``, ``tasks``, and ``links`` are each the whole new list. ``images`` are
+    those pasted or dropped into ``body``.
+    """
+
+    version: str
+    title: str | None = None
+    date: dt.date | None = None
+    people: list[str] | None = None
+    bucket: str | None = None
+    labels: list[str] | None = None
+    tasks: list[int] | None = None
+    links: list[LinkBody] | None = None
+    body: str | None = None
+    images: list[ImageBody] = []
+    archived: bool | None = None
+
+    @model_validator(mode="after")
+    def _refuse_nulls(self) -> Self:
+        """Refuse null for a field given, except ``bucket``."""
+        nulls = [
+            name for name in _NOT_NULL_NOTE_EDIT_FIELDS if name in self.model_fields_set and getattr(self, name) is None
+        ]
+        if nulls:
+            raise ValueError(f"null にできない項目です: {', '.join(nulls)}")
+        return self
+
+    def to_edit(self) -> NoteEdit:
+        """Return the edit for ``edit_note``.
+
+        Returns
+        -------
+        NoteEdit
+            The fields given, with ``bucket: null`` as ``clear_bucket``, and the lists
+            passed whole: ``edit_note`` resolves them against the file it reads under
+            the lock, after checking the version. The images the body refers to are
+            decoded.
+
+        Raises
+        ------
+        WorqueueError
+            If an image the body refers to is not base64.
+        """
+        return NoteEdit(
+            title=self.title,
+            date=self.date,
+            people=None if self.people is None else tuple(self.people),
+            bucket=self.bucket,
+            clear_bucket="bucket" in self.model_fields_set and self.bucket is None,
+            labels=None if self.labels is None else tuple(self.labels),
+            tasks=None if self.tasks is None else tuple(self.tasks),
+            links=None if self.links is None else _links(self.links),
+            body=self.body,
+            images=_images(self.body, self.images),
+            archived=self.archived,
+        )
+
+
+class NoteDeleteBody(_Body):
+    """``POST /api/notes/{id}/delete``: the version of the note's file from ``GET /api/notes/{id}``."""
+
+    version: str
+
+
 class LabelEditBody(_Body):
     """``PATCH /api/labels/{name}``: the whole new list of a label's links, its color, or both.
 
@@ -245,9 +361,10 @@ class LabelDeleteBody(_Body):
 
 
 class OpenLinkBody(_Body):
-    """How to open a task's or a label's link, and the version of the file read.
+    """How to open a task's, a note's, or a label's link, and the version of the file read.
 
     ``POST /api/tasks/{id}/links/{index}/open`` takes the version of the task file,
+    ``POST /api/notes/{id}/links/{index}/open`` that of the note file, and
     ``POST /api/labels/{name}/links/{index}/open`` that of ``labels.yml``.
     """
 

@@ -57,7 +57,7 @@ def test_edit_json_has_the_label_and_whether_it_changed(wq: Callable) -> None:
     first = json.loads(wq("label", "edit", "バグ", "--add-link", "https://a", "--json").out)
     again = json.loads(wq("label", "edit", "バグ", "--add-link", "https://a", "--json").out)
 
-    label = {"name": "バグ", "count": 1, "links": [{"url": "https://a", "title": None}], "color": None}
+    label = {"name": "バグ", "count": 1, "note_count": 0, "links": [{"url": "https://a", "title": None}], "color": None}
     assert first == {"label": label, "changed": True}
     assert again == {"label": label, "changed": False}
 
@@ -108,16 +108,16 @@ def test_list_has_the_labels_of_tasks_and_those_with_links_only(wq: Callable) ->
     wq("label", "edit", "調査", "--color", "#0E8A16")
 
     assert wq("label", "list").out == (
-        "NAME  COUNT  COLOR    LINKS\n"
-        "バグ  1      -        0\n"
-        "設計  0      -        2\n"
-        "調査  2      #0e8a16  0\n"
+        "NAME  COUNT  NOTES  COLOR    LINKS\n"
+        "バグ  1      0      -        0\n"
+        "設計  0      0      -        2\n"
+        "調査  2      0      #0e8a16  0\n"
     )  # fmt: skip
     assert json.loads(wq("label", "list", "--json").out) == {
         "labels": [
-            {"name": "バグ", "count": 1, "links": [], "color": None},
-            {"name": "設計", "count": 0, "links": [{"url": "C:\\design", "title": None}, {"url": "https://a", "title": None}], "color": None},
-            {"name": "調査", "count": 2, "links": [], "color": "#0e8a16"},
+            {"name": "バグ", "count": 1, "note_count": 0, "links": [], "color": None},
+            {"name": "設計", "count": 0, "note_count": 0, "links": [{"url": "C:\\design", "title": None}, {"url": "https://a", "title": None}], "color": None},
+            {"name": "調査", "count": 2, "note_count": 0, "links": [], "color": "#0e8a16"},
         ]
     }
 
@@ -137,6 +137,7 @@ def test_show_prints_the_name_count_and_links(wq: Callable) -> None:
     assert wq("label", "show", " バグ ").out == (
         "NAME:  バグ\n"
         "COUNT: 1\n"
+        "NOTES: 0\n"
         "COLOR: #d73a4a\n"
         "LINKS: バグの一覧 https://example.com/bugs\n"
         "       C:\\x\n"
@@ -145,9 +146,9 @@ def test_show_prints_the_name_count_and_links(wq: Callable) -> None:
 
 def test_show_of_a_name_nowhere_has_no_count_and_no_links(wq: Callable, data: Path) -> None:
     """A name no task has and ``labels.yml`` does not hold is shown with 0, no color, and no links, not an error."""
-    assert wq("label", "show", "無い").out == "NAME:  無い\nCOUNT: 0\nCOLOR: -\nLINKS: -\n"
+    assert wq("label", "show", "無い").out == "NAME:  無い\nCOUNT: 0\nNOTES: 0\nCOLOR: -\nLINKS: -\n"
     assert json.loads(wq("label", "show", "無い", "--json").out) == {
-        "label": {"name": "無い", "count": 0, "links": [], "color": None}
+        "label": {"name": "無い", "count": 0, "note_count": 0, "links": [], "color": None}
     }
     assert not data.exists()
 
@@ -210,7 +211,7 @@ def test_rename_renames_the_label_of_every_task_in_one_commit(wq: Callable, data
 
     result = wq("label", "rename", "Bug", "バグ")
 
-    assert (result.code, result.out) == (0, "名前を変えました: ラベル Bug → バグ（2 件のタスク）\n")
+    assert (result.code, result.out) == (0, "名前を変えました: ラベル Bug → バグ（2 件のタスク、0 件のメモ）\n")
     assert (task_labels(wq, 1), task_labels(wq, 2)) == (["調査", "バグ"], ["バグ", "調査"])
     assert (data / "labels.yml").read_text(encoding="utf-8") == "バグ:\n  links:\n  - {url: 'https://example.com/bugs'}\n"
     assert commit_count(git, data) == count + 1
@@ -224,8 +225,9 @@ def test_rename_json_has_the_new_label_and_the_tasks(wq: Callable) -> None:
     result = wq("label", "rename", "Bug", "バグ", "--json")
 
     assert json.loads(result.out) == {
-        "label": {"name": "バグ", "count": 2, "links": [{"url": "https://example.com/bugs", "title": None}], "color": None},
+        "label": {"name": "バグ", "count": 2, "note_count": 0, "links": [{"url": "https://example.com/bugs", "title": None}], "color": None},
         "tasks": [1, 2],
+        "notes": [],
     }
 
 
@@ -266,7 +268,7 @@ def test_rename_with_merge_makes_one_label(wq: Callable, data: Path, git: Git) -
     """``--merge`` leaves one ``バグ`` on the task, its links then those of ``bug``, and its color."""
     result = wq("label", "rename", "bug", "バグ", "--merge")
 
-    assert (result.code, result.out) == (0, "まとめました: ラベル bug → バグ（1 件のタスク）\n")
+    assert (result.code, result.out) == (0, "まとめました: ラベル bug → バグ（1 件のタスク、0 件のメモ）\n")
     assert task_labels(wq, 1) == ["バグ"]
     assert (data / "labels.yml").read_text(encoding="utf-8") == (
         "バグ:\n  links:\n  - {url: 'https://b', title: B}\n  - {url: 'https://a', title: A}\n  color: '#d73a4a'\n"
@@ -281,7 +283,7 @@ def test_delete_without_yes_writes_nothing(wq: Callable, data: Path, git: Git) -
 
     result = wq("label", "delete", "調査")
 
-    assert (result.code, result.err) == (1, "ラベル 調査 は 2 件のタスクに付いています。削除するには --yes を付けてください\n")
+    assert (result.code, result.err) == (1, "ラベル 調査 は 2 件のタスクと 0 件のメモに付いています。削除するには --yes を付けてください\n")
     assert commit_count(git, data) == count
     assert task_labels(wq, 1) == ["調査", "Bug"]
 
@@ -291,11 +293,11 @@ def test_delete_with_yes_takes_the_label_off_every_task(wq: Callable, data: Path
     """``--yes`` takes the label off every task and out of ``labels.yml`` in one commit."""
     result = wq("label", "delete", "調査", "--yes")
 
-    assert (result.code, result.out) == (0, "削除しました: ラベル 調査（2 件のタスクから外しました）\n")
+    assert (result.code, result.out) == (0, "削除しました: ラベル 調査（2 件のタスク、0 件のメモから外しました）\n")
     assert (task_labels(wq, 1), task_labels(wq, 2)) == (["Bug"], ["Bug"])
     assert git(data, "log", "-1", "--format=%s") == "label delete 調査\n"
 
-    assert json.loads(wq("label", "delete", "Bug", "--yes", "--json").out) == {"name": "Bug", "tasks": [1, 2]}
+    assert json.loads(wq("label", "delete", "Bug", "--yes", "--json").out) == {"name": "Bug", "tasks": [1, 2], "notes": []}
     assert (data / "labels.yml").read_text(encoding="utf-8") == "{}\n"
 
 
@@ -305,7 +307,7 @@ def test_delete_needs_yes_even_for_a_label_no_task_has(wq: Callable, data: Path)
 
     result = wq("label", "delete", "色")
 
-    assert (result.code, result.err) == (1, "ラベル 色 は 0 件のタスクに付いています。削除するには --yes を付けてください\n")
+    assert (result.code, result.err) == (1, "ラベル 色 は 0 件のタスクと 0 件のメモに付いています。削除するには --yes を付けてください\n")
     assert json.loads(wq("label", "show", "色", "--json").out)["label"]["color"] == "#d73a4a"
 
 
@@ -317,3 +319,25 @@ def test_delete_or_rename_of_a_label_nowhere_exits_with_1(wq: Callable, args: li
     result = wq("label", *args)
 
     assert (result.code, result.err) == (1, "ラベル 無い がありません\n")
+
+
+def test_labels_only_notes_have_are_listed_renamed_and_deleted_with_their_counts(
+    wq: Callable, data: Path, git: Git
+) -> None:
+    """A label only notes have is listed with its note count, renamed, and deleted; outputs name the notes."""
+    wq("add", "t", "--kind", "implement", "--label", "会議")
+    wq("note", "add", "a", "--label", "会議")
+    wq("note", "add", "b", "--label", "会議", "--label", "設計")
+    count = commit_count(git, data)
+
+    assert wq("label", "list").out == "NAME  COUNT  NOTES  COLOR  LINKS\n会議  1      2      -      0\n設計  0      1      -      0\n"
+    assert wq("label", "show", "設計").out == "NAME:  設計\nCOUNT: 0\nNOTES: 1\nCOLOR: -\nLINKS: -\n"
+    assert wq("label", "rename", "設計", "仕様").out == "名前を変えました: ラベル 設計 → 仕様（0 件のタスク、1 件のメモ）\n"
+    renamed = json.loads(wq("label", "rename", "会議", "定例", "--json").out)
+    assert (renamed["label"]["note_count"], renamed["tasks"], renamed["notes"]) == (2, [1], [1, 2])
+    refused = wq("label", "delete", "定例")
+    assert (refused.code, refused.err) == (1, "ラベル 定例 は 1 件のタスクと 2 件のメモに付いています。削除するには --yes を付けてください\n")
+    assert json.loads(wq("label", "delete", "仕様", "--yes", "--json").out) == {"name": "仕様", "tasks": [], "notes": [2]}
+    assert wq("label", "delete", "定例", "--yes").out == "削除しました: ラベル 定例（1 件のタスク、2 件のメモから外しました）\n"
+    assert commit_count(git, data) == count + 4
+    assert json.loads(wq("note", "show", "2", "--json").out)["note"]["labels"] == []
