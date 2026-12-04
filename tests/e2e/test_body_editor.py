@@ -188,6 +188,21 @@ def test_a_color_not_in_the_palette_and_a_tag_not_paired_stay_text(
     expect(line(page, 2)).to_have_text("<u>a")
 
 
+def test_a_tag_alone_on_its_line_is_paired_in_its_paragraph(
+    page: Page, server: str, data: Path, now: datetime, put_body_cursor: Callable[[int], None]
+) -> None:
+    """Tags alone on their lines are in their paragraph, as the server reads them (no HTML block): hidden, in format."""
+    text = "<u>\n下線\n</u>\n\n最後の行"
+    add_task(data, NewTask(title="書式", kind="implement", body=text), now)
+    open_editing(page, server)
+    put_body_cursor(len(text))
+
+    expect(line(page, 0)).to_have_text("")
+    expect(line(page, 1)).to_have_text("下線")
+    assert style(line(page, 1).locator(".cm-md-underline"), "textDecorationLine") == "underline"
+    expect(line(page, 2)).to_have_text("")
+
+
 def test_the_checkbox_of_a_task_list_item_toggles_its_mark(
     page: Page,
     server: str,

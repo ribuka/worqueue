@@ -157,7 +157,7 @@ function addCodeBlock(node, state, items) {
 }
 
 // The nodes not looked into: shown as text.
-const LEFT_AS_TEXT = new Set(["Table", "Image", "HTMLBlock", "CommentBlock"]);
+const LEFT_AS_TEXT = new Set(["Table", "Image"]);
 const HEADING = /^ATXHeading([1-6])$/;
 // The nodes of one inline text, in which the format's tags pair: a paragraph (a task list item's is a Task), a heading.
 const INLINE_TEXTS = /^(?:Paragraph|Task|ATXHeading[1-6]|SetextHeading[12])$/;

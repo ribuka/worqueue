@@ -4,6 +4,6 @@
 
 export { history, defaultKeymap, historyKeymap } from "@codemirror/commands";
 export { markdownLanguage } from "@codemirror/lang-markdown";
-export { LanguageSupport, syntaxTree } from "@codemirror/language";
+export { Language, LanguageSupport, syntaxTree } from "@codemirror/language";
 export { EditorState, StateEffect } from "@codemirror/state";
 export { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from "@codemirror/view";

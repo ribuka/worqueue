@@ -5,6 +5,7 @@
 import {
   EditorState,
   EditorView,
+  Language,
   LanguageSupport,
   StateEffect,
   defaultKeymap,
@@ -14,6 +15,15 @@ import {
   markdownLanguage,
 } from "../vendor/codemirror.js";
 import { livePreview } from "./livepreview.js";
+
+// Markdown as the server reads it (web/markdown.py, without raw HTML): CommonMark and GFM without HTML blocks, so that
+// a line of a format's tag alone (`<u>`) is in its paragraph, as the server pairs it, not a block of HTML.
+const bodyLanguage = new Language(
+  markdownLanguage.data,
+  markdownLanguage.parser.configure({ remove: ["HTMLBlock"] }),
+  [],
+  "markdown",
+);
 
 // Makes the editor of the body in `host` (an empty element), named by the element of ID `label`, and returns it:
 // - value: its text; setValue(text) puts another text, forgetting what undo would take back, with no `input` event
@@ -33,7 +43,7 @@ export function createBodyEditor(host, { label }) {
   const extensions = () => [
     history(),
     keymap.of([...defaultKeymap, ...historyKeymap]),
-    new LanguageSupport(markdownLanguage),
+    new LanguageSupport(bodyLanguage),
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ "aria-labelledby": label, "aria-multiline": "true" }),
     livePreview,

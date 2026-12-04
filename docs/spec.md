@@ -501,7 +501,7 @@ Web UI のポート番号のような、データではなくアプリそのも�
 
 - 本文のエディタの作り方（2026-12-04 決定。Issue #114）：リポジトリの一番上の `vendor/` に置く。出来上がり（`static/vendor/codemirror.js`）だけがパッケージに入る（`vendor/` は `.gitattributes` で `export-ignore`、`vendor/node_modules/` は `.gitignore`。出来上がりは `linguist-generated`）。
   - `vendor/package.json`・`vendor/package-lock.json`：版を固定する。`esbuild@0.28.2`・`@codemirror/view@6.44.2`・`@codemirror/lang-markdown@6.5.3`（#112 で測った版）、`@codemirror/state@6.7.6`・`@codemirror/commands@6.11.2`・`@codemirror/language@6.13.1`（2026-12-04 時点で `lang-markdown@6.5.3` と組める最新）。上げるときは下の手順で作り直し、出来上がりを一緒にコミットする。
-  - `vendor/codemirror.js`：入り口。画面が使う名前だけを export する。言語は `markdownLanguage` だけ（`new LanguageSupport(markdownLanguage)` で使う）。理由：`markdown()` は埋め込みの HTML・CSS・JS の構文解析も含み、#112 で 516 KB になった（`markdownLanguage` だけなら 341 KB）。2026-12-04 の出来上がりは 302.5 KB。
+  - `vendor/codemirror.js`：入り口。画面が使う名前だけを export する。言語は `markdownLanguage` だけ（HTML のブロックを外して使う。下の「Web UI の本文のエディタ」）。理由：`markdown()` は埋め込みの HTML・CSS・JS の構文解析も含み、#112 で 516 KB になった（`markdownLanguage` だけなら 341 KB）。2026-12-04 の出来上がりは 302.6 KB。
   - 作り直す手順（Node.js と npm が要る）：
 
     ```sh
@@ -808,7 +808,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `selection`：`{from, to}`（文字の位置。`<textarea>` の `selectionStart`・`selectionEnd` と同じ数え方）。
   - `replace(from, to, text, selection?)`：その範囲を置き換える 1 回の編集（取り消せる）。`selection`（`{from, to}`）が無ければカーソルを入れた文字の後ろに置く。
   - `focus()`、`view`（`EditorView`。続く Issue のツールバーと貼り付けが使う）、`addExtension(extension)`（拡張を足す。`setValue` の後も残る。本文の画像の `domEventHandlers` が使う）。
-- 拡張：`history()`、`keymap.of([...defaultKeymap, ...historyKeymap])`、`new LanguageSupport(markdownLanguage)`、`EditorView.lineWrapping`、ライブプレビュー、`contentAttributes`（`aria-labelledby="edit-body-label"`・`aria-multiline="true"`）。
+- 拡張：`history()`、`keymap.of([...defaultKeymap, ...historyKeymap])`、`new LanguageSupport(<Markdown の言語>)`、`EditorView.lineWrapping`、ライブプレビュー、`contentAttributes`（`aria-labelledby="edit-body-label"`・`aria-multiline="true"`）。
   - `Tab` は奪わない（今の `<textarea>` と同じく次の欄へ移る）。理由：箇条書きの行での字下げは、続く Issue のショートカットで足す。
 - 文字が変わる編集のたびに、`host` で `new Event("input", {bubbles: true})` を出す（`#edit-form` が受けて `保存` の色と未保存の変更を描き直す）。`setValue` では出さない。
 - `js/detail.js`：フォームの本文は `value`・`setValue` で読み書きする。開いたときの値（`current.initial.body`）はサーバーの `body` のまま。エディタは文字を書き換えないので、開いただけで未保存にならない。
@@ -823,7 +823,10 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 #### ライブプレビュー（`js/livepreview.js`。`ViewPlugin` のデコレーション）
 
 - 対象は、カーソルも選択も掛かっていない行。エディタにフォーカスがあるとき、カーソルや選択がある行には何も掛けない（記号を隠さない、部品にしない、書式も付けない）。IME の変換はカーソルのある行で行われるので、変換中の文字に飾りは掛からない。フォーカスが無いときは、すべての行を書式で見せる（開いた直後も）。
-- 構文は `syntaxTree` の Markdown の木（`markdownLanguage`：CommonMark と GFM）で読む。`render_markdown` と同じく CommonMark の決まりで、記号のすぐ外の `**` は強調にならない（記号が見えたまま）。描き直すのは、文字・選択・フォーカス・見えている範囲・構文の木が変わったとき。見えている範囲（`viewport`）だけを読む。
+- 構文は `syntaxTree` の Markdown の木で読む。言語は `markdownLanguage`（CommonMark と GFM）から HTML のブロックを外したもの（`new Language(markdownLanguage.data, markdownLanguage.parser.configure({ remove: ["HTMLBlock"] }), [], "markdown")`）。
+  - 理由：サーバーは生の HTML を読まない（`html: False`）ので、`<u>` だけの行も段落の一部として対を決める。HTML のブロックがあると、`<u>
+下線
+</u>` が CodeMirror では HTML のブロックになり、タグが見えたまま書式も付かなかった（PR #122 のレビューで確認）。コメント（`<!-- -->`）の行も段落の文字になる（サーバーと同じ）。`render_markdown` と同じく CommonMark の決まりで、記号のすぐ外の `**` は強調にならない（記号が見えたまま）。描き直すのは、文字・選択・フォーカス・見えている範囲・構文の木が変わったとき。見えている範囲（`viewport`）だけを読む。
 
 | 書き方 | カーソルの無い行での見せ方 |
 |---|---|
@@ -838,7 +841,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 | ```` ``` ````・`~~~` のコードブロックの行 | 等幅と `.markdown pre` の背景（行に `.cm-md-code-block`。記号は見えたまま） |
 
 - 書式のタグの対の決まりは、サーバー（`web/markdown.py`）と同じにする。木の `HTMLTag` のうち `FORMAT_TAG`（サーバーの `_FORMAT_TAG` と同じ形。`i` のフラグだけで `u` のフラグを付けないので、ASCII の文字だけで大文字・小文字を同じとみなす）に合うものを、1 つの段落（タスクリストの項目は `Task`）・見出しの中で左から対にする。閉じのタグは、いま一番内側で開いているタグと同じ要素のときだけ対にする。色は `palette.json` の `light` の値だけ（`js/palette.js` から読む）。対にならないもの・パレットに無い色は文字のまま見せる。画像の中のタグは見ない。
-- 見せないもの（文字のまま）：表（中の強調やタグも）、画像、アラート・引用の枠と `>`、区切り線、HTML のブロックとほかのタグ、箇条書きの記号。表は表のダイアログで直す。
+- 見せないもの（文字のまま）：表（中の強調やタグも）、画像、アラート・引用の枠と `>`、区切り線、書式のタグでない HTML、箇条書きの記号。表は表のダイアログで直す。
 - 隠すのは見た目だけで、文字（`value`）は変えない。
 - `js/palette.js`：`/static/palette.json` を JSON モジュールとして読み（`import palette from "../palette.json" with { type: "json" }`）、`COLUMNS`・`TEXT_COLORS`・`BACKGROUND_COLORS` を出す。
   - 理由：Issue #114 は top-level `await` の `fetch` としていたが、`await` するモジュールがあると、ページのモジュールの実行が `load` のイベントの後になる。E2E の `test_only_the_latest_read_of_the_buckets_is_drawn` が、`goto` の後のハッシュの変更より前にアプリが動いている前提で、1 回の読み込みしか起きずに時々落ちた（2026-12-04、Chrome で確認。その 1 件だけで 3 回中 1 回落ち、所要は 4.5〜9 秒。main では 5 回とも 1.7 秒前後で通り、JSON モジュールに変えると 6 回とも 1.7 秒前後で通った）。JSON モジュールならモジュールの読み込みに含まれ、アプリの始まりは前と同じ時点になる。
