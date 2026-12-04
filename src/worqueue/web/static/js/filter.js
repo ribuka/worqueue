@@ -1,4 +1,4 @@
-// Keeps the filter of the list and the board: reads and writes it with the view in the URL's hash
+// Keeps the filter of the list, the board, and the links: reads and writes it with the view in the URL's hash
 // (`#<view>?<query>`), tells which tasks match it, and draws the filter bar with the links of its label. The graph
 // keeps the filter in its hash without narrowing by it; the settings keep no filter, only the label they edit.
 
@@ -8,7 +8,7 @@ import { kindLabel } from "./queue.js";
 import { CLOSED_STATUSES, OPEN_STATUSES, statusText } from "./status.js";
 
 // The view of each name in the hash other than the list's (the list for any other name).
-const HASH_VIEWS = { kanban: "board", graph: "graph", settings: "settings" };
+const HASH_VIEWS = { kanban: "board", graph: "graph", links: "links", settings: "settings" };
 const KINDS = ["manage", "implement"];
 // The filter's status for all the closed tasks (null is all the open ones).
 const CLOSED = "closed";
@@ -34,10 +34,19 @@ export function isClosedFilter(filter) {
   return filter.status === CLOSED || CLOSED_STATUSES.includes(filter.status);
 }
 
-// Returns {view, filter, edit} from a hash: "board" for `#kanban`, "graph" for `#graph`, "settings" for
-// `#settings`, "list" otherwise. Unknown keys, a kind or status not among its values, blank values, and a page that
-// is not an integer of 2 or more (or that is given with the open tasks) are ignored. The settings have no filter,
-// and `edit` (the label whose editor is open, from `edit`; null for none and in the other views).
+// Returns whether a view of the whole flow (the board, the links) shows the tasks of `status` (an open status, or
+// "closed" for all the closed tasks) for the filter's status `filterStatus`: every status for null (the open tasks:
+// such a view shows the whole flow), only the closed tasks for a status of theirs, and only its own for an open
+// status.
+export function showsStatus(filterStatus, status) {
+  if (filterStatus === null) return true;
+  return status === CLOSED ? isClosedFilter({ status: filterStatus }) : status === filterStatus;
+}
+
+// Returns {view, filter, edit} from a hash: "board" for `#kanban`, "graph" for `#graph`, "links" for `#links`,
+// "settings" for `#settings`, "list" otherwise. Unknown keys, a kind or status not among its values, blank values,
+// and a page that is not an integer of 2 or more (or that is given with the open tasks) are ignored. The settings
+// have no filter, and `edit` (the label whose editor is open, from `edit`; null for none and in the other views).
 export function parseHash(hash) {
   const text = hash.startsWith("#") ? hash.slice(1) : hash;
   const at = text.indexOf("?");
@@ -73,7 +82,7 @@ function queryOf(filter, keys) {
   return params.toString();
 }
 
-// Returns the hash of a view ("list", "board", or "graph") and a filter, e.g. "#kanban?label=バグ"
+// Returns the hash of a view ("list", "board", "graph", or "links") and a filter, e.g. "#kanban?label=バグ"
 // (percent-encoded). The settings' hash comes from settingsHash.
 export function hashOf(view, filter) {
   const query = queryOf(filter, HASH_KEYS);
