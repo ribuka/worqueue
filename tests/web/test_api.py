@@ -1361,6 +1361,121 @@ def test_the_closed_tasks_with_an_empty_bucket_are_400(client: TestClient) -> No
     assert (response.status_code, response.json()) == (400, {"error": "バケットが空です"})
 
 
+def groups_of(body: dict) -> list[tuple[str | None, int, list[int]]]:
+    """Return the groups of ``GET /api/closed/groups`` as (value, total, IDs of the tasks)."""
+    return [(group["value"], group["total"], [task["id"] for task in group["tasks"]]) for group in body["groups"]]
+
+
+def test_the_closed_groups_of_a_new_data_are_none(client: TestClient, data: Path) -> None:
+    """Without data/, there are no groups, and nothing is created."""
+    assert client.get("/api/closed/groups?by=bucket").json() == {"groups": [], "task_versions": {}}
+    assert not data.exists()
+
+
+def test_the_closed_groups_by_bucket_are_in_the_order_of_the_names_with_none_last(
+    client: TestClient, data: Path, now: datetime
+) -> None:
+    """The closed tasks are grouped by bucket: the names in order, the tasks without one last; open tasks are left out."""
+    buckets = {1: "B", 2: None, 3: "A", 4: "B", 5: "C", 6: None}
+    for task_id, bucket in buckets.items():
+        write_done(data, now, task_id, f"Task {task_id}", (), bucket=bucket, status="todo" if task_id == 5 else "done")
+
+    response = client.get("/api/closed/groups?by=bucket")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert groups_of(body) == [("A", 1, [3]), ("B", 2, [4, 1]), (None, 2, [6, 2])]
+    assert all(task["position"] is None for group in body["groups"] for task in group["tasks"])
+    ids = [1, 2, 3, 4, 6]
+    assert body["task_versions"] == {str(i): file_version(data / "tasks" / f"{i}.md") for i in ids}
+
+
+def test_the_closed_groups_by_assignee_have_no_group_without_a_value(
+    client: TestClient, data: Path, now: datetime
+) -> None:
+    """By assignee, the groups are the assignees in Python's order of strings."""
+    for task_id, assignee in {1: "佐藤", 2: "me", 3: "加藤", 4: "me"}.items():
+        write_done(data, now, task_id, f"Task {task_id}", (), assignee=assignee)
+
+    body = client.get("/api/closed/groups?by=assignee").json()
+
+    assert groups_of(body) == [("me", 2, [4, 2]), ("佐藤", 1, [1]), ("加藤", 1, [3])]
+
+
+@pytest.mark.parametrize(
+    ("query", "groups"),
+    [
+        ("label=バグ", [("A", 1, [3]), (None, 1, [2])]),
+        ("bucket=None", [(None, 2, [4, 2])]),
+        ("status=done", [("A", 1, [3]), (None, 1, [4])]),
+        ("status=canceled", [("A", 1, [1]), (None, 1, [2])]),
+    ],
+    ids=["label", "no-bucket", "done", "canceled"],
+)
+def test_the_closed_groups_are_narrowed_by_the_conditions(
+    client: TestClient, data: Path, now: datetime, query: str, groups: list[tuple[str | None, int, list[int]]]
+) -> None:
+    """The conditions of ``GET /api/closed`` narrow the tasks of the groups, and a group without one is left out."""
+    for task_id in range(1, 5):
+        write_done(
+            data,
+            now,
+            task_id,
+            f"Task {task_id}",
+            ("バグ",) if task_id in (2, 3) else (),
+            bucket="A" if task_id % 2 else None,
+            status="canceled" if task_id <= 2 else "done",
+        )
+
+    body = client.get(f"/api/closed/groups?by=bucket&{query}").json()
+
+    assert groups_of(body) == groups
+
+
+def test_a_closed_group_answers_its_20_largest_ids_and_its_total(client: TestClient, data: Path, now: datetime) -> None:
+    """A group of more than 20 tasks answers its 20 largest IDs, with the versions of only those, and its total."""
+    for task_id in range(1, 24):
+        write_done(data, now, task_id, f"Task {task_id}", (), bucket="A")
+
+    body = client.get("/api/closed/groups?by=bucket").json()
+
+    assert groups_of(body) == [("A", 23, list(range(23, 3, -1)))]
+    assert sorted(int(i) for i in body["task_versions"]) == list(range(4, 24))
+
+
+@pytest.mark.parametrize(
+    ("query", "message"),
+    [
+        ("by=status", "グループは bucket, assignee のどれかにしてください: status"),
+        ("by=bucket&status=todo", "状態は done, canceled のどれかにしてください: todo"),
+        ("by=bucket&bucket=%20", "バケットが空です"),
+        ("by=assignee&kind=x", "種別は manage, implement のどれかにしてください: x"),
+    ],
+    ids=["by", "open-status", "bucket", "kind"],
+)
+def test_the_closed_groups_with_a_bad_query_are_400(client: TestClient, query: str, message: str) -> None:
+    """A field to group by out of bucket and assignee, or a condition ``GET /api/closed`` refuses, is 400."""
+    response = client.get(f"/api/closed/groups?{query}")
+
+    assert (response.status_code, response.json()) == (400, {"error": message})
+
+
+def test_the_closed_groups_without_a_field_are_422(client: TestClient) -> None:
+    """Without ``by``, FastAPI refuses the query (422)."""
+    assert client.get("/api/closed/groups").status_code == 422
+
+
+def test_the_closed_groups_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:
+    """A task file that cannot be read makes the groups 400."""
+    add(client, "a")
+    (data / "tasks" / "1.md").write_text("broken", encoding="utf-8")
+
+    response = client.get("/api/closed/groups?by=bucket")
+
+    assert response.status_code == 400
+    assert response.json()["error"].startswith("tasks/1.md: ")
+
+
 def test_the_buckets_answer_as_wq_bucket_list_json(client: TestClient, data: Path) -> None:
     """``GET /api/buckets`` counts every task's bucket (closed ones too); without data/ it creates nothing."""
     assert client.get("/api/buckets").json() == {"buckets": []}

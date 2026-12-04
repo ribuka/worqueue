@@ -86,6 +86,10 @@ from worqueue.web.opener import Opener, SystemOpener, open_link
 STATIC = Path(__file__).parent / "static"
 # How many matching closed tasks one page of ``GET /api/closed`` holds, the largest ID first.
 CLOSED_PER_PAGE = 100
+# How many closed tasks of each group ``GET /api/closed/groups`` answers, the largest ID first.
+CLOSED_GROUP_SHOWN = 20
+# The fields of a task ``GET /api/closed/groups`` groups the closed tasks by.
+GROUP_FIELDS = ("bucket", "assignee")
 # The ``app`` of ``GET /api/server``: tells ``wq serve`` that a server on the port is a Worqueue.
 SERVER_APP = "worqueue"
 # The media type of each extension of an image of data/images/.
@@ -128,6 +132,7 @@ def create_app(
         return FileResponse(STATIC / "index.html")
 
     _add_read_routes(app, data, now)
+    _add_closed_groups_route(app, data)
     _add_status_route(app, memory_refresh_seconds)
     _add_image_route(app, data)
     _add_markdown_route(app)
@@ -231,6 +236,41 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
                 {"id": i, "title": None if d is None else d.title, "status": None if d is None else d.status}
                 for i, d in dependency_tasks(data, found)
             ],
+        }
+
+
+def _add_closed_groups_route(app: FastAPI, data: Path) -> None:
+    """Add the route that reads the closed tasks grouped by a bucket or an assignee (the board's value columns)."""
+
+    @app.get("/api/closed/groups")
+    def closed_groups(
+        by: str,
+        label: Annotated[list[str] | None, Query()] = None,
+        assignee: str | None = None,
+        bucket: str | None = None,
+        kind: str | None = None,
+        q: str | None = None,
+        status: str | None = None,
+    ) -> dict:
+        if by not in GROUP_FIELDS:
+            raise WorqueueError(f"グループは {', '.join(GROUP_FIELDS)} のどれかにしてください: {by}")
+        versions, _, tasks = _read_closed(data, tuple(label or ()), assignee, bucket, kind, q, status)
+        groups: dict[str | None, list[Task]] = {}
+        for task in tasks:
+            groups.setdefault(getattr(task, by), []).append(task)
+        # The names in Python's order of strings, the tasks without a bucket (None) last.
+        values = sorted(groups, key=lambda value: (value is None, value or ""))
+        shown = [task for value in values for task in groups[value][:CLOSED_GROUP_SHOWN]]
+        return {
+            "groups": [
+                {
+                    "value": value,
+                    "total": len(groups[value]),
+                    "tasks": [task.summary(None) for task in groups[value][:CLOSED_GROUP_SHOWN]],
+                }
+                for value in values
+            ],
+            "task_versions": {str(task.id): versions.get(task.id, MISSING_VERSION) for task in shown},
         }
 
 
