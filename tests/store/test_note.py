@@ -128,6 +128,8 @@ def test_read_note_rejects_a_missing_key(data: Path, now: datetime, key: str) ->
     [
         ("archived: false", "archived: false\nowner: me", "未知のキー"),
         ("title: 案件X 定例", "title: ''", "title"),
+        ("title: 案件X 定例", 'title: "前半\\r後半"', "title"),
+        ("title: 案件X 定例", 'title: "前半\\n後半"', "title"),
         ("date: 2026-12-04", "date: 2026/12/04", "date"),
         ("date: 2026-12-04", "date: 2026-12-04 10:00:00", "date"),
         ("date: 2026-12-04", "date: null", "date"),

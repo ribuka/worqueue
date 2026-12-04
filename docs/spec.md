@@ -294,7 +294,7 @@ data/
 
   | キー | 値 |
   | --- | --- |
-  | `title` | 空でない 1 行の文字列 |
+  | `title` | 空でない 1 行の文字列（`\n`・`\r` を含まない。タスクの `title` と同じ `one_line_field`） |
   | `date` | 会議やメールの日（`YYYY-MM-DD`）。時刻は持たない |
   | `people` | 参加者・相手の名前のリスト（並びは付けた順、重複なし）。下の「人の名前」 |
   | `bucket` | バケットの名前（`check_bucket` の決まり）か `null` |
@@ -347,7 +347,7 @@ data/
 - `NoteFilter`・`checked_note_filter(people, bucket, labels, search, state)`・`list_notes(data)`：`list_notes` はすべてのメモ（アーカイブしたものも）を一覧の並びで返し、`NoteFilter.matches` で絞る。`NOTE_STATES` は `active`（アーカイブしていない。既定）・`archived`・`all`。値は前後の空白を除き、空なら `人の名前が空です`・`バケットが空です`・`ラベルが空です`・`検索の文字が空です`、状態が違えば `状態は active, archived, all のどれかにしてください: <値>`。名前の決まり（`check_person` など）では確かめない（`wq list` と同じ）。バケットの `None` はバケットの無いメモ。読むだけで、ロックを取らず、何も作らない。
 - `show_note(data, id)`：無ければ `メモ <ID> がありません`。`note_tasks(data, note)`：`tasks` の順に `(ID, タスクか None)`（`dependency_tasks` と同じ形）。
 - `NoteEdit`・`NOTE_EDIT_FIELDS`・`edit_note(data, id, edit, now, *, expected=())`：
-  - 付け外しは `wq edit` のラベルと同じ決まり（`store/list_edit.py` の `ListEdit`・`check_list_options`・`edited_list`・`difference`・`resolved_links`）。人・ラベル・タスク・リンクそれぞれに、足す・外す・空にする・全体（API。ロックの下で読んだファイルとの差にする）。足す・外す人は `check_person` で確かめる。
+  - 付け外しは `wq edit` のラベルと同じ決まり（`store/list_edit.py` の `ListEdit`・`check_list_options`・`edited_list`・`difference`・`resolved_links`）。人・ラベル・タスク・リンクそれぞれに、足す・外す・空にする・全体（API。ロックの下で読んだファイルとの差にする：残るものは今の順のまま、足すものは送った順で後ろに続き、送らなかったものは外す。タスクの `PATCH` の `labels`・`links` と同じ。そのため、全体で順だけを変えることはできず、変わらなかったことになる）。足す・外す人は `check_person` で確かめる。
   - 足すタスク（全体の中の新しい ID も）はロックの下で、ファイルが無ければ `タスク <ID> がありません`。外す ID は確かめない（手で消したタスクを外せるように。`--remove-depends-on` と同じ）。
   - 足しつつ外す誤り：`人 <名前> を足しつつ外すことはできません`・`タスク <ID> を足しつつ外すことはできません`（ラベル・リンクは `wq edit` と同じ文言）。`bucket` と `clear_bucket`、`remove_*` と `clear_*`、全体とほかの付け外しは `ValueError`（CLI は argparse の排他で終了コード 2 にする）。
   - 変わったかは項目ごとに比べる（リストは順も含める）。どれも同じなら書かず、コミットもしない。
@@ -570,7 +570,7 @@ Worqueue が書くときの細部（2026-11-24 ユーザー判断）：
 - `created` は `datetime.now().astimezone().replace(microsecond=0).isoformat()` の文字列（引用符の有無は PyYAML に任せる。今は `'...'` で囲まれる）。読むときは、YAML が日時に変えても文字列でも受け付け、ISO 8601 の文字列に直す。
 - 本文が空のときは、front matter の閉じの `---` の次に空行を 1 つ置き、すぐ `## 履歴` を書く。
 - 履歴の 1 行は `- <YYYY-MM-DD HH:MM（ローカル時刻）> <内容>`。`wq add` は `作成` の 1 行を書く。
-- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`labels`・`links` が下の決まりに合わない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
+- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列（`\n`・`\r` を含まない。`\r` は書くときの `one_line` とそろえて 2026-12-05 決定。Issue #123）でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`labels`・`links` が下の決まりに合わない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
   - 「キーが足りない」の例外：`labels` と `links` のキーだけは無くてもよく、無ければ `[]` とする。他の 7 つのキーは必須。Worqueue が書き直すと `labels: []`・`links: []` が入る（`labels` は 2026-11-29 決定。Issue #20。`links` は 2026-11-29 決定。Issue #30）。
     - 理由：ラベルやリンクより前に作った既存のファイルを直さずに済む。「キーはすべて必須」に例外ができるが受け入れる。
   - `labels` は、文字列のリストで、どの要素も上の「ラベル」の名前の決まりに合い（前後に空白があるものは合わない）、同じ名前が 2 回ないこと。合わなければ `labels は「,」と改行を含まず「.」「..」でない空でない文字列のリスト（重複なし）にしてください: <値>`。
@@ -1703,7 +1703,7 @@ Label related：
   - 書き込みは `store/note_ops.py` の操作を通す（1 回 1 コミット）。版の照合はタスクと同じ（`store/versions.py`。メモのファイルの版。違えば 409）。`GET /api/notes/{id}` は版 → メモの順に読む。
   - `GET /api/notes` は `list_notes` を `checked_note_filter` の条件で絞る（誤りは 400）。読むだけで、ロックを取らず、何も作らない。
   - `GET /api/notes/{id}` の `body_html` は `render_markdown(body, checkable=True)`（タスクと同じ）。`tasks` はメモの `tasks` の順。ファイルの無いタスクは `title`・`status` が `null`（`dependencies` と同じ形。`web/app.py` の `_task_references` を共有）。
-  - `POST /api/notes`（`web/bodies.py` の `NewNoteBody`）は省いた項目を `wq note add` と同じ既定にする（`title` を省けば作成の時刻）。`PATCH /api/notes/{id}`（`NoteEditBody`）のリスト（`people`・`labels`・`tasks`・`links`）は全体の置き換え（タスクの `PATCH` と同じく、ロックの下で読んだファイルとの差にする）。`bucket: null` はバケットを外す。ほかの項目の `null` は 422。
+  - `POST /api/notes`（`web/bodies.py` の `NewNoteBody`）は省いた項目を `wq note add` と同じ既定にする（`title` を省けば作成の時刻）。`PATCH /api/notes/{id}`（`NoteEditBody`）のリスト（`people`・`labels`・`tasks`・`links`）は全体の置き換え（タスクの `PATCH` と同じく、ロックの下で読んだファイルとの差にする。残るものは今の順のままで、順だけを変える手段は持たない。Issue #123 の「タスクの `PATCH` と同じ」に従う）。`bucket: null` はバケットを外す。ほかの項目の `null` は 422。
   - リンクを開くのは、タスクのリンクと同じ決まり（読んだ後にメモのファイルの版を照合する。`index` の誤りは 400）。
   - 名前やファイルの誤りは 400、本体の形の誤り（未知のキー・日付の形など）は 422、版の違いは 409（今の API と同じ）。
 - `GET /api/tasks/{id}` の `notes`（2026-12-05 決定。Issue #123）：`wq show --json` の `notes` と同じ（`notes_of_task`。アーカイブしたものも）。`task` の形は変えない。

@@ -337,6 +337,17 @@ def test_edit_note_whole_lists_are_resolved_against_the_file(data: Path, now: da
     assert (after.people, after.labels, after.tasks, after.links) == (("鈴木", "田中"), ("API",), (1, 2), (Link("https://b"),))
 
 
+def test_edit_note_whole_lists_in_another_order_change_nothing(data: Path, now: datetime, edited: int) -> None:
+    """As the task ``PATCH``, a whole list holding the same items in another order is no change."""
+    edit_note(data, edited, NoteEdit(people=("鈴木", "田中"), tasks=(1, 2)), now)
+    before = note_path(data, edited).read_bytes()
+
+    after, changed = edit_note(data, edited, NoteEdit(people=("田中", "鈴木"), tasks=(2, 1)), now)
+
+    assert (changed, after.people, after.tasks) == ((), ("鈴木", "田中"), (1, 2))
+    assert note_path(data, edited).read_bytes() == before
+
+
 def test_edit_note_removes_a_task_without_a_file_but_adds_only_existing_ones(
     data: Path, now: datetime, edited: int
 ) -> None:

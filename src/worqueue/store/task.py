@@ -725,10 +725,10 @@ def one_line_field(fields: dict, key: str) -> str:
     Raises
     ------
     InvalidFileError
-        If the value is not a string, is empty after stripping, or holds a line break.
+        If the value is not a string, is empty after stripping, or holds a line break (LF or CR).
     """
     value = fields[key]
-    if not isinstance(value, str) or not value.strip() or "\n" in value:
+    if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
         raise InvalidFileError(f"{key} は空でない 1 行の文字列にしてください: {value!r}")
     return value
 
