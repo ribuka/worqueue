@@ -951,8 +951,105 @@ details.task-menu > .menu-body {
   color: var(--muted);
 }
 
-.body-field > textarea {
-  color: CanvasText;
+/* The body's editor (bodyeditor.js), drawn as a textarea: its border, its padding, the panel's 12px font (not
+   monospace), and the focus ring of a field. It grows with its text from 6 lines (a textarea's rows="6") and does not
+   scroll in itself: the panel scrolls. Three classes to win over CodeMirror's own theme (two classes, put after
+   this file). */
+.body-editor {
+  border: 1px solid light-dark(#767676, #858585);
+  border-radius: 2px;
+  background: Field;
+  color: FieldText;
+}
+
+.body-editor:focus-within {
+  outline: auto 1px;
+  outline: -webkit-focus-ring-color auto 1px;
+}
+
+.body-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.body-editor .cm-editor .cm-scroller {
+  font: inherit;
+  line-height: 1.4;
+}
+
+.body-editor .cm-editor .cm-content {
+  min-height: calc(6lh + 8px);
+  padding: 4px 0;
+}
+
+/* The live preview (livepreview.js): each format as the body shown to read (.markdown) draws it. */
+.body-editor .cm-md-strong {
+  font-weight: bold;
+}
+
+.body-editor .cm-md-em {
+  font-style: italic;
+}
+
+.body-editor .cm-md-underline {
+  text-decoration-line: underline;
+}
+
+.body-editor .cm-md-strike {
+  text-decoration-line: line-through;
+}
+
+.body-editor .cm-md-code {
+  border-radius: 6px;
+  background: var(--markdown-code);
+  font-family: ui-monospace, monospace;
+}
+
+.body-editor .cm-md-link {
+  color: var(--markdown-link);
+}
+
+.body-editor .cm-md-link-mark {
+  color: var(--muted);
+}
+
+.body-editor .cm-editor .cm-md-code-block {
+  background: var(--markdown-stripe);
+  font-family: ui-monospace, monospace;
+}
+
+/* A heading's size to the text's as .markdown's to its 14px. */
+.body-editor .cm-editor :is(.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6) {
+  font-weight: 600;
+}
+
+.body-editor .cm-editor .cm-md-h1 {
+  font-size: calc(20em / 14);
+}
+
+.body-editor .cm-editor .cm-md-h2 {
+  font-size: calc(18em / 14);
+}
+
+.body-editor .cm-editor .cm-md-h3 {
+  font-size: calc(16em / 14);
+}
+
+.body-editor .cm-editor .cm-md-h4 {
+  font-size: 1em;
+}
+
+.body-editor .cm-editor :is(.cm-md-h5, .cm-md-h6) {
+  font-size: calc(13em / 14);
+}
+
+.body-editor .cm-editor .cm-md-h6 {
+  color: var(--muted);
+}
+
+.body-editor .cm-md-checkbox {
+  margin: 0 0.2em 0 0;
+  vertical-align: middle;
+  cursor: pointer;
 }
 
 .body-field-head {

@@ -42,11 +42,12 @@ export function addTableButtons(container) {
   }
 }
 
-// Wires the table button `button` of the body field `field`, and the edit buttons of the tables shown in `shown`.
+// Wires the table button `button` of the body field `editor` (bodyeditor.js), and the edit buttons of the tables
+// shown in `shown`.
 // `shownTask()` returns the task shown to read ({id, version, body}), or null when a table must not be written (a
 // write of the panel runs); `saveBody(task, body)` sends the body of that task; `showError(message)` shows an error.
-export function wireBodyTables({ field, button, shown, shownTask, saveBody, showError }) {
-  button.addEventListener("click", () => editTableInField(field, showError));
+export function wireBodyTables({ editor, button, shown, shownTask, saveBody, showError }) {
+  button.addEventListener("click", () => editTableInField(editor, showError));
   shown.addEventListener("click", (event) => {
     const edit = event.target.closest("button.table-edit");
     if (edit === null) return;
@@ -56,10 +57,10 @@ export function wireBodyTables({ field, button, shown, shownTask, saveBody, show
 }
 
 // Opens the dialog on the table the cursor of the body field is in, or on a new table; on OK puts it in the field
-// (unsaved: an `input` event draws the changes). Does nothing if the field changed meanwhile.
-async function editTableInField(field, showError) {
-  const text = field.value;
-  const line = lineAt(text, field.selectionStart);
+// (unsaved: the editor's `input` event draws the changes). Does nothing if the field changed meanwhile.
+async function editTableInField(editor, showError) {
+  const text = editor.value;
+  const line = lineAt(text, editor.selection.from);
   let tables;
   try {
     ({ tables } = await getTableRanges(text));
@@ -67,7 +68,7 @@ async function editTableInField(field, showError) {
     showError(error.message);
     return;
   }
-  if (field.value !== text) return;
+  if (editor.value !== text) return;
   const found = tables.find((table) => table.start <= line && line < table.end);
   if (found?.nested) {
     showError(NESTED_TABLE);
@@ -75,11 +76,10 @@ async function editTableInField(field, showError) {
   }
   const opened = found ? parseTable(text.split("\n").slice(found.start, found.end)) : emptyTable();
   const edited = await openTableDialog(opened);
-  if (edited === null || field.value !== text || (found && sameTable(opened, edited))) return;
+  if (edited === null || editor.value !== text || (found && sameTable(opened, edited))) return;
   const lines = serializeTable(edited);
   const change = found ? replacement(text, found.start, found.end, lines) : insertion(text, line, lines);
-  field.setRangeText(change.insert, change.from, change.to, "end");
-  field.dispatchEvent(new Event("input", { bubbles: true }));
+  editor.replace(change.from, change.to, change.insert);
 }
 
 // Opens the dialog on `table` (shown to read, with its lines) of `task`, and on OK with changes saves the body with

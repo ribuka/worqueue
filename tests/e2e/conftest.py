@@ -8,13 +8,33 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from playwright.sync_api import Locator, Position
+from playwright.sync_api import Locator, Page, Position
 
 from worqueue.store import writing
 from worqueue.web.app import create_app
 from worqueue.web.opener import Opener
 
 START_TIMEOUT_SECONDS = 10
+# How long expect_body waits for the text, as Playwright's expect does by default.
+EXPECT_TIMEOUT_SECONDS = 5
+EXPECT_POLL_MS = 50
+
+# The body field of the detail panel's edit form: the element of its CodeMirror editor, and the editable element in it
+# (which takes what is typed, filled, pasted and dropped).
+BODY_EDITOR = "#edit-body .cm-editor"
+BODY_CONTENT = "#edit-body .cm-content"
+# The text of the CodeMirror editor whose element (.cm-editor) is given, read by the module the page loaded.
+READ_BODY = """async (element) => {
+  const { EditorView } = await import("/static/vendor/codemirror.js");
+  return EditorView.findFromDOM(element).state.doc.toString();
+}"""
+# Focuses the CodeMirror editor whose element (.cm-editor) is given and puts its cursor at `offset`.
+PUT_CURSOR = """async (element, offset) => {
+  const { EditorView } = await import("/static/vendor/codemirror.js");
+  const view = EditorView.findFromDOM(element);
+  view.focus();
+  view.dispatch({ selection: { anchor: offset } });
+}"""
 
 
 def skipped_on[**P, R](thread: int, function: Callable[P, R], skipped: Callable[[], R]) -> Callable[P, R]:
@@ -81,6 +101,50 @@ def lower_half() -> Callable[[Locator], Position]:
         return {"x": 10, "y": box["height"] - 3}
 
     return position
+
+
+@pytest.fixture
+def body_text(page: Page) -> Callable[[], str]:
+    """Return the function that reads the text of the body field (a CodeMirror editor, bodyeditor.js) of the page."""
+    return lambda: page.locator(BODY_EDITOR).evaluate(READ_BODY)
+
+
+@pytest.fixture
+def expect_body(page: Page, body_text: Callable[[], str]) -> Callable[[str], None]:
+    """Return the function that waits until the text of the body field is the one given (failing after 5 seconds)."""
+
+    def expect_text(text: str) -> None:
+        deadline = time.monotonic() + EXPECT_TIMEOUT_SECONDS
+        while (actual := body_text()) != text and time.monotonic() < deadline:
+            page.wait_for_timeout(EXPECT_POLL_MS)
+        assert actual == text
+
+    return expect_text
+
+
+@pytest.fixture
+def fill_body(page: Page) -> Callable[[str], None]:
+    """Return the function that replaces the text of the body field by the one given, as the keyboard would.
+
+    It deletes all by the editor's keys (Ctrl+A, Delete), then inserts the text. Text typed or inserted by Playwright
+    over several lines selected left an empty line after it, in a bare CodeMirror editor too (verified 2026-12-04 with
+    Playwright 1.65.2 and Chrome).
+    """
+
+    def fill(text: str) -> None:
+        page.locator(BODY_CONTENT).focus()
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.press("Delete")
+        if text:
+            page.keyboard.insert_text(text)
+
+    return fill
+
+
+@pytest.fixture
+def put_body_cursor(page: Page) -> Callable[[int], None]:
+    """Return the function that focuses the body field and puts its cursor at the offset given."""
+    return lambda offset: page.locator(BODY_EDITOR).evaluate(PUT_CURSOR, offset)
 
 
 @pytest.fixture

@@ -44,11 +44,6 @@ def open_editing(page: Page, server: str, task_id: int = 1) -> None:
     page.click("#detail-edit")
 
 
-def put_cursor(page: Page, offset: int) -> None:
-    """Put the cursor of the body field at ``offset``."""
-    page.locator("#edit-body").evaluate("(field, offset) => { field.focus(); field.setSelectionRange(offset, offset); }", offset)
-
-
 def cell(page: Page, row: int, column: int) -> Locator:
     """Return the field of the dialog's cell at ``row`` (-1 for the header) and ``column``."""
     return page.locator(f'#table-grid tr[data-row="{row}"] .table-cell[data-column="{column}"]')
@@ -64,11 +59,13 @@ def menu_item(page: Page, name: str) -> Locator:
     return page.locator(".table-menu .menu-item", has_text=name)
 
 
-def open_dialog_on(page: Page, server: str, data: Path, now: datetime, text: str, offset: int) -> None:
-    """Make task 1 with body ``text``, edit it, and open the dialog with the cursor at ``offset``."""
+def open_dialog_on(
+    page: Page, server: str, data: Path, now: datetime, text: str, offset: int, put_cursor: Callable[[int], None]
+) -> None:
+    """Make task 1 with body ``text``, edit it, and open the dialog with the cursor put at ``offset`` by ``put_cursor``."""
     add_task(data, NewTask(title="表", kind="implement", body=text), now)
     open_editing(page, server)
-    put_cursor(page, offset)
+    put_cursor(offset)
     page.click("#edit-table")
     expect(page.locator("#table-dialog")).to_be_visible()
 
@@ -108,9 +105,16 @@ def test_a_table_is_read_and_written_back_without_losing_text(page: Page, server
     assert all(table == again for table, _, again in results)
 
 
-def test_a_new_table_goes_after_the_cursors_line_and_is_saved(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_a_new_table_goes_after_the_cursors_line_and_is_saved(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
+) -> None:
     """Outside a table, the button opens a new 3 × (header + 2) table; OK puts it after the line, between empty lines."""
-    open_dialog_on(page, server, data, now, "メモ\n続き", 1)
+    open_dialog_on(page, server, data, now, "メモ\n続き", 1, put_body_cursor)
     expect(page.locator("#table-grid .table-cell")).to_have_count(9)
     expect(cell(page, -1, 0)).to_be_focused()
 
@@ -120,7 +124,7 @@ def test_a_new_table_goes_after_the_cursors_line_and_is_saved(page: Page, server
 
     expect(page.locator("#table-dialog")).to_be_hidden()
     table = "| 項目 |  |  |\n| --- | --- | --- |\n| 設計書 |  |  |\n|  |  |  |"
-    expect(page.locator("#edit-body")).to_have_value(f"メモ\n\n{table}\n\n続き")
+    expect_body(f"メモ\n\n{table}\n\n続き")
     expect(page.locator("#edit-save")).to_be_enabled()
     page.click("#edit-save")
     expect(page.locator("#detail-body table")).to_be_visible()
@@ -142,34 +146,50 @@ def test_a_table_put_in_an_empty_draft_is_created_with_it(page: Page, server: st
     assert body(data) == "| a |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"
 
 
-def test_a_table_the_cursor_is_in_is_written_back_in_its_place(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_a_table_the_cursor_is_in_is_written_back_in_its_place(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
+) -> None:
     """Inside a table, the button opens it; OK writes only its lines back, compact, and leaves the rest as it was."""
-    open_dialog_on(page, server, data, now, ALIGNED, ALIGNED.index("設計書"))
+    open_dialog_on(page, server, data, now, ALIGNED, ALIGNED.index("設計書"), put_body_cursor)
     expect(cell(page, 0, 1)).to_have_value("佐藤")
 
     cell(page, 0, 1).fill("鈴木")
     page.click("#table-ok")
 
-    expect(page.locator("#edit-body")).to_have_value(COMPACT)
+    expect_body(COMPACT)
 
 
-def test_ok_without_changes_leaves_the_table_as_written(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_ok_without_changes_leaves_the_table_as_written(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
+) -> None:
     """OK on an unchanged table writes nothing: the aligned table stays, and there is nothing to save."""
-    open_dialog_on(page, server, data, now, ALIGNED, ALIGNED.index("項目"))
+    open_dialog_on(page, server, data, now, ALIGNED, ALIGNED.index("項目"), put_body_cursor)
 
     page.click("#table-ok")
 
     expect(page.locator("#table-dialog")).to_be_hidden()
-    expect(page.locator("#edit-body")).to_have_value(ALIGNED)
+    expect_body(ALIGNED)
     expect(page.locator("#edit-save")).to_be_disabled()
 
 
-def test_a_table_in_a_list_is_refused(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_a_table_in_a_list_is_refused(
+    page: Page, server: str, data: Path, now: datetime, put_body_cursor: Callable[[int], None]
+) -> None:
     """In a table of a list, the button shows an error and opens no dialog."""
     text = "- 項目\n\n  | a |\n  | - |\n  | b |"
     add_task(data, NewTask(title="表", kind="implement", body=text), now)
     open_editing(page, server)
-    put_cursor(page, text.index("| b"))
+    put_body_cursor(text.index("| b"))
 
     page.click("#edit-table")
 
@@ -177,9 +197,16 @@ def test_a_table_in_a_list_is_refused(page: Page, server: str, data: Path, now: 
     expect(page.locator("#table-dialog")).to_be_hidden()
 
 
-def test_the_edges_add_a_row_and_a_column_at_the_end(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_the_edges_add_a_row_and_a_column_at_the_end(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
+) -> None:
     """The ＋ shows on hover, and adds a row or a column at the end; the header row has no handle."""
-    open_dialog_on(page, server, data, now, "| a | b |\n| - | - |\n| 1 | 2 |", 0)
+    open_dialog_on(page, server, data, now, "| a | b |\n| - | - |\n| 1 | 2 |", 0, put_body_cursor)
     expect(page.locator('#table-grid tr[data-row="-1"] .row-handle')).to_have_count(0)
     expect(page.locator("#table-add-row")).to_have_css("opacity", "0")
 
@@ -193,14 +220,21 @@ def test_the_edges_add_a_row_and_a_column_at_the_end(page: Page, server: str, da
     expect(cell(page, -1, 2)).to_be_focused()
     page.click("#table-ok")
 
-    expect(page.locator("#edit-body")).to_have_value(
+    expect_body(
         "| a | b |  |\n| --- | --- | --- |\n| 1 | 2 |  |\n|  |  |  |"
     )
 
 
-def test_the_handles_menus_add_remove_and_align(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_the_handles_menus_add_remove_and_align(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
+) -> None:
     """A handle shows on hover of its row or column; its menu adds, removes, and aligns."""
-    open_dialog_on(page, server, data, now, "| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |", 0)
+    open_dialog_on(page, server, data, now, "| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |", 0, put_body_cursor)
     cell(page, 0, 0).hover()
     expect(handle(page, "row", 0)).to_have_css("opacity", "1")
     expect(handle(page, "row", 1)).to_have_css("opacity", "0")
@@ -219,12 +253,14 @@ def test_the_handles_menus_add_remove_and_align(page: Page, server: str, data: P
     menu_item(page, "列を削除").click()
     page.click("#table-ok")
 
-    expect(page.locator("#edit-body")).to_have_value("|  | b |\n| --- | ---: |\n|  |  |\n|  | 2 |")
+    expect_body("|  | b |\n| --- | ---: |\n|  |  |\n|  | 2 |")
 
 
-def test_the_only_column_cannot_be_removed(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_the_only_column_cannot_be_removed(
+    page: Page, server: str, data: Path, now: datetime, put_body_cursor: Callable[[int], None]
+) -> None:
     """列を削除 is disabled for the only column, and Esc closes the menu before the dialog."""
-    open_dialog_on(page, server, data, now, "| a |\n| - |", 0)
+    open_dialog_on(page, server, data, now, "| a |\n| - |", 0, put_body_cursor)
 
     handle(page, "column", 0).click()
 
@@ -235,10 +271,16 @@ def test_the_only_column_cannot_be_removed(page: Page, server: str, data: Path, 
 
 
 def test_a_drag_of_a_handle_moves_its_row_or_column(
-    page: Page, server: str, data: Path, now: datetime, lower_half: Callable[[Locator], Position]
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    lower_half: Callable[[Locator], Position],
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
 ) -> None:
     """A row's handle dropped on the lower half of a row goes after it; a column's on the left half of one, before it."""
-    open_dialog_on(page, server, data, now, "| a | b | c |\n| - | :-: | - |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |", 0)
+    open_dialog_on(page, server, data, now, "| a | b | c |\n| - | :-: | - |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |", 0, put_body_cursor)
     first_row = cell(page, 0, 0)
     last_cell = cell(page, 1, 0)
 
@@ -248,26 +290,40 @@ def test_a_drag_of_a_handle_moves_its_row_or_column(
     handle(page, "column", 1).drag_to(cell(page, 0, 0), target_position={"x": 3, "y": 5})
     page.click("#table-ok")
 
-    expect(page.locator("#edit-body")).to_have_value(
+    expect_body(
         "| b | a | c |\n| :---: | --- | --- |\n| 5 | 4 | 6 |\n| 2 | 1 | 3 |"
     )
 
 
-def test_a_row_is_not_dropped_on_the_header(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_a_row_is_not_dropped_on_the_header(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
+) -> None:
     """The header row takes no drop of a row: dropping on it changes nothing."""
     text = "| a |\n| - |\n| 1 |\n| 2 |"
-    open_dialog_on(page, server, data, now, text, 0)
+    open_dialog_on(page, server, data, now, text, 0, put_body_cursor)
 
     cell(page, 1, 0).hover()
     handle(page, "row", 1).drag_to(cell(page, -1, 0), target_position={"x": 10, "y": 3})
     page.click("#table-ok")
 
-    expect(page.locator("#edit-body")).to_have_value(text)
+    expect_body(text)
 
 
-def test_tab_moves_between_cells_and_adds_a_row_at_the_end(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_tab_moves_between_cells_and_adds_a_row_at_the_end(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
+) -> None:
     """Tab and Shift+Tab move by cell, Tab in the last cell adds a row, and a newline in a cell is written as ``<br>``."""
-    open_dialog_on(page, server, data, now, "| a | b |\n| - | - |\n| 1 | 2 |", 0)
+    open_dialog_on(page, server, data, now, "| a | b |\n| - | - |\n| 1 | 2 |", 0, put_body_cursor)
 
     page.keyboard.press("Shift+Tab")
     expect(cell(page, -1, 0)).to_be_focused()
@@ -284,15 +340,20 @@ def test_tab_moves_between_cells_and_adds_a_row_at_the_end(page: Page, server: s
     page.keyboard.type("y")
     page.click("#table-ok")
 
-    expect(page.locator("#edit-body")).to_have_value("| a | b |\n| --- | --- |\n| 1 | 2 |\n| x<br>y |  |")
+    expect_body("| a | b |\n| --- | --- |\n| 1 | 2 |\n| x<br>y |  |")
 
 
 def test_closing_with_changes_asks_and_a_click_outside_does_nothing(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    expect_body: Callable[[str], None],
+    put_body_cursor: Callable[[int], None],
 ) -> None:
     """キャンセル and Esc ask before discarding changes; 編集に戻る keeps them; a click outside never closes it."""
     text = "| a |\n| - |"
-    open_dialog_on(page, server, data, now, text, 0)
+    open_dialog_on(page, server, data, now, text, 0, put_body_cursor)
     cell(page, -1, 0).fill("変更")
 
     page.mouse.click(5, 5)
@@ -308,12 +369,14 @@ def test_closing_with_changes_asks_and_a_click_outside_does_nothing(
     page.click("#confirm-proceed")
 
     expect(page.locator("#table-dialog")).to_be_hidden()
-    expect(page.locator("#edit-body")).to_have_value(text)
+    expect_body(text)
 
 
-def test_closing_without_changes_does_not_ask(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_closing_without_changes_does_not_ask(
+    page: Page, server: str, data: Path, now: datetime, put_body_cursor: Callable[[int], None]
+) -> None:
     """キャンセル of an unchanged table closes it at once."""
-    open_dialog_on(page, server, data, now, "| a |\n| - |", 0)
+    open_dialog_on(page, server, data, now, "| a |\n| - |", 0, put_body_cursor)
 
     page.click("#table-cancel")
 
