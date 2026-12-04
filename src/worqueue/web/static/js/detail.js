@@ -301,7 +301,7 @@ export function createDetail(run, showError) {
     dependencies.reset(dependsOn, self);
     labels.reset(values.labels);
     links.reset(values.links);
-    bodyMenu.close();
+    bodyMenu.reset();
     bodyEditor.setValue(values.body);
     images.reset();
     field("edit-reason").value = "";
@@ -393,7 +393,7 @@ export function createDetail(run, showError) {
     setCollapsed(false);
     foldedScroll = 0;
     panel.hidden = true;
-    bodyMenu.close();
+    bodyMenu.reset();
   }
 
   // Returns the values of the edit form, its status included.

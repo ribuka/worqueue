@@ -55,6 +55,21 @@ def task(data: Path, now: datetime) -> None:
     add_task(data, NewTask(title="メニュー", kind="implement", body=BODY), now)
 
 
+# Makes reading and writing the clipboard wait until `window.settleClipboard()` is called: then the reads give
+# "貼った" (as an item of plain text) and the writes succeed.
+HOLD_CLIPBOARD = """() => {
+  let settle;
+  const settled = new Promise((resolve) => { settle = resolve; });
+  window.settleClipboard = settle;
+  const item = { types: ["text/plain"], getType: async () => new Blob(["貼った"], { type: "text/plain" }) };
+  navigator.clipboard.read = () => settled.then(() => [item]);
+  navigator.clipboard.readText = () => settled.then(() => "貼った");
+  navigator.clipboard.writeText = () => settled;
+}"""
+# Makes the clipboard API missing, as in a browser without it.
+NO_CLIPBOARD = "() => Object.defineProperty(navigator, 'clipboard', { value: undefined })"
+
+
 @pytest.fixture
 def clipboard(page: Page) -> None:
     """Let the page read and write the clipboard."""
@@ -204,3 +219,46 @@ def test_a_clipboard_not_read_shows_why_and_leaves_the_body(
 
     expect(page.locator("#error")).to_have_text("クリップボードを読めませんでした: Read permission denied.")
     expect_body(BODY)
+
+
+@pytest.mark.parametrize(("label", "start", "end"), [("貼り付け", 1, 1), ("プレーンテキストとして貼り付け", 1, 1), ("切り取り", 0, 1)])
+def test_an_item_still_waiting_for_the_clipboard_leaves_the_next_task(
+    page: Page,
+    server: str,
+    task: None,
+    data: Path,
+    now: datetime,
+    select_body: Callable[[int, int], None],
+    expect_body: Callable[[str], None],
+    label: str,
+    start: int,
+    end: int,
+) -> None:
+    """An item whose clipboard is read or written once another task is opened changes nothing in that task's body."""
+    add_task(data, NewTask(title="次のタスク", kind="implement", body=BODY), now)
+    open_editing(page, server)
+    page.evaluate(HOLD_CLIPBOARD)
+    select_body(start, end)
+    choose(page, start, label)
+
+    page.locator('#queue li[data-id="2"] .issue-title').click()
+    expect(page.locator("#detail-title")).to_contain_text(" #2")
+    page.click("#detail-edit")
+    page.evaluate("window.settleClipboard()")
+
+    page.wait_for_timeout(200)
+    expect_body(BODY)
+    expect(page.locator("#edit-save")).to_be_disabled()
+
+
+def test_a_missing_clipboard_api_shows_why(
+    page: Page, server: str, task: None, select_body: Callable[[int, int], None]
+) -> None:
+    """Without the clipboard API, コピー shows the reason in the error band."""
+    open_editing(page, server)
+    page.evaluate(NO_CLIPBOARD)
+    select_body(0, 1)
+
+    choose(page, 0, "コピー")
+
+    expect(page.locator("#error")).to_contain_text("クリップボードに書けませんでした: ")

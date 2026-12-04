@@ -23,8 +23,9 @@ async function readItems(items) {
 }
 
 // Wires the menu to the body field `editor` (bodyeditor.js), whose images are pasted by `images` (images.js's
-// createImageInput); an error of the clipboard is shown by `showError(message)`. Returns {close()}, which closes the
-// menu (call it when the form is filled or the panel closes).
+// createImageInput); an error of the clipboard is shown by `showError(message)`. Returns {reset()}, which closes the
+// menu and drops the items still reading or writing the clipboard (call it when the form is filled or the panel
+// closes: the body field then holds another body).
 export function createBodyMenu(editor, images, showError) {
   const { view } = editor;
   const item = (action) => menu.querySelector(`[data-action="${action}"]`);
@@ -34,6 +35,8 @@ export function createBodyMenu(editor, images, showError) {
   };
   const readFailed = (error) => showError(`クリップボードを読めませんでした: ${error.message}`);
   const writeFailed = (error) => showError(`クリップボードに書けませんでした: ${error.message}`);
+  // Counts the resets: an item whose clipboard was read or written for an earlier form changes nothing.
+  let generation = 0;
 
   function close() {
     menu.hidden = true;
@@ -49,8 +52,9 @@ export function createBodyMenu(editor, images, showError) {
     menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight))}px`;
   }
 
+  // Each item is called with `current()`, which tells whether the form is still the one it started on.
   const actions = {
-    async cut() {
+    async cut(current) {
       const { from, to, text } = selected();
       try {
         await navigator.clipboard.writeText(text);
@@ -58,12 +62,16 @@ export function createBodyMenu(editor, images, showError) {
         writeFailed(error);
         return;
       }
-      if (view.state.sliceDoc(from, to) === text) editor.replace(from, to, "");
+      if (current() && view.state.sliceDoc(from, to) === text) editor.replace(from, to, "");
     },
     async copy() {
-      await navigator.clipboard.writeText(selected().text).catch(writeFailed);
+      try {
+        await navigator.clipboard.writeText(selected().text);
+      } catch (error) {
+        writeFailed(error);
+      }
     },
-    async paste() {
+    async paste(current) {
       let read;
       try {
         read = await readItems(await navigator.clipboard.read());
@@ -71,11 +79,11 @@ export function createBodyMenu(editor, images, showError) {
         readFailed(error);
         return;
       }
-      if (images.pasteFiles(read.files)) return;
+      if (!current() || images.pasteFiles(read.files)) return;
       const text = htmlToMarkdown(read.html) || read.text;
       if (text !== "") pasteText(editor, text);
     },
-    async plain() {
+    async plain(current) {
       let text;
       try {
         text = await navigator.clipboard.readText();
@@ -83,7 +91,7 @@ export function createBodyMenu(editor, images, showError) {
         readFailed(error);
         return;
       }
-      if (text !== "") pasteText(editor, text);
+      if (current() && text !== "") pasteText(editor, text);
     },
     selectAll() {
       view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
@@ -110,7 +118,8 @@ export function createBodyMenu(editor, images, showError) {
     if (button === null || button.disabled) return;
     close();
     editor.focus();
-    actions[button.dataset.action]();
+    const mine = generation;
+    actions[button.dataset.action](() => mine === generation);
   });
   document.addEventListener(
     "pointerdown",
@@ -128,5 +137,10 @@ export function createBodyMenu(editor, images, showError) {
   document.addEventListener("wheel", close, { capture: true, passive: true });
   view.contentDOM.addEventListener("blur", close);
 
-  return { close };
+  return {
+    reset() {
+      generation++;
+      close();
+    },
+  };
 }
