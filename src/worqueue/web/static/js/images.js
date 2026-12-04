@@ -42,9 +42,11 @@ function readBase64(file) {
 // Wires the body field `editor` (bodyeditor.js): an image pasted (from the clipboard's files) or dropped is put at its
 // selection as a pending reference (several joined by "\n"), which sends an `input` event (the form draws its
 // changes). A paste or a drag without files is left to the editor; a dropped file of another type, or an image larger
-// than 10MB, is not put and its error is shown by `showError(message)`. Returns {reset(), sent(body)}: reset() forgets
-// the images (the numbers start from 1 again; call it when the form is filled), and sent(body) returns those `body`
-// refers to as `images` takes them ([{id, data}]).
+// than 10MB, is not put and its error is shown by `showError(message)`. Returns {pasteFiles(files), reset(),
+// sent(body)}: pasteFiles(files) puts the images of the types taken among `files` (Files) as pasted, returning whether
+// there was any (the body field's context menu pastes by it); reset() forgets the images (the numbers start from 1
+// again; call it when the form is filled), and sent(body) returns those `body` refers to as `images` takes them
+// ([{id, data}]).
 export function createImageInput(editor, showError) {
   let images = new Map(); // number (a string) → content in base64
   let next = 1;
@@ -82,16 +84,22 @@ export function createImageInput(editor, showError) {
     editor.replace(from, to, references.join("\n"));
   }
 
+  // Puts the images of the types taken among `files` as pasted; returns whether there was any.
+  function pasteFiles(files) {
+    const taken = files.filter((file) => IMAGE_TYPES.includes(file.type));
+    if (taken.length === 0) return false;
+    put(taken.map((file) => ({ file, alt: "", name: PASTED_NAME })));
+    return true;
+  }
+
   // A drag of files would otherwise make the browser open them in place of the page. A handler that returns true
   // keeps the event from the editor's own handling.
   const hasFiles = (event) => event.dataTransfer?.types.includes("Files") ?? false;
   editor.addExtension(
     EditorView.domEventHandlers({
       paste(event) {
-        const files = [...(event.clipboardData?.files ?? [])].filter((file) => IMAGE_TYPES.includes(file.type));
-        if (files.length === 0) return false;
+        if (!pasteFiles([...(event.clipboardData?.files ?? [])])) return false;
         event.preventDefault();
-        put(files.map((file) => ({ file, alt: "", name: PASTED_NAME })));
         return true;
       },
       dragover(event) {
@@ -109,6 +117,7 @@ export function createImageInput(editor, showError) {
   );
 
   return {
+    pasteFiles,
     reset() {
       images = new Map();
       next = 1;

@@ -1329,7 +1329,8 @@ details.task-menu > .menu-body {
   min-width: 160px;
 }
 
-.table-menu .menu-item:disabled {
+.table-menu .menu-item:disabled,
+#body-menu .menu-item:disabled {
   color: GrayText;
   cursor: default;
 }
@@ -1465,6 +1466,15 @@ details.task-menu > .menu-body {
   position: fixed;
   top: 0;
   min-width: 160px;
+}
+
+/* The context menu of the body field, at the pointer (bodymenu.js sets left and top), above the panel and the top
+   bar. */
+#body-menu {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  min-width: 200px;
 }
 
 .image-viewer-toast {
