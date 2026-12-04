@@ -327,3 +327,24 @@ def test_the_filter_narrows_the_columns_and_their_cards(
     assert [open_ids(page, value) for value in shown] == cards
     assert counts(page) == heading_counts
     expect(page.locator("#board .column-closed")).to_have_count(accordions)
+
+
+def test_a_suggested_task_scrolls_to_its_card_in_the_value_columns(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """After switching from the status columns, a task pressed in the sidebar brings its card of a value column into view."""
+    for number in range(1, 31):
+        due = now.date() if number == 30 else None
+        add_task(data, NewTask(title=f"タスク {number}", kind="implement", bucket="A", due=due), now)
+    page.set_viewport_size({"width": 1280, "height": 400})
+    open_board(page, server)
+    expect(page.locator('#board .column[data-status="todo"] .card')).to_have_count(30)
+
+    page.locator('#board-columns-choice button[data-columns="bucket"]').click()
+    target = card(page, "A", 30)
+    expect(target).to_be_attached()
+    expect(target).not_to_be_in_viewport()
+    page.locator('#sidebar-suggest .sidebar-task[data-id="30"]').click()
+
+    expect(page.locator("#detail-title")).to_have_text("タスク 30 #30")
+    expect(target).to_be_in_viewport()

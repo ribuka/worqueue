@@ -71,8 +71,12 @@ function createStatusColumns(container, { onDrop, ...handlers }) {
     });
   }
 
+  // Hides the columns with their cards taken out, so that a card of the board found by its ID is one shown.
   function hide() {
-    for (const column of columns) column.hidden = true;
+    for (const column of columns) {
+      column.hidden = true;
+      column.querySelector(".cards").replaceChildren();
+    }
   }
 
   function render(board) {
