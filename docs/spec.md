@@ -70,7 +70,7 @@
 
 - タスクは自由な文字列のラベルを持つ。ラベル・担当・種別・状態・タイトルの文字で絞り込める（`wq list` と Web UI の API。画面は下の「Web UI の絞り込みとラベル」。Issue #21）。
   - 理由：Web UI で使ってみて、GitHub の issue の一覧のようにラベルを付けて絞り込みたくなった。エージェントも CLI で付け外しし、絞り込めるようにする。
-- ラベルの名前の定義は持たない。どこかのタスクに付いているものと、ラベルのリンクか色を `data/labels.yml` に持つもの（下の「ラベルのリンク」。2026-11-29 決定。Issue #31・#34）がラベルである。タスクに付けるときに `labels.yml` に無くてよい。色は `labels.yml` に無ければ Web UI が名前から決める（「Web UI の絞り込みとラベル」のチップ）。名前の変更（もうある名前へのまとめ）と削除は、そのラベルを持つすべてのタスクに 1 コミットで効く（下の「ラベルの名前の変更と削除」。2026-11-29 決定。Issue #34）。
+- ラベルの名前の定義は持たない。どこかのタスクかメモ（上の「メモ」の「逆参照」。2026-12-05 決定。Issue #123）に付いているものと、ラベルのリンクか色を `data/labels.yml` に持つもの（下の「ラベルのリンク」。2026-11-29 決定。Issue #31・#34）がラベルである。タスクに付けるときに `labels.yml` に無くてよい。色は `labels.yml` に無ければ Web UI が名前から決める（「Web UI の絞り込みとラベル」のチップ）。名前の変更（もうある名前へのまとめ）と削除は、そのラベルを持つすべてのタスクに 1 コミットで効く（下の「ラベルの名前の変更と削除」。2026-11-29 決定。Issue #34）。
   - 理由：打ち間違いで似たラベルが増えうるが受け入れる（増えたものは名前の変更でまとめられる。Issue #34）。Issue #20 では「ラベルの定義のファイルは持たない」としたが、ラベルにリンクを持たせるため、その置き場として `labels.yml` を持つ（Issue #31）。
 - 名前の決まり（書くときも読むときも）：前後の空白を除いて、空でない・改行（`\n`・`\r`）を含まない・`,` を含まない・ちょうど `.` か `..` でない（2026-11-30 決定。Issue #45）。大文字・小文字は区別する（`Bug` と `bug` は別）。空白や日本語は使える。
   - 理由：URL や将来の区切りに `,` を使えるように。`.`・`..` は、Web UI のラベルの API で URL のパスのドットのセグメントとして縮められ、画面から指せないため（下の「API」のラベルのルート）。禁じるのはちょうど `.`・`..` のものだけで、`...`・`.a`・`a.`・`a/..`・`../a`・`a.b` は使える（縮められるのはセグメント全体がドットのものだけ。画面は `/` を `%2F` にするので `a/..` は 1 つのセグメント）。
@@ -140,13 +140,13 @@
 
 - `store/label_ops.py` の `rename_label(data, old, new, merge, lock_timeout=..., *, expected=())`：
   - `old` と `new` は `check_label` で確かめる。同じ名前なら何もしない（書かずにコミットもしない）。
-  - ロックの下で、すべてのタスクのファイル（閉じたものも）と `labels.yml` を読み直す。`old` がどのタスクにも `labels.yml` にも無ければ `ラベル <old> がありません`。`new` がどこか（タスクか `labels.yml`）にあって `merge` が偽なら `LabelExistsError`（`WorqueueError` の下位）`ラベル <new> はもうあります`（CLI は `。まとめるには --merge を付けてください` を足す）。
-  - `old` を持つタスクは、`old` の位置に `new` を置く。もう `new` を持っていれば `old` を外すだけ（`new` の位置のまま）。
+  - ロックの下で、すべてのタスクのファイル（閉じたものも）とメモのファイル（アーカイブしたものも。2026-12-05 決定。Issue #123）と `labels.yml` を読み直す。`old` がどのタスクにもメモにも `labels.yml` にも無ければ `ラベル <old> がありません`。`new` がどこか（タスクかメモか `labels.yml`）にあって `merge` が偽なら `LabelExistsError`（`WorqueueError` の下位）`ラベル <new> はもうあります`（CLI は `。まとめるには --merge を付けてください` を足す）。
+  - `old` を持つタスクとメモは、`old` の位置に `new` を置く。もう `new` を持っていれば `old` を外すだけ（`new` の位置のまま）。
   - `labels.yml` に `old` があれば、その値を `new` に移す。まとめるとき（`new` がもうあったとき）は、リンクは `new` のリンクの後ろに `old` のリンクのうち場所が `new` に無いものを続け、色は `new` に色があれば `new` の色、無ければ `old` の色（ユーザーの判断を受けた自動の判断：残す方の設定を壊さない）。`labels.yml` に `old` が無ければ書かない。
   - タスクの履歴には書かない（ユーザーの判断。GitHub もタイムラインに残さない。多くのタスクの履歴が増えず、「振ったまま更新がない」の日付も動かない。何をしたかはコミットに残る）。時刻を使わないので `now` は受け取らない（`edit_label` と同じ。Issue の実装の計画では受け取るとしていたが、使わない引数になるため）。
-  - 書いたファイル（変わったタスクのファイルと `labels.yml`）を 1 コミット：`label rename <old> → <new>`、まとめたときは `label merge <old> → <new>`（`merge` が真でも `new` が無かったときは rename）。
-  - 戻り値は `(変えたタスクの ID の並び（小さい順）, まとめたか)`。理由：CLI の出力（`名前を変えました`・`まとめました`）を、ロックの下で判断した結果で分けるため。
-- `delete_label(data, name, lock_timeout=..., *, expected=())`：名前がどのタスクにも `labels.yml` にも無ければ `ラベル <名前> がありません`。ロックの下で、すべてのタスクのファイルからそのラベルを外し、`labels.yml` からそのラベルを消す（`labels.yml` に無ければ書かない）。履歴には書かない。1 コミット：`label delete <名前>`。戻り値は変えたタスクの ID（小さい順）。
+  - 書いたファイル（変わったタスクのファイル、変わったメモのファイル、`labels.yml`）を 1 コミット：`label rename <old> → <new>`、まとめたときは `label merge <old> → <new>`（`merge` が真でも `new` が無かったときは rename）。
+  - 戻り値は `(変えたタスクの ID の並び（小さい順）, 変えたメモの ID の並び（小さい順）, まとめたか)`（メモの ID は 2026-12-05 決定。Issue #123）。理由：CLI の出力（`名前を変えました`・`まとめました`）を、ロックの下で判断した結果で分けるため。
+- `delete_label(data, name, lock_timeout=..., *, expected=())`：名前がどのタスクにもメモにも `labels.yml` にも無ければ `ラベル <名前> がありません`。ロックの下で、すべてのタスクとメモのファイルからそのラベルを外し、`labels.yml` からそのラベルを消す（`labels.yml` に無ければ書かない）。履歴には書かない。1 コミット：`label delete <名前>`。戻り値は `(変えたタスクの ID（小さい順）, 変えたメモの ID（小さい順）)`（メモは 2026-12-05 決定。Issue #123）。
 - 版の照合は `labels.yml` だけ（自動の判断。設定の画面はタスクのファイルを読まない。ロックの下で読み直すので、書いた内容は一貫する）。詳細パネルで同じタスクを編集中なら、そのタスクのファイルが変わるので、保存は今の決まりどおり 409 になる。
 - 取り消しは持たない（`data/` の git で戻す）。複数のラベルをまとめて変える・消す手段も持たない。
 
@@ -157,7 +157,7 @@
 - タスクはバケットを 0 か 1 つ持つ（任意。ユーザーの判断）。理由：重ならずに分けられ、レポートで同じタスクが 2 回出ない。
 - 特定の意味（顧客など）に限らない、汎用のグループ分け（ユーザーの判断。何で分けるかは使う人が決める）。
 - ラベルとは結び付けない。ラベルがバケットに属することはない（ユーザーの判断。バケットはラベルと別の、上位の分け方にする）。
-- バケットの名前の定義のファイルは持たない。どこかのタスク（閉じたものも）に付いている名前がバケットである（ユーザーの判断。担当とラベルと同じく自由な文字列。打ち間違いは名前の変更でまとめる）。
+- バケットの名前の定義のファイルは持たない。どこかのタスク（閉じたものも）かメモ（アーカイブしたものも。上の「メモ」。2026-12-05 決定。Issue #123）に付いている名前がバケットである（ユーザーの判断。担当とラベルと同じく自由な文字列。打ち間違いは名前の変更でまとめる）。
 - バケットの無いことは、JSON とファイルでは `null`、表示と絞り込みでは `None`（ユーザーの判断）。人向けの表と `wq show` の値は、ほかの項目と同じく `-`。
 - 名前の決まり（書くときも読むときも）：ラベルの決まり（上の「ラベル」）に `None` を足したもの。`store/task.py` の `check_bucket(name)` が前後の空白を除いてから、次の順に確かめる。どれも `WorqueueError`（終了コード 1、API は 400）。
   1. 空：`バケットが空です`
@@ -171,16 +171,16 @@
 - 絞り込めるバケットは 1 つだけ（ユーザーの判断。担当と同じ。「あるバケットの仕事だけを見る」使い方に合う）。`None` でバケットの無いタスクを絞り込める（ユーザーの判断。分け忘れを拾える）。ラベルの絞り込みの意味（AND）は変えない（ユーザーの判断。`--label` を使うエージェントへの影響を避ける）。
 - `wq bucket` のサブコマンドは `list` と `rename`（ユーザーの判断。削除は `wq edit --no-bucket` で 1 件ずつ外せば足りる）。バケットの色・リンク・定義のファイルは持たない。
 - `store/bucket_ops.py`：
-  - `Bucket`：`name` と `count`（それを持つタスクの数。閉じたものも）、`summary()` は `{"name", "count"}`。
-  - `list_buckets(data)`：すべてのタスクのファイル（閉じたものも）のバケットと数。名前の Python の文字列の順。バケットの無いタスクは数えない。読むだけで、ロックを取らず、何も作らない（`data/` が無ければ `[]`）。
-  - `show_bucket(data, name)`：`check_bucket` で確かめ、1 つのバケットを返す。どのタスクにも無い名前は `count` 0。
+  - `Bucket`：`name` と `count`（それを持つタスクの数。閉じたものも）と `note_count`（それを持つメモの数。アーカイブしたものも。2026-12-05 決定。Issue #123）、`summary()` は `{"name", "count", "note_count"}`。
+  - `list_buckets(data)`：すべてのタスクのファイル（閉じたものも）とメモのファイル（アーカイブしたものも）のバケットと数。名前の Python の文字列の順。バケットの無いタスクとメモは数えない。読むだけで、ロックを取らず、何も作らない（`data/` が無ければ `[]`）。
+  - `show_bucket(data, name)`：`check_bucket` で確かめ、1 つのバケットを返す。どのタスクにもメモにも無い名前は `count`・`note_count` 0。
   - `rename_bucket(data, old, new, merge, lock_timeout=...)`：`rename_label` と同じ手順（`writing.write_locked`）。
-    - `old` と `new` は `check_bucket` で確かめる。同じ名前なら何もしない（書かず、コミットもしない。戻り値は `([], False)`）。
-    - ロックの下ですべてのタスクのファイルを読み直す。`old` を持つタスクが無ければ `バケット <old> がありません`。`new` を持つタスクがあって `merge` が偽なら `BucketExistsError`（`store/errors.py`。`WorqueueError` の下位）`バケット <new> はもうあります`（CLI は `。まとめるには --merge を付けてください` を足す）。
-    - `old` を持つタスクのバケットを `new` にし、1 コミット：`bucket rename <old> → <new>`、まとめたとき（`new` がもうあったとき）は `bucket merge <old> → <new>`（`merge` が真でも `new` が無かったときは rename）。
+    - `old` と `new` は `check_bucket` で確かめる。同じ名前なら何もしない（書かず、コミットもしない。戻り値は `([], [], False)`）。
+    - ロックの下ですべてのタスクとメモのファイルを読み直す。`old` を持つタスクもメモも無ければ `バケット <old> がありません`。`new` を持つタスクかメモがあって `merge` が偽なら `BucketExistsError`（`store/errors.py`。`WorqueueError` の下位）`バケット <new> はもうあります`（CLI は `。まとめるには --merge を付けてください` を足す）。
+    - `old` を持つタスクとメモのバケットを `new` にし（メモは 2026-12-05 決定。Issue #123）、1 コミット：`bucket rename <old> → <new>`、まとめたとき（`new` がもうあったとき）は `bucket merge <old> → <new>`（`merge` が真でも `new` が無かったときは rename）。
     - タスクの履歴には書かない（`rename_label` と同じ理由）。時刻を使わないので `now` は受け取らない。
     - 版の照合はしない（`expected` を受け取らない）。理由：定義のファイルが無く、ロックの下でタスクのファイルを読み直すので、書いた内容は一貫する（`rename_label` もタスクのファイルの版は照合しない）。詳細パネルで同じタスクを編集している最中なら、そのタスクの保存は今の決まりどおり 409 になる。
-    - 戻り値は `(変えたタスクの ID の並び（小さい順）, まとめたか)`。
+    - 戻り値は `(変えたタスクの ID の並び（小さい順）, 変えたメモの ID の並び（小さい順）, まとめたか)`。
 - 取り消しは持たない（`data/` の git で戻す）。
 
 ### 本文の画像（2026-12-02 決定。Issue #83）
@@ -245,6 +245,138 @@
     - 2026-12-04、`palette.json` の 88 色すべてを、この表と上の決まりで計算し直した値と比べて一致を確かめた（Issue #113）。
   - 色の値を生成するスクリプトはコミットしない。理由：色を変える機会は少なく、`palette.json` を元にすれば 1 か所で済む。値の決め方はこの表に書く。
 - CLI は変えない（`wq edit --body` に書いた文字はそのまま本文になる）。エディタでの見せ方は下の「Web UI の本文のエディタ」（Issue #114）。書式を書く手段のうち、ツールバーとショートカットは下の「Web UI の詳細パネル」の「本文の書式ツールバー」（Issue #115）、貼り付けは同じ節の「本文の貼り付け」（Issue #116）。
+
+## メモ（2026-12-05 決定。Issue #123）
+
+タスクではない単発のメモ（会議・メールが元のことが多い）を、バケットやラベル・人・関連するタスクに紐づけて残し、後から探せるようにする（ユーザーの要望）。この節はデータ・CLI・API の部分。Web UI は後に続く #124 で作る（#108 と #109 と同じ分け方）。
+
+- メモはタスクとは別のもの（`data/notes/`）として持つ。管理か実装かの欄（`kind`）に入れたり、タスクの状態の一つにしたりはしない（ユーザーの判断）。
+  - 理由：キュー（並び順＝優先順位）、管理と実装の比率、指摘、かんばんに「メモは除く」の条件が散らばらないように。
+- 項目：タイトル・日付・人・バケット・ラベル・関連するタスク・リンク・アーカイブ・作成日時・本文（ユーザーの判断。会議やメールが元で、バケットやラベルに紐づくため）。履歴は持たない（ユーザーの判断。変えた記録は `data/` の git に残る）。時刻は持たない（日付だけ）。
+- 画面と出力での呼び名は `メモ`。ID は数字で、人向けの文では `メモ <ID>`（例：`メモ 12`）と書く。
+- ID はタスクとは別の連番（1、2、3 …）。一度使った番号は再利用しない（ユーザーの判断：タスクと同じ作りを使い回せ、タスクの ID の並びを飛ばさない）。次の ID は `max(next_note_id の値, notes/ の中の最大の ID + 1)`、どちらも無ければ 1（タスクの `next_id` と同じ決まり。`store/ids.py` の `next_note_id`・`write_next_note_id`）。
+- タイトルを省けば作成の時刻（ローカル時刻）の `YYYY-MM-DDTHH:MM:SS`（例：`2026-12-04T18:00:00`。ユーザーの判断）。日付は会議やメールの日で、省けば作成の日（ローカル時刻。ユーザーの判断。後からまとめて書いても会議の日で並べられる）。
+- アーカイブ：一覧の既定から外すだけ（ユーザーの判断）。関係・逆参照・件数には残る。
+- 削除：`wq note delete --yes` で消せる（ユーザーの判断。打ち間違いで作ったメモをすぐ消せる）。本文の画像のファイルは消さない（タスクの本文の画像と同じく、写した本文や手で書いた参照を壊さないため）。`next_note_id` は変えない。
+- 関係の持ち方：関連するタスク・ラベル・バケットは、メモのファイルにだけ書く。タスク・ラベル・バケットの側には何も書かず、読むときに `notes/` のすべてのメモを読んで集める（ユーザーの判断。片側だけ更新されて食い違うことがない。メモが数千件になると `wq show` で全メモを読むのが遅くなりうるが、手で書く規模では受け入れる）。
+  - 関連付けの入口はメモの側だけ（ユーザーの判断。書く入口が 1 つで、タスクの保存がメモのファイルを書かずに済む）。タスクの側からメモを関連付けるコマンドは持たない。
+- 文字の検索はタイトルと本文（ユーザーの判断。タイトルが日時のままのメモが多くなるため）。人の絞り込みは繰り返し可・AND（ユーザーの判断。ラベルの絞り込みと同じ意味。「二人ともいた会議」を探せる）。一覧の並びは日付の新しい順、同じ日は ID の大きい順（ユーザーの判断）。
+
+### メモのファイル
+
+```
+data/
+  next_note_id    次に使うメモの ID（next_id と同じ書き方）
+  notes/
+    1.md          1 メモ = 1 ファイル
+```
+
+- Markdown + front matter（YAML）。front matter の後は本文だけ（`## 履歴` は持たない）。UTF-8・LF・一時ファイル + `os.replace`（`store/note.py` の `write_note`。書き方は `write_task` と同じ `yaml.safe_dump(..., sort_keys=False, allow_unicode=True, default_flow_style=None)`）。
+
+  ```markdown
+  ---
+  title: 案件X 定例
+  date: 2026-12-04
+  people: [佐藤, 鈴木]
+  bucket: 案件X
+  labels: [設計]
+  tasks: [42, 45]
+  links:
+  - {url: 'https://example.com/mail/1', title: 招集メール}
+  archived: false
+  created: '2026-12-04T18:00:00+09:00'
+  ---
+
+  API の命名をそろえる方針で合意。
+  ```
+
+- 項目（キーの名前と順。`store/note.py` の `FIELD_NAMES`。どれも必須で、いつも書く。タスクの `_OPTIONAL_FIELD_NAMES` のような省けるキーは無い：前に書いたファイルが無いため）：
+
+  | キー | 値 |
+  | --- | --- |
+  | `title` | 空でない 1 行の文字列（`\n`・`\r` を含まない。タスクの `title` と同じ `one_line_field`） |
+  | `date` | 会議やメールの日（`YYYY-MM-DD`）。時刻は持たない |
+  | `people` | 参加者・相手の名前のリスト（並びは付けた順、重複なし）。下の「人の名前」 |
+  | `bucket` | バケットの名前（`check_bucket` の決まり）か `null` |
+  | `labels` | ラベルの名前のリスト（`check_label` の決まり、重複なし） |
+  | `tasks` | 関連するタスクの ID のリスト（整数。`bool` は除く。重複なし。並びは付けた順） |
+  | `links` | タスクの `links` と同じ形と決まり（`check_link`・`link_fields`） |
+  | `archived` | `true` か `false` |
+  | `created` | タイムゾーン付きの作成の日時 |
+
+- 本文の書き方：空でなければ `\n<本文>\n`、空なら `\n`。読むときは front matter の後の Markdown から前後の空白を除いたもの。本文の中の `---` の行は本文のまま（front matter は最初の 2 つの `---` の行の間だけ）。
+- 読むときの誤りは、タスクのファイルと同じ形の `notes/<ID>.md: <内容>` のエラー（終了コード 1、API は 400）。キーの欠け（`front matter にキーがありません: <キー>`）・未知のキー・各値の型と決まりの違反（`date は日付（YYYY-MM-DD）にしてください`・`people は「,」と改行を含まない空でない文字列のリスト（重複なし）にしてください`・`tasks は整数のリスト（重複なし）にしてください`・`archived は true か false にしてください`。ほかの項目はタスクと同じ文言）。ファイルが無ければ `メモ <ID> のファイルがありません: notes/<ID>.md`（`read_note`）、操作の入口では `メモ <ID> がありません`（`existing_note`）。
+  - `tasks` に、ファイルの無いタスクの ID があってもエラーにしない（タスクを手で消した場合。表示では「無いタスク」にする）。
+  - front matter の読み方（キーの欠け・未知のキー）と、タスクと共有する項目（`title`・`bucket`・`labels`・`links`・`created`）の確かめは、`store/task.py` の `read_front_matter`・`one_line_field`・`bucket_field`・`labels_field`・`links_field`・`created_field`、ファイル名を付けたエラーは `parse_file` を使う（タスクと同じ文言になる）。
+- 本文の画像は、タスクと同じ `data/images/` に置き、本文から `![<alt>](../images/<名前>)` で参照する（`notes/<ID>.md` から見た相対パスも同じ）。保存の手順はタスクと同じ（`place_images`・`write_images`。画像 → メモのファイルの順に書く）。
+
+### 人の名前
+
+- `store/note.py` の `check_person(name) -> str`：前後の空白を除いてから、次の順に確かめる。どれも `WorqueueError`（終了コード 1、API は 400）。
+  1. 空：`人の名前が空です`
+  2. 改行（`\n`・`\r`）を含む：`人の名前に改行は入れられません`
+  3. `,` を含む：`人の名前に「,」は入れられません: <名前>`
+- 理由（自動の判断）：ラベルと同じく、将来の区切りに `,` を使えるように。API のパスには入らないので `.`・`..`・`None` は禁じない。
+- 人の名前の定義のファイルは持たない（担当・ラベル・バケットと同じく自由な文字列）。担当（`assignee`）と同じ名前を使えば、同じ人として探せる。大文字・小文字は区別する。人の名前の一覧・名前の変更のコマンドは持たない（担当と同じ）。人で辿るのは `wq note list --person`。担当とメモの人をまとめる一覧は持たない。
+
+### メモの JSON
+
+```json
+{
+  "id": 12,
+  "title": "案件X 定例",
+  "date": "2026-12-04",
+  "people": ["佐藤", "鈴木"],
+  "bucket": "案件X",
+  "labels": ["設計"],
+  "tasks": [42, 45],
+  "links": [{"url": "https://example.com/mail/1", "title": "招集メール"}],
+  "archived": false,
+  "created": "2026-12-04T18:00:00+09:00"
+}
+```
+
+- `store/note.py` の `Note.summary()`。本文は含めない。`wq note show` と `GET /api/notes/{id}` の `note` だけ、最後に `"body"`（本文）を足す。
+- タスクの側で使う短い形は `{"id", "title", "date", "archived"}`（`Note.brief()`。`wq show --json` と `GET /api/tasks/{id}` の `notes`）。
+
+### メモの操作（`store/note_ops.py`）
+
+書く操作はタスクと同じ手順（`writing.write_locked`。git の確認 → ロック → 版の照合 → 準備 → 書く → 1 コミット）。
+
+- `NewNote`・`add_note(data, new, now)`：タイトル（`ops.one_line`）・人（`check_person`）・バケット・ラベル・リンクを確かめ、重複は最初の 1 つを残す。関連するタスクは、ロックの下でファイルが無ければ `タスク <ID> がありません`（閉じたタスクも付けられる）。本文は改行を LF にそろえ、前後の空白を除く。`archived` は `false`、`created` は作成の時刻。書くのは、画像 → メモのファイル → `next_note_id`。1 コミット：`note add <ID>: <タイトル>`。
+- `NoteFilter`・`checked_note_filter(people, bucket, labels, search, state)`・`list_notes(data)`：`list_notes` はすべてのメモ（アーカイブしたものも）を一覧の並びで返し、`NoteFilter.matches` で絞る。`NOTE_STATES` は `active`（アーカイブしていない。既定）・`archived`・`all`。値は前後の空白を除き、空なら `人の名前が空です`・`バケットが空です`・`ラベルが空です`・`検索の文字が空です`、状態が違えば `状態は active, archived, all のどれかにしてください: <値>`。名前の決まり（`check_person` など）では確かめない（`wq list` と同じ）。バケットの `None` はバケットの無いメモ。読むだけで、ロックを取らず、何も作らない。
+- `show_note(data, id)`：無ければ `メモ <ID> がありません`。`note_tasks(data, note)`：`tasks` の順に `(ID, タスクか None)`（`dependency_tasks` と同じ形）。
+- `NoteEdit`・`NOTE_EDIT_FIELDS`・`edit_note(data, id, edit, now, *, expected=())`：
+  - 付け外しは `wq edit` のラベルと同じ決まり（`store/list_edit.py` の `ListEdit`・`check_list_options`・`edited_list`・`difference`・`resolved_links`）。人・ラベル・タスク・リンクそれぞれに、足す・外す・空にする・全体（API。ロックの下で読んだファイルとの差にする：残るものは今の順のまま、足すものは送った順で後ろに続き、送らなかったものは外す。タスクの `PATCH` の `labels`・`links` と同じ。そのため、全体で順だけを変えることはできず、変わらなかったことになる）。足す・外す人は `check_person` で確かめる。
+  - 足すタスク（全体の中の新しい ID も）はロックの下で、ファイルが無ければ `タスク <ID> がありません`。外す ID は確かめない（手で消したタスクを外せるように。`--remove-depends-on` と同じ）。
+  - 足しつつ外す誤り：`人 <名前> を足しつつ外すことはできません`・`タスク <ID> を足しつつ外すことはできません`（ラベル・リンクは `wq edit` と同じ文言）。`bucket` と `clear_bucket`、`remove_*` と `clear_*`、全体とほかの付け外しは `ValueError`（CLI は argparse の排他で終了コード 2 にする）。
+  - 変わったかは項目ごとに比べる（リストは順も含める）。どれも同じなら書かず、コミットもしない。
+  - `NOTE_EDIT_FIELDS`（項目の順と呼び名）：`title` タイトル・`date` 日付・`people` 人・`bucket` バケット・`labels` ラベル・`tasks` タスク・`links` リンク・`body` 本文・`archived` アーカイブ。`changed_text(changed)` が `<呼び名>、<呼び名>を変更` を返す。
+  - 変えたとき：画像 → メモのファイルを 1 コミット `note edit <ID>: <変えた項目>を変更`（例：`note edit 12: 人、タスクを変更`）。
+  - 戻り値は `(メモ, 変えた項目の名前のタプル)`。
+- `delete_note(data, id, *, expected=())`：メモのファイルを消し、1 コミット `note delete <ID>: <タイトル>`（git は消したファイルを `git add` で記録する）。戻り値は消したメモ。
+- `notes_of_task(data, task_id)`：`tasks` にその ID を持つメモ（アーカイブしたものも）を `list_notes` と同じ並びで返す。
+- 層の向き：`note_ops.py` は `ops.py`（`one_line`・`filled`）と `note.py` を使う。`ops.py`（`wq add --note`）は `note.py` だけを使う（`note_ops.py` を import しない。循環しないように）。
+
+### メモからタスクを作る
+
+- `store/ops.py` の `NewTask.note: int | None`（`based_on` と両方あれば `ValueError`）。`add_task` は、ロックの下でメモのファイルが無ければ `メモ <ID> がありません`。アーカイブしたメモからも作れる。
+- 作ったタスクの ID を、メモの `tasks` の末尾に足す（もうあれば足さない）。タスクの履歴は `作成（メモ <ID> をもとに）`。
+- 書くのは、画像 → タスクのファイル → メモのファイル → `next_id` → `queue.md` の順で 1 コミット。メッセージは今のまま `add <ID>: <タイトル>`。
+- 引き継ぎはバケットとラベルだけ（ユーザーの判断。案件と分類はたいてい同じ。リンクと本文はタスクに要らないことが多い）。引き継ぐのは CLI（`cli/add.py` が `show_note` で読む）。API の `note` は引き継がず、本体の値のまま作る（`based_on` と同じ。画面が下書きに値を入れて送る。#124）。
+- `--from` とは排他（自動の判断。両方の引き継ぎの優先を決めずに済む。ラベル・バケット以外は `--from` で作った後に `wq edit` で足せる）。
+
+### 逆参照
+
+- タスク：`wq show` の `NOTES:` と JSON の `notes`、`GET /api/tasks/{id}` の `notes`（下の「`wq show <ID>`」「Web UI の API」）。アーカイブしたメモも出し、印を付ける（ユーザーの判断。タスクの経緯としては残っていてほしい）。
+  - タスクの JSON（`wq list` などすべての `--json`）には足さない（自動の判断。一覧のたびに全メモを読まないため。タスクの JSON の形を頼るエージェントへの影響も避ける）。
+- ラベル：ラベルは、タスク・メモ・`labels.yml` のどれかにある名前とする（ユーザーの判断）。`Label` に `note_count`（それを持つメモの数。アーカイブしたものも）を足し、`count` は今までどおりタスクの数（件数を分けるので JSON に項目が増える）。`rename_label`・`delete_label` は、メモのラベルも同じ 1 コミットで書き換える（タスクと同じ置き方：`_renamed`）。メモにだけある名前も `old` として扱え、`new` がメモにだけあっても「もうある」。戻り値は `(変えたタスクの ID, 変えたメモの ID, まとめたか)`・`(変えたタスクの ID, 変えたメモの ID)`（どちらも小さい順）。
+- バケット：バケットは、タスクかメモに付いている名前とする（ユーザーの判断）。`Bucket` に `note_count` を足す。`rename_bucket` は、メモのバケットも同じ 1 コミットで書き換える。メモにだけある名前も `old` として扱え、`new` がタスクかメモにあれば「もうある」。戻り値は `(変えたタスクの ID, 変えたメモの ID, まとめたか)`。
+- 人：人で辿るのは `wq note list --person`。
+
+### 入れないもの
+
+- Web UI（#124）。人の名前の一覧・名前の変更のコマンド。タスクの側からメモを関連付けるコマンド。メモの履歴（追記）。メモの時刻。週報などのレポートの生成。
 
 ## 優先順位（2026-11-22 ユーザー判断）
 
@@ -349,6 +481,9 @@ data/
     20261202T153012.png
   labels.yml      ラベルのリンク（リンクを持つラベルだけ。最初にラベルのリンクを書くときに作る。上の「ラベルのリンク」）
   next_id         次に使う ID
+  next_note_id    次に使うメモの ID（最初にメモを作るときに作る。上の「メモ」）
+  notes/          メモ（上の「メモ」の「メモのファイル」）
+    1.md          1 メモ = 1 ファイル
   queue.md        キューの並び順（タスクの ID を上から並べる）
   tasks/
     1.md          1 タスク = 1 ファイル
@@ -435,7 +570,7 @@ Worqueue が書くときの細部（2026-11-24 ユーザー判断）：
 - `created` は `datetime.now().astimezone().replace(microsecond=0).isoformat()` の文字列（引用符の有無は PyYAML に任せる。今は `'...'` で囲まれる）。読むときは、YAML が日時に変えても文字列でも受け付け、ISO 8601 の文字列に直す。
 - 本文が空のときは、front matter の閉じの `---` の次に空行を 1 つ置き、すぐ `## 履歴` を書く。
 - 履歴の 1 行は `- <YYYY-MM-DD HH:MM（ローカル時刻）> <内容>`。`wq add` は `作成` の 1 行を書く。
-- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`labels`・`links` が下の決まりに合わない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
+- 読むとき、front matter がない・閉じていない・キーが足りない・未知のキーがある・値が不正（`title`・`assignee` が空でない 1 行の文字列（`\n`・`\r` を含まない。`\r` は書くときの `one_line` とそろえて 2026-12-05 決定。Issue #123）でない、`status`・`kind` が決まった値以外、`due` が日付か `null` でない、`depends_on` が整数のリストでない、`labels`・`links` が下の決まりに合わない、`created` がタイムゾーン付きの日時でない）・UTF-8 でないときは、ファイル名を含むエラーにする。
   - 「キーが足りない」の例外：`labels` と `links` のキーだけは無くてもよく、無ければ `[]` とする。他の 7 つのキーは必須。Worqueue が書き直すと `labels: []`・`links: []` が入る（`labels` は 2026-11-29 決定。Issue #20。`links` は 2026-11-29 決定。Issue #30）。
     - 理由：ラベルやリンクより前に作った既存のファイルを直さずに済む。「キーはすべて必須」に例外ができるが受け入れる。
   - `labels` は、文字列のリストで、どの要素も上の「ラベル」の名前の決まりに合い（前後に空白があるものは合わない）、同じ名前が 2 回ないこと。合わなければ `labels は「,」と改行を含まず「.」「..」でない空でない文字列のリスト（重複なし）にしてください: <値>`。
@@ -1486,7 +1621,7 @@ Label related：
 
 ### Web UI の API（2026-11-25 決定）
 
-`web/app.py`。どれも JSON を返し、書き込みは `store/ops.py`（タスク）・`store/label_ops.py`（ラベル）・`store/bucket_ops.py`（バケット）の操作を通す（1 回 1 コミット）。
+`web/app.py`。どれも JSON を返し、書き込みは `store/ops.py`（タスク）・`store/note_ops.py`（メモ）・`store/label_ops.py`（ラベル）・`store/bucket_ops.py`（バケット）の操作を通す（1 回 1 コミット）。
 
 | メソッドとパス | 本体 | 成功の応答 |
 | --- | --- | --- |
@@ -1497,22 +1632,28 @@ Label related：
 | `GET /api/closed` | クエリ `label`（繰り返し可）・`assignee`・`bucket`・`kind`・`q`・`status`（`done` か `canceled`）・`page`（1 以上の整数。既定 1） | `{"tasks": [<タスクの JSON（position は null）>, ...], "total": <条件に合う閉じたタスクの数>, "counts": {"done": <n>, "canceled": <m>}, "page": <page>, "per_page": 100, "task_versions": {"<ID>": <版>, ...}}` |
 | `GET /api/closed/groups` | クエリ `by`（`bucket` か `assignee`。必須）と、`GET /api/closed` と同じ条件 `label`（繰り返し可）・`assignee`・`bucket`・`kind`・`q`・`status`（`done` か `canceled`）。`page` は無い | `{"groups": [{"value": <バケットか担当。バケットの無いタスクは null>, "total": <数>, "tasks": [<タスクの JSON（position は null）>, ...]}, ...], "task_versions": {"<ID>": <版>, ...}}` |
 | `GET /api/graph` | — | `{"tasks": [<タスクの JSON>, ...], "missing": [<ID>, ...]}` |
-| `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>, "links": [<リンク>, ...], "color": <#rrggbb か null>}, ...], "version": <labels.yml の版>}` |
+| `GET /api/labels` | — | `{"labels": [{"name": <名前>, "count": <それを持つタスクの数>, "note_count": <それを持つメモの数>, "links": [<リンク>, ...], "color": <#rrggbb か null>}, ...], "version": <labels.yml の版>}` |
 | `PATCH /api/labels/{name}` | `version`（`labels.yml` の版。必須）、`links`（リンクの全体）・`color`（`#rrggbb` か `null`）のどちらか 1 つ以上 | `{"name": <名前>, "links": [<リンク>, ...], "color": <#rrggbb か null>}` |
-| `POST /api/labels/{name}/rename` | `version`（`labels.yml` の版）・`name`（新しい名前。どちらも必須）、`merge`（既定 `false`） | `{"label": {<新しいラベル>}, "tasks": [<ID>, ...]}` |
-| `POST /api/labels/{name}/delete` | `version`（`labels.yml` の版。必須） | `{"name": <名前>, "tasks": [<ID>, ...]}` |
+| `POST /api/labels/{name}/rename` | `version`（`labels.yml` の版）・`name`（新しい名前。どちらも必須）、`merge`（既定 `false`） | `{"label": {<新しいラベル>}, "tasks": [<ID>, ...], "notes": [<メモの ID>, ...]}` |
+| `POST /api/labels/{name}/delete` | `version`（`labels.yml` の版。必須） | `{"name": <名前>, "tasks": [<ID>, ...], "notes": [<メモの ID>, ...]}` |
 | `POST /api/labels/{name}/links/{index}/open` | `version`（`labels.yml` の版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
-| `GET /api/buckets` | — | `{"buckets": [{"name": <名前>, "count": <それを持つタスクの数>}, ...]}`（`wq bucket list --json` と同じ） |
-| `POST /api/buckets/{name}/rename` | `name`（新しい名前。必須）、`merge`（既定 `false`） | `{"bucket": {"name": <新>, "count": <数>}, "tasks": [<ID>, ...]}`（`wq bucket rename --json` と同じ） |
-| `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...]}` |
+| `GET /api/buckets` | — | `{"buckets": [{"name": <名前>, "count": <それを持つタスクの数>, "note_count": <それを持つメモの数>}, ...]}`（`wq bucket list --json` と同じ） |
+| `POST /api/buckets/{name}/rename` | `name`（新しい名前。必須）、`merge`（既定 `false`） | `{"bucket": {"name": <新>, "count": <数>, "note_count": <数>}, "tasks": [<ID>, ...], "notes": [<メモの ID>, ...]}`（`wq bucket rename --json` と同じ） |
+| `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...], "notes": [{"id", "title", "date", "archived"}, ...]}` |
 | `GET /api/images/{name}` | — | `data/images/<name>` の画像（`Content-Type` は `image/png`・`image/jpeg`・`image/gif`・`image/webp`） |
 | `POST /api/markdown/tables` | `text`（Markdown。必須） | `{"tables": [{"start": <行>, "end": <行>, "nested": <bool>}, ...]}` |
-| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`bucket`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on`・`images` | 201 `{"task": ...}` |
+| `POST /api/tasks` | `title`・`kind`（必須）、`assignee`・`bucket`・`due`・`depends_on`・`labels`・`links`・`status`・`body`・`based_on`・`note`・`images` | 201 `{"task": ...}` |
 | `PATCH /api/tasks/{id}` | `version`（必須）、`title`・`status`・`kind`・`assignee`・`bucket`・`due`・`depends_on`・`labels`・`links`・`body`・`images`・`reason` | `{"task": ..., "changed": [...]}` |
 | `POST /api/tasks/{id}/links/{index}/open` | `version`（タスクのファイルの版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `POST /api/tasks/{id}/log` | `version`・`content` | `{"task": ...}` |
 | `POST /api/tasks/{id}/close` | `version`、`status`（`done` か `canceled`。既定 `done`）、`reason` | `{"task": ...}`（`position` は `null`） |
 | `POST /api/tasks/{id}/move` | `version`（`queue.md` の版）・`before`（ID か `null`＝末尾。必須） | `{"task": ..., "from": <from>}` |
+| `GET /api/notes` | クエリ `person`（繰り返し可）・`bucket`・`label`（繰り返し可）・`q`・`state`（`active`・`archived`・`all`。既定 `active`） | `{"notes": [<メモの JSON>, ...]}`（`wq note list --json` と同じ。`q` は `--search`） |
+| `GET /api/notes/{id}` | — | `{"note": <wq note show --json の note>, "body": <本文>, "version": <メモのファイルの版>, "body_html": <本文の HTML>, "tasks": [{"id", "title", "status"}, ...]}` |
+| `POST /api/notes` | `title`・`date`・`people`・`bucket`・`labels`・`tasks`・`links`・`body`・`images`（どれも任意） | 201 `{"note": ...}` |
+| `PATCH /api/notes/{id}` | `version`（必須）、`title`・`date`・`people`・`bucket`（`null` で外す）・`labels`・`tasks`・`links`・`body`・`images`・`archived` | `{"note": ..., "changed": [...]}` |
+| `POST /api/notes/{id}/delete` | `version`（メモのファイルの版。必須） | `{"id": <ID>}` |
+| `POST /api/notes/{id}/links/{index}/open` | `version`（メモのファイルの版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 
 - 応答の形は、対応する CLI の `--json` と同じ。
 - `task_versions` は、応答の `tasks` の各タスクのファイルの版（キーは ID の文字列）。かんばんで状態を変えるときに渡す。`tasks` の各要素の形を CLI の `--json` と同じに保つため、別の項目にする。
@@ -1558,6 +1699,16 @@ Label related：
 - `POST /api/markdown/tables`（2026-12-04 決定。Issue #91）：`text` のすべての表の行の範囲を文書の順に返す（`web/markdown.py` の `table_ranges`。`render_markdown` と同じ解析なので、段落の直後の表や `|` の無い行も、表示と同じ範囲になる）。`start`・`end` は `table_open` の `map`、`nested` は一番外側でない表。本体は `web/bodies.py` の `MarkdownTablesBody`（未知のキー・`text` の無い本体は 422）。読むだけで `data/` を読まず、ロックを取らず、何も書かない。POST なのは `text` が長いため（`web/guard.py` の JSON の守りをそのまま通る）。
   - 理由：編集モードで、カーソルのある表の範囲を表示とずれずに見つけるため（ユーザーの判断）。JS で GFM の決まりを書き直すと、まれな書き方で表示とずれうる。押してから開くまで手元で 1 往復かかるのは受け入れる。
 - `GET /api/images/{name}`（2026-12-02 決定。Issue #83）：`data/images/<name>` を返す（`FileResponse`）。`name` が `IMAGE_NAME` に合わないとき、またはファイルが無いときは 404 `{"error": "画像がありません: <name>"}`（`..%2Ftasks%2F1.md` のような名前は、Starlette が `%2F` を戻してからルートを選ぶので、ルートに合わずに 404）。`Content-Type` は拡張子から（`web/app.py` の `IMAGE_TYPES`）。読むだけで、ロックを取らず、何も作らない。
+- メモのルート（2026-12-05 決定。Issue #123。上の「メモ」）：
+  - 書き込みは `store/note_ops.py` の操作を通す（1 回 1 コミット）。版の照合はタスクと同じ（`store/versions.py`。メモのファイルの版。違えば 409）。`GET /api/notes/{id}` は版 → メモの順に読む。
+  - `GET /api/notes` は `list_notes` を `checked_note_filter` の条件で絞る（誤りは 400）。読むだけで、ロックを取らず、何も作らない。
+  - `GET /api/notes/{id}` の `body_html` は `render_markdown(body, checkable=True)`（タスクと同じ）。`tasks` はメモの `tasks` の順。ファイルの無いタスクは `title`・`status` が `null`（`dependencies` と同じ形。`web/app.py` の `_task_references` を共有）。
+  - `POST /api/notes`（`web/bodies.py` の `NewNoteBody`）は省いた項目を `wq note add` と同じ既定にする（`title` を省けば作成の時刻）。`PATCH /api/notes/{id}`（`NoteEditBody`）のリスト（`people`・`labels`・`tasks`・`links`）は全体の置き換え（タスクの `PATCH` と同じく、ロックの下で読んだファイルとの差にする。残るものは今の順のままで、順だけを変える手段は持たない。Issue #123 の「タスクの `PATCH` と同じ」に従う）。`bucket: null` はバケットを外す。ほかの項目の `null` は 422。
+  - リンクを開くのは、タスクのリンクと同じ決まり（読んだ後にメモのファイルの版を照合する。`index` の誤りは 400）。
+  - 名前やファイルの誤りは 400、本体の形の誤り（未知のキー・日付の形など）は 422、版の違いは 409（今の API と同じ）。
+- `GET /api/tasks/{id}` の `notes`（2026-12-05 決定。Issue #123）：`wq show --json` の `notes` と同じ（`notes_of_task`。アーカイブしたものも）。`task` の形は変えない。
+- `POST /api/tasks` の `note`（2026-12-05 決定。Issue #123）：メモの ID か省略。あればメモからタスクを作る（上の「メモ」の「メモからタスクを作る」。履歴の行と、メモの `tasks` への追加）。メモのバケットとラベルは引き継がない（本体の値のまま。`based_on` と同じ）。`based_on` と一緒なら 400 `based_on と note は一緒に使えません`、メモのファイルが無ければ 400 `メモ <ID> がありません`。
+- ラベルとバケットの応答（2026-12-05 決定。Issue #123）：`GET /api/labels`・`GET /api/buckets` の各要素に `note_count`、ラベルの rename・delete とバケットの rename の応答に `"notes"`（変えたメモの ID。小さい順。`"tasks"` の次）を足す（`wq label`・`wq bucket` の `--json` と同じ）。
 - `GET /api/queue` は絞り込みを持たない。画面が手元で絞る。理由：キューは全件を読んでいるので、条件を変えるたびに読み直さずに済む。
 - `GET /api/tasks/{id}` の `dependencies`（2026-11-29 決定。Issue #27）：`depends_on` の並びの順に、ファイルのある依存先は `{"id": <ID>, "title": <タイトル>, "status": <状態>}`、ファイルの無い依存先は `{"id": <ID>, "title": null, "status": null}`。`store/ops.py` の `dependency_tasks(data, task)`（`depends_on` の順に `(ID, Task または None)`）で読む。依存先のファイルが壊れていれば、ファイル名を含む 400。理由：詳細パネルのチップにタイトルを出すため（`GET /api/queue` には閉じた依存先が無い）。
 - `GET /api/tasks/{id}` の `body_html` は `render_markdown(body, checkable=True)`（`body` は `body_of`。応答の `body` と同じ文字列なので、チェックボックスの `data-line` は `body` の行の番号。2026-11-30 決定。Issue #57）、`history_html` は `render_markdown(history_of(markdown))`（チェックボックスは `disabled`）（2026-11-29 決定。Issue #26）。`history_of`（`store/task.py`）は最初の `## 履歴` だけの行より後を、前後の空白を除いたもの（無ければ `""`）。
@@ -1604,7 +1755,7 @@ Label related：
 
 | コマンド | 内容 |
 | --- | --- |
-| `wq add <タイトル>` | タスクを作り、キューの末尾に入れる。項目はオプションで指定する。`--from <ID>` で既存のタスクをもとに作る |
+| `wq add <タイトル>` | タスクを作り、キューの末尾に入れる。項目はオプションで指定する。`--from <ID>` で既存のタスクを、`--note <ID>` でメモをもとに作る |
 | `wq list` | キューを上から（`--state closed` なら閉じたタスクを）表示する |
 | `wq show <ID>` | 1 件の項目・本文・履歴を表示する |
 | `wq edit <ID>` | 項目を変える |
@@ -1614,6 +1765,7 @@ Label related：
 | `wq suggest` | 並べ替えの指摘を表示する |
 | `wq label list` / `show` / `edit` | ラベルの一覧・1 つの表示・リンクの付け外し（下の「`wq label`」。2026-11-29 決定。Issue #31） |
 | `wq bucket list` / `rename` | バケットの一覧・名前の変更（下の「`wq bucket`」。2026-12-04 決定。Issue #108） |
+| `wq note add` / `list` / `show` / `edit` / `delete` | メモの作成・一覧・表示・変更・削除（下の「`wq note`」。2026-12-05 決定。Issue #123） |
 | `wq config get` / `set` | 設定（`data/config.toml`）を読む・書く |
 | `wq serve` | Web UI のサーバーを立てる（下の「`wq serve`」） |
 
@@ -1646,7 +1798,8 @@ Label related：
 | `--kind {manage,implement}` | 必須（`--from` があれば省ける。省くともとの種別）。`--from` が無いのに省くと `--kind を指定してください`（終了コード 2） |
 | `--assignee <名前>` | 既定は `me`。空ならエラー（終了コード 1） |
 | `--bucket <名前>` | 任意。省けば `null`。上の「バケット」の決まり（`check_bucket`）（2026-12-04 決定。Issue #108。下の `--no-bucket` も） |
-| `--no-bucket` | `--from` と一緒のときだけ。バケットを引き継がない。`--bucket` とは排他（argparse の排他のグループ、終了コード 2）。`--from` なしでは `--no-bucket は --from と一緒に使ってください`（終了コード 2） |
+| `--note <ID>` | 任意。もとにするメモ（アーカイブしていてもよい）。下の「`--note`」。`--from` とは排他（argparse の排他のグループ、終了コード 2）。ファイルが無ければ `メモ <ID> がありません`（終了コード 1）（2026-12-05 決定。Issue #123） |
+| `--no-bucket` | `--from` か `--note` と一緒のときだけ。バケットを引き継がない。`--bucket` とは排他（argparse の排他のグループ、終了コード 2）。どちらも無ければ `--no-bucket は --from か --note と一緒に使ってください`（終了コード 2。`--note` は 2026-12-05 決定。Issue #123） |
 | `--due <YYYY-MM-DD>` | 任意。`YYYY-MM-DD` の形で、`date.fromisoformat` で読めること |
 | `--no-due` | `--from` と一緒のときだけ。期限を引き継がない。`--due` とは排他（argparse の排他のグループ、終了コード 2）。`--from` なしでは `--no-due は --from と一緒に使ってください`（終了コード 2） |
 | `--depends-on <ID>` | 任意、繰り返し可。整数。存在しない ID はエラー（`タスク 99 がありません`、終了コード 1）。重複は最初の 1 つを残す |
@@ -1665,6 +1818,10 @@ Label related：
   - 依存先は `--from` なしと同じく確かめる（もとから引き継いだ依存先も。ファイルの無い依存先を持つタスクをもとにすると `タスク <ID> がありません` になる。受け入れる）。
   - もとのタスクは `cli/add.py` が `show_task` で読み、値を合わせて `NewTask`（`based_on` にもとの ID）にする。`add_task` は `based_on` のファイルがあることをロックの下で確かめる（API の `based_on` からも届くため）。
   - 出力と JSON は `--from` なしと同じ。
+- `--note <ID>`（2026-12-05 決定。Issue #123。上の「メモ」の「メモからタスクを作る」）：
+  - メモのバケットとラベルを引き継ぐ。`--bucket` を渡せばその値、`--no-bucket` ならバケット無し。`--label` を 1 つでも渡せば渡したものだけ（`--from` と同じ置き換え）。ほかの項目（タイトル・種別など）は引き継がず、`--note` が無いときと同じく必須・既定値（`<タイトル>` と `--kind` は必須、`--no-due` は使えない）。
+  - メモは `cli/add.py` が `show_note` で読み、`NewTask`（`note` にメモの ID）にする。`add_task` がロックの下でメモを読み直し、作ったタスクの ID をメモの `tasks` の末尾に足して、タスクとメモを 1 コミットで書く。履歴は `作成（メモ <ID> をもとに）`。
+  - 出力と JSON は `--note` なしと同じ。
 - 人向けの出力：`追加しました: <ID> <タイトル>（キューの <位置> 番目）`
 - JSON：`{"task": <タスクの JSON>}`
 
@@ -1740,6 +1897,8 @@ Label related：
   LABELS:     バグ, 調査
   LINKS:      設計書 https://example.com/spec
               C:\work\見積.xlsx
+  NOTES:      12 2026-12-04 案件X 定例
+              9 2026-12-01 キックオフ [アーカイブ]
   CREATED:    2026-11-24T09:10:00+09:00
   POSITION:   2
 
@@ -1753,9 +1912,10 @@ Label related：
   - 項目の行は `<名前>:` を 12 文字（`DEPENDS_ON: ` の長さ）に空白で埋め、値を続ける。名前は `wq list` の列名と同じ。
   - `BUCKET`（`ASSIGNEE` の次。2026-12-04 決定。Issue #108）が無ければ `-`。`DUE` が無ければ `-`、`DEPENDS_ON` が空なら `-`、複数なら `, ` でつなぐ。`LABELS`（`DEPENDS_ON` の次。2026-11-29 決定。Issue #20）も、無ければ `-`、複数なら `, ` でつなぐ。`POSITION` は位置、無ければ `-`。
   - `LINKS`（`LABELS` の次。2026-11-29 決定。Issue #30）：1 つ目のリンクを同じ行に、2 つ目からは 12 文字の空白で字下げした次の行に出す。1 つは、表示名があれば `<表示名> <場所>`、無ければ `<場所>`。無ければ `-`。
+  - `NOTES`（`LINKS` の次。2026-12-05 決定。Issue #123）：そのタスクを `tasks` に持つメモ（`notes_of_task`。アーカイブしたものも、日付の新しい順・同じ日は ID の大きい順）を 1 行 1 メモで `<ID> <日付> <タイトル>`、アーカイブしたものは末尾に ` [アーカイブ]`。2 行目からは 12 文字の空白で字下げ（`LINKS` と同じ）。無ければ `-`。
   - 項目の行の後に、空行 1 つと、Markdown の先頭と末尾の改行を除いたものを出す。それが空なら空行も出さない。
   - 理由：本文と履歴は書いたとおりに読める。
-- JSON：`{"task": <タスクの JSON に "markdown" を足したもの>}`。`"markdown"` は front matter の後の Markdown から先頭と末尾の改行を除いた文字列（本文と履歴を分けずにそのまま）。
+- JSON：`{"task": <タスクの JSON に "markdown" を足したもの>, "notes": [{"id", "title", "date", "archived"}, ...]}`（`notes` は 2026-12-05 決定。Issue #123。`NOTES` と同じメモと並び。`task` の形は変えない）。`"markdown"` は front matter の後の Markdown から先頭と末尾の改行を除いた文字列（本文と履歴を分けずにそのまま）。
   - 理由：手で書いた本文や履歴は形がそろうとは限らず、分けると読み違える。エージェントは見出しで分けて読める。
 - 位置を求めるために `queue.md` とそのタスクを読むので、キューにある別のタスクのファイルが無い・壊れているときは、`wq list` と同じエラーになる。
 
@@ -1877,34 +2037,134 @@ Label related：
 
 ラベルは脇役の対象なので名詞のグループにする（上の「CLI のコマンド」）。サブコマンドは `list`・`show`・`edit`・`rename`・`delete`（`cli/label.py`。`rename`・`delete` と `edit` の色は 2026-11-29 決定。Issue #34）。`wq label` だけは argparse のエラー（終了コード 2）。
 
-- `wq label list [--json]`：`GET /api/labels` と同じラベル（タスクに付いているものと `labels.yml` にだけあるもの。名前の順）。読むだけで何も作らない。
-  - 人向け：`NAME  COUNT  COLOR  LINKS` の表（`COLOR` は色、無ければ `-`。`LINKS` はリンクの数。`cli/table.py` の `render_table`）。ラベルが 1 つも無ければ `ラベルはありません` の 1 行。
-  - JSON：`{"labels": [{"name", "count", "links": [{"url", "title"}], "color"}]}`（`color` は `#rrggbb` か `null`。空なら `{"labels": []}`）。
+- `wq label list [--json]`：`GET /api/labels` と同じラベル（タスクかメモに付いているものと `labels.yml` にだけあるもの。名前の順）。読むだけで何も作らない。
+  - 人向け：`NAME  COUNT  NOTES  COLOR  LINKS` の表（`COUNT` はタスクの数、`NOTES` はメモの数（2026-12-05 決定。Issue #123）、`COLOR` は色、無ければ `-`。`LINKS` はリンクの数。`cli/table.py` の `render_table`）。ラベルが 1 つも無ければ `ラベルはありません` の 1 行。
+  - JSON：`{"labels": [{"name", "count", "note_count", "links": [{"url", "title"}], "color"}]}`（`color` は `#rrggbb` か `null`。空なら `{"labels": []}`）。
 - `wq label show <名前> [--json]`：名前は前後の空白を除いて `check_label` で確かめる（合わなければ終了コード 1）。どのタスクにも付かず `labels.yml` にも無い名前でも、`count` 0・リンクなしで出す（エラーにしない）。読むだけで何も作らない。
-  - 人向け：`NAME:`・`COUNT:`・`COLOR:`（無ければ `-`）・`LINKS:`（名前の幅は `COUNT: ` にそろえる。`LINKS:` は `wq show` と同じ書き方で 1 行 1 リンク、無ければ `-`。`cli/show.py` の `render_links`）。
-  - JSON：`{"label": {"name", "count", "links", "color"}}`。
+  - 人向け：`NAME:`・`COUNT:`・`NOTES:`（メモの数。2026-12-05 決定。Issue #123）・`COLOR:`（無ければ `-`）・`LINKS:`（名前の幅は `COUNT: `・`NOTES: ` の 7 文字にそろえる。`LINKS:` は `wq show` と同じ書き方で 1 行 1 リンク、無ければ `-`。`cli/show.py` の `render_links`）。
+  - JSON：`{"label": {"name", "count", "note_count", "links", "color"}}`。
 - `wq label edit <名前> [--add-link <場所> [<表示名>]]... [--remove-link <場所>]... [--clear-links] [--color <#rrggbb> | --no-color] [--json]`：リンクは `wq edit` のリンクのオプションと同じ決まり（もうある場所の `--add-link` は表示名の置き換え、`--remove-link` と `--clear-links` は排他で終了コード 2、`--add-link` の値が 3 つ以上は終了コード 2、足しつつ外すは終了コード 1）。`--color` は色（上の「ラベルの色」。誤りは終了コード 1）、`--no-color` は色を外す（排他、終了コード 2）。リンクのオプションと一緒に使える（1 コミット）。`store/label_ops.py` の `edit_label`（上の「ラベルのリンク」）。
   - オプションが 1 つも無ければ `parser.error("変える項目を 1 つ以上指定してください")`（終了コード 2）。
   - 人向け：`変えました: ラベル <名前>（<変更の文>）`（`リンクを変更`・`色を変更` を `、` でつなぐ）・`変えませんでした: ラベル <名前>（<部分>は今と同じ）`（`<部分>` は指定したオプションの `リンク`・`色` を `と` でつなぐ）。
-  - JSON：`{"label": {"name", "count", "links", "color"}, "changed": true|false}`（`label` は書いた後に `show_label` で読んだもの）。
+  - JSON：`{"label": {"name", "count", "note_count", "links", "color"}, "changed": true|false}`（`label` は書いた後に `show_label` で読んだもの）。
 - `wq label rename <旧> <新> [--merge] [--json]`：`store/label_ops.py` の `rename_label`（上の「ラベルの名前の変更と削除」）。`<新>` がもうあれば、`--merge` が無ければ `ラベル <新> はもうあります。まとめるには --merge を付けてください`（終了コード 1、何も書かない）。
-  - 人向け：`名前を変えました: ラベル <旧> → <新>（<n> 件のタスク）`・まとめたときは `まとめました: ラベル <旧> → <新>（<n> 件のタスク）`。
-  - JSON：`{"label": {<新しいラベル>}, "tasks": [<ID>, ...]}`（`label` は書いた後に `show_label` で読んだもの）。
-- `wq label delete <名前> [--yes] [--json]`：`--yes` が無ければ何もせず `ラベル <名前> は <n> 件のタスクに付いています。削除するには --yes を付けてください`（終了コード 1。`<n>` が 0 でも `--yes` が要る。理由：エージェントの打ち間違いで消さないように、決まりを 1 つにする。自動の判断）。どこにも無い名前は `--yes` の有無によらず `ラベル <名前> がありません`。`--yes` で `store/label_ops.py` の `delete_label`。
-  - 人向け：`削除しました: ラベル <名前>（<n> 件のタスクから外しました）`。
-  - JSON：`{"name": <名前>, "tasks": [<ID>, ...]}`。
+  - 人向け：`名前を変えました: ラベル <旧> → <新>（<n> 件のタスク、<m> 件のメモ）`・まとめたときは `まとめました: ラベル <旧> → <新>（<n> 件のタスク、<m> 件のメモ）`（メモは 2026-12-05 決定。Issue #123）。
+  - JSON：`{"label": {<新しいラベル>}, "tasks": [<ID>, ...], "notes": [<変えたメモの ID（小さい順）>, ...]}`（`label` は書いた後に `show_label` で読んだもの）。
+- `wq label delete <名前> [--yes] [--json]`：`--yes` が無ければ何もせず `ラベル <名前> は <n> 件のタスクと <m> 件のメモに付いています。削除するには --yes を付けてください`（終了コード 1。`<n>` が 0 でも `--yes` が要る。理由：エージェントの打ち間違いで消さないように、決まりを 1 つにする。自動の判断）。どこにも無い名前は `--yes` の有無によらず `ラベル <名前> がありません`。`--yes` で `store/label_ops.py` の `delete_label`。
+  - 人向け：`削除しました: ラベル <名前>（<n> 件のタスク、<m> 件のメモから外しました）`（メモは 2026-12-05 決定。Issue #123）。
+  - JSON：`{"name": <名前>, "tasks": [<ID>, ...], "notes": [<変えたメモの ID（小さい順）>, ...]}`。
 
 ### `wq bucket`（2026-12-04 決定。Issue #108）
 
 バケットは脇役の対象なので名詞のグループにする（上の「CLI のコマンド」。`wq label` と同じ）。サブコマンドは `list` と `rename`（`cli/bucket.py`）。`wq bucket` だけは argparse のエラー（終了コード 2）。
 
-- `wq bucket list [--json]`：`store/bucket_ops.py` の `list_buckets`（上の「バケット」。すべてのタスクのファイル（閉じたものも）のバケットと数、名前の順。バケットの無いタスクは数えず、`None` の行も出さない）。読むだけで何も作らない。
-  - 人向け：`NAME  COUNT` の表（`cli/table.py` の `render_table`）。バケットが 1 つも無ければ `バケットはありません` の 1 行。
-  - JSON：`{"buckets": [{"name": <名前>, "count": <数>}, ...]}`（空なら `{"buckets": []}`）。
-- `wq bucket rename <旧> <新> [--merge] [--json]`：`store/bucket_ops.py` の `rename_bucket`（上の「バケット」）。`<旧>` を持つすべてのタスク（閉じたものも）のバケットを `<新>` にし、1 コミット。履歴には書かない。
-  - `<旧>` を持つタスクが無ければ `バケット <旧> がありません`（終了コード 1）。`<新>` を持つタスクがあり `--merge` が無ければ `バケット <新> はもうあります。まとめるには --merge を付けてください`（終了コード 1、何も書かない）。同じ名前なら何もしない（`0 件のタスク` と出す）。
-  - 人向け：`名前を変えました: バケット <旧> → <新>（<n> 件のタスク）`・まとめたときは `まとめました: バケット <旧> → <新>（<n> 件のタスク）`（`<旧>` は前後の空白を除いたもの）。
-  - JSON：`{"bucket": {"name": <新>, "count": <数>}, "tasks": [<変えたタスクの ID（小さい順）>, ...]}`（`bucket` は書いた後に `show_bucket` で読んだもの）。
+- `wq bucket list [--json]`：`store/bucket_ops.py` の `list_buckets`（上の「バケット」。すべてのタスクのファイル（閉じたものも）とメモのファイル（アーカイブしたものも）のバケットと数、名前の順。バケットの無いタスクとメモは数えず、`None` の行も出さない）。読むだけで何も作らない。
+  - 人向け：`NAME  COUNT  NOTES` の表（`NOTES` はメモの数。2026-12-05 決定。Issue #123。`cli/table.py` の `render_table`）。バケットが 1 つも無ければ `バケットはありません` の 1 行。
+  - JSON：`{"buckets": [{"name": <名前>, "count": <数>, "note_count": <メモの数>}, ...]}`（空なら `{"buckets": []}`）。
+- `wq bucket rename <旧> <新> [--merge] [--json]`：`store/bucket_ops.py` の `rename_bucket`（上の「バケット」）。`<旧>` を持つすべてのタスク（閉じたものも）とメモ（アーカイブしたものも）のバケットを `<新>` にし、1 コミット。履歴には書かない。
+  - `<旧>` を持つタスクもメモも無ければ `バケット <旧> がありません`（終了コード 1）。`<新>` を持つタスクかメモがあり `--merge` が無ければ `バケット <新> はもうあります。まとめるには --merge を付けてください`（終了コード 1、何も書かない）。同じ名前なら何もしない（`0 件のタスク、0 件のメモ` と出す）。
+  - 人向け：`名前を変えました: バケット <旧> → <新>（<n> 件のタスク、<m> 件のメモ）`・まとめたときは `まとめました: バケット <旧> → <新>（<n> 件のタスク、<m> 件のメモ）`（`<旧>` は前後の空白を除いたもの。メモは 2026-12-05 決定。Issue #123）。
+  - JSON：`{"bucket": {"name": <新>, "count": <数>, "note_count": <メモの数>}, "tasks": [<変えたタスクの ID（小さい順）>, ...], "notes": [<変えたメモの ID（小さい順）>, ...]}`（`bucket` は書いた後に `show_bucket` で読んだもの）。
+
+### `wq note`（2026-12-05 決定。Issue #123）
+
+メモは脇役の対象なので名詞のグループにする（上の「CLI のコマンド」。`wq label`・`wq bucket` と同じ）。サブコマンドは `add`・`list`・`show`・`edit`・`delete`（`cli/note.py`）。`wq note` だけは argparse のエラー（終了コード 2）。データの決まりは上の「メモ」。
+
+#### `wq note add [<タイトル>]`
+
+| 引数 | 内容 |
+| --- | --- |
+| `<タイトル>` | 任意。省けば作成の時刻（ローカル時刻）の `YYYY-MM-DDTHH:MM:SS`（例：`2026-12-04T18:00:00`）。渡したときは前後の空白を除き、空か改行を含めば `タイトルが空です`・`タイトルに改行は入れられません`（終了コード 1） |
+| `--date <YYYY-MM-DD>` | 任意。省けば作成の日（ローカル時刻）。形は `wq add --due` と同じ確かめ方（`cli/args.py` の `parse_date`。誤りは終了コード 2） |
+| `--person <名前>` | 任意、繰り返し可。`check_person`。重複は最初の 1 つを残す |
+| `--bucket <名前>` | 任意。`check_bucket` |
+| `--label <名前>` | 任意、繰り返し可。`check_label`。重複は最初の 1 つを残す |
+| `--task <ID>` | 任意、繰り返し可。ファイルの無い ID は `タスク <ID> がありません`（終了コード 1。ロックの下で確かめる。`data/` とロックのファイルは作られうる）。閉じたタスクも付けられる。重複は最初の 1 つを残す |
+| `--link <場所> [<表示名>]` | 任意、繰り返し可。`wq add --link` と同じ |
+| `--body <本文>` | 任意。改行を LF にそろえ、前後の空白を除く |
+| `--json` | 作ったメモを JSON で出す |
+
+- 書くのは、画像（Web UI からのとき）→ メモのファイル → `next_note_id`。1 コミット：`note add <ID>: <タイトル>`。
+- 人向け：`追加しました: メモ <ID> <タイトル>`。JSON：`{"note": <メモの JSON>}`。
+
+#### `wq note list`
+
+- 絞り込み（どれも任意。指定したものすべてに合うメモだけ。AND）：
+
+  | 引数 | 内容 |
+  | --- | --- |
+  | `--person <名前>` | 繰り返し可。指定した人をすべて含むメモ |
+  | `--bucket <名前>` | バケットがちょうどこの名前。`None` ならバケットの無いメモ（`wq list --bucket` と同じ。1 つだけ） |
+  | `--label <名前>` | 繰り返し可。指定したラベルをすべて持つメモ |
+  | `--search <文字>` | タイトルか本文にこの文字を含む（`str.casefold()` で比べる） |
+  | `--state {active,archived,all}` | 既定は `active`（アーカイブしていないもの）。`archived` はアーカイブしたものだけ、`all` は両方 |
+
+  - `--person`・`--bucket`・`--label`・`--search` の値は前後の空白を除き、空なら `人の名前が空です`・`バケットが空です`・`ラベルが空です`・`検索の文字が空です`（終了コード 1）。名前の決まり（`check_person` など）では確かめない（`wq list` と同じ）。
+- 並び：`date` の新しい順、同じ日は ID の大きい順。
+- 人向け：
+
+  ```
+  ID  DATE        PEOPLE      BUCKET  LABELS  TASKS   TITLE
+  12  2026-12-04  佐藤, 鈴木  案件X   設計    42, 45  案件X 定例
+  11  2026-12-03  -           -       -       -       2026-12-03T10:15:00
+  ```
+
+  - `cli/table.py` の `render_table`。空の値は `-`。`PEOPLE`・`LABELS`・`TASKS` は `, ` でつなぐ。アーカイブしたメモは `TITLE` の前に `[アーカイブ] ` を付ける（`--state archived`・`all` のとき）。
+  - `notes/` にメモが 1 件も無ければ（条件があっても）`メモはありません`、あるが絞り込み（既定の `--state active` も）で 0 件なら `条件に合うメモはありません`（自動の判断：アーカイブしたメモだけのときも「ある」とする。メモのファイルがあることを知らせ、`--state` を変えれば出ると分かるように）。
+- JSON：`{"notes": [<メモの JSON>, ...]}`。
+- 読むだけで、ロックを取らず、何も作らない（`data/` が無ければ空）。
+
+#### `wq note show <ID>`
+
+- 人向け：
+
+  ```
+  ID:       12
+  TITLE:    案件X 定例
+  DATE:     2026-12-04
+  PEOPLE:   佐藤, 鈴木
+  BUCKET:   案件X
+  LABELS:   設計
+  TASKS:    42 doing API の設計をレビューする
+            45 （ありません）
+  LINKS:    招集メール https://example.com/mail/1
+  ARCHIVED: no
+  CREATED:  2026-12-04T18:00:00+09:00
+
+  API の命名をそろえる方針で合意。
+  ```
+
+  - 項目の名前は `ARCHIVED: ` の幅（10 文字）にそろえる。空の値は `-`。`TASKS` は 1 行 1 タスクで `<ID> <状態> <タイトル>`、ファイルの無いタスクは `<ID> （ありません）`（`note_tasks`）。`LINKS` は `wq show` と同じ書き方（`cli/show.py` の `render_links`）。`ARCHIVED` は `yes` か `no`。本文が空なら空行も出さない。
+- JSON：`{"note": <メモの JSON に "body" を足したもの>}`。
+- メモのファイルが無ければ `メモ <ID> がありません`（終了コード 1）。
+
+#### `wq note edit <ID>`
+
+| 引数 | 内容 |
+| --- | --- |
+| `--title <タイトル>` | `wq note add` のタイトルと同じ決まり |
+| `--date <YYYY-MM-DD>` | 日付 |
+| `--add-person <名前>`・`--remove-person <名前>`・`--clear-people` | 人。`wq edit` のラベルの 3 つのオプションと同じ決まり（`store/list_edit.py`。`--remove-person` と `--clear-people` は排他で終了コード 2） |
+| `--bucket <名前>`・`--no-bucket` | バケット。排他（終了コード 2） |
+| `--add-label`・`--remove-label`・`--clear-labels` | ラベル。`wq edit` と同じ |
+| `--add-task <ID>`・`--remove-task <ID>`・`--clear-tasks` | 関連するタスク。足す ID はロックの下で、ファイルが無ければ `タスク <ID> がありません`（終了コード 1）。外す ID は確かめない（手で消したタスクを外せるように。`--remove-depends-on` と同じ） |
+| `--add-link`・`--remove-link`・`--clear-links` | リンク。`wq edit` と同じ |
+| `--body <本文>` | 本文を置き換える |
+| `--archive`・`--unarchive` | アーカイブする・戻す。排他（終了コード 2） |
+| `--json` | メモと変えた項目を JSON で出す |
+
+- 変える項目のオプションが 1 つも無ければ `parser.error("変える項目を 1 つ以上指定してください")`（終了コード 2）。
+- `remove` と `clear` の排他、足しつつ外す誤りは、`wq edit` の同じオプションと同じ決まりと文言（`人 <名前> を足しつつ外すことはできません`・`タスク <ID> を足しつつ外すことはできません`）。
+- 変わったかは項目ごとに比べる（リストは順も含める）。どれも同じなら書かず、コミットもしない。人向け：`変えませんでした: メモ <ID> <タイトル>（どの項目も今と同じ）`。
+- 変えたとき：1 コミット `note edit <ID>: <変えた項目>を変更`。`<変えた項目>` は `NOTE_EDIT_FIELDS` の順の呼び名を `、` でつなぐ（例：`note edit 12: 人、タスクを変更`）。人向け：`変えました: メモ <ID> <タイトル>（<変えた項目>を変更）`。
+- JSON（どちらのときも）：`{"note": <メモの JSON>, "changed": [<変えた項目の名前>, ...]}`。
+
+#### `wq note delete <ID> [--yes]`
+
+- `--yes` が無ければ何もせず `メモ <ID> を削除するには --yes を付けてください`（終了コード 1。`wq label delete` と同じく、エージェントの打ち間違いで消さないため）。ファイルが無ければ `--yes` の有無によらず `メモ <ID> がありません`。
+- `--yes`：メモのファイルを消し、1 コミット `note delete <ID>: <タイトル>`。本文の画像のファイルは消さない。`next_note_id` は変えない（番号は再利用しない）。
+- 関係はメモの側にだけあるので、消せばタスクの側の逆参照からも消える。
+- 人向け：`削除しました: メモ <ID> <タイトル>`。JSON：`{"id": <ID>}`。
 
 ### `wq suggest`（2026-11-26 決定。Issue #18）
 
@@ -2011,6 +2271,7 @@ Label related：
 - `bucket` はバケットの名前、無ければ `null`（2026-12-04 決定。Issue #108）。`assignee` の次。`labels` と同じく、`--json` と API の応答のすべてに出る。
 - `links` はリンクのリスト（付けた順）。1 つは `{"url": <場所>, "title": <表示名か null>}`。無ければ `[]`。`labels` と同じく、`--json` と API の応答のすべてに出る（2026-11-29 決定。Issue #30）。`wq list` の人向けの表には出さない（長くなるため）。
 - `due` はなければ `null`。本文と履歴は含めない。`wq show` だけは、最後に `"markdown"`（本文と履歴）を足す（上の「`wq show <ID>`」）。
+- 関連するメモはタスクの JSON に足さない（2026-12-05 決定。Issue #123。一覧のたびに全メモを読まないため）。`wq show --json` と `GET /api/tasks/{id}` だけが、`task` の外に `notes` を持つ。
 
 ## エージェント向けの指示（2026-12-03 ユーザー判断）
 
@@ -2122,13 +2383,14 @@ src/worqueue/
     clock.py       今の時刻（テストはこれを差し替える）
     add.py         wq add
     listing.py     wq list
-    show.py        wq show（LINKS: の値の書き方 render_links を wq label show と共有）
+    show.py        wq show（LINKS: の値の書き方 render_links を wq label show・wq note show と、アーカイブの印 ARCHIVED_MARK を wq note list と共有）
     move.py        wq move
     close.py       wq close
     log.py         wq log
     edit.py        wq edit
     label.py       wq label（list、show、edit、rename、delete）
     bucket.py      wq bucket（list、rename）
+    note.py        wq note（add、list、show、edit、delete）
     args.py        コマンドの間で共有する引数の型とオプション（日付、リンクの <場所> [<表示名>]）
     table.py       人向けの表（東アジアの文字幅）
     serve.py       wq serve（もう動いている Worqueue の問い合わせ find_running）
@@ -2138,15 +2400,17 @@ src/worqueue/
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError、LabelExistsError、BucketExistsError
     paths.py       data/ の場所（WORQUEUE_DATA）
     atomic.py      一時ファイル + os.replace での書き込み（バイト列と文字列）
-    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルとバケットの名前の確かめ（check_label、check_bucket）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルの名前の読み方（links_as_written、is_label_as_written、link_fields。labels.yml と共有）、すべてのタスクのファイルを ID の大きい順に読む（all_tasks）
+    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルとバケットの名前の確かめ（check_label、check_bucket）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルの名前の読み方（links_as_written、is_label_as_written、link_fields。labels.yml と共有）、front matter とその項目の読み方とファイル名付きのエラー（read_front_matter、one_line_field など、parse_file。メモのファイルと共有）、すべてのタスクのファイルを ID の大きい順に読む（all_tasks）
+    note.py        メモの型、メモのファイルの読み書き（read_note、write_note、existing_note、all_notes）、人の名前の確かめ（check_person）
     images.py      本文の画像（data/images/）：形式の判定、名前の決め方、本文の仮の参照の置き換え、書き込み
     labels.py      labels.yml（ラベルのリンクと色）の読み書き、色の確かめ（check_color）
     queue.py       queue.md の読み書き
-    ids.py         next_id
+    ids.py         next_id と next_note_id
     config.py      config.toml
     lock.py        ロック（filelock）
     repo.py        git の確認・init・コミット
-    ops.py         タスクの操作（add、list、list_closed、show、dependency_tasks、suggest、graph、move、close_task、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）
+    ops.py         タスクの操作（add、list、list_closed、show、dependency_tasks、suggest、graph、move、close_task、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）。入力の値の確かめ（one_line、filled。メモの操作と共有）
+    note_ops.py    メモの操作（add_note、list_notes、show_note、note_tasks、edit_note、delete_note、notes_of_task）。書く操作は ops.py と同じ手順（writing.py）。絞り込みの条件（NoteFilter、checked_note_filter）
     label_ops.py   ラベルの操作（list_labels、show_label、existing_label、edit_label、rename_label、delete_label）。書く操作は ops.py と同じ手順（writing.py）
     bucket_ops.py  バケットの操作（list_buckets、show_bucket、rename_bucket）。書く操作は ops.py と同じ手順（writing.py）
     writing.py     書く操作の 1 回分の手順（git の確認 → ロック → 版の照合 → 準備 → 書く → コミット。Change、write_locked）
@@ -2208,7 +2472,7 @@ src/worqueue/
 
 - `store` と `web` は `cli` を import しない。`tests/test_layers.py` が、ソースの import 文（`ast`）でこの向きを確かめる。
 - 理由：Web UI のサーバーも `store` だけを使えば、CLI と同じ読み書きの処理を共有できる（上の「技術スタック」）。
-- 新しいコマンドは `cli/` に 1 コマンド 1 モジュールで足し、データの読み書きは、タスクの操作は `store/ops.py`、ラベルの操作は `store/label_ops.py` にする。
+- 新しいコマンドは `cli/` に 1 コマンド 1 モジュールで足し、データの読み書きは、タスクの操作は `store/ops.py`、メモの操作は `store/note_ops.py`、ラベルの操作は `store/label_ops.py` にする。
 - `src/worqueue/` の下に `.py`・`.js` を足す・消す・動かすときは、同じ PR でこの一覧を直す。`tests/test_package_list.py` が一覧と実際のファイルを比べる（サブパッケージの `__init__.py` は docstring だけの決まりなので挙げず、比べない。`index.html`・`app.css` は `static/` の行の説明に書くだけで、比べない）。
 
 ## 未決事項

@@ -1,10 +1,10 @@
 """The Web UI's server: its routes on the data layer, the static page, and error responses.
 
-Every write goes through ``worqueue.store.ops``, ``worqueue.store.label_ops``, or
-``worqueue.store.bucket_ops`` (one operation, one commit), with the version of the
-file the page read, so a file changed after the page read it is not overwritten
-(409); renaming a bucket takes no version, as it reads the task files again under
-the lock. Opening a task's or a label's local
+Every write goes through ``worqueue.store.ops``, ``worqueue.store.note_ops``,
+``worqueue.store.label_ops``, or ``worqueue.store.bucket_ops`` (one operation, one
+commit), with the version of the file the page read, so a file changed after the page
+read it is not overwritten (409); renaming a bucket takes no version, as it reads the
+task and note files again under the lock. Opening a task's, a note's, or a label's local
 link checks the version the same way, so that its index names the link the page showed.
 
 A label's or a bucket's name is a path parameter that may hold ``/`` (``check_label``
@@ -35,6 +35,17 @@ from worqueue.store.label_ops import (
     show_label,
 )
 from worqueue.store.labels import labels_path
+from worqueue.store.note import note_path
+from worqueue.store.note_ops import (
+    add_note,
+    checked_note_filter,
+    delete_note,
+    edit_note,
+    list_notes,
+    note_tasks,
+    notes_of_task,
+    show_note,
+)
 from worqueue.store.ops import (
     MoveTarget,
     add_task,
@@ -76,7 +87,10 @@ from worqueue.web.bodies import (
     LogBody,
     MarkdownTablesBody,
     MoveBody,
+    NewNoteBody,
     NewTaskBody,
+    NoteDeleteBody,
+    NoteEditBody,
     OpenLinkBody,
 )
 from worqueue.web.guard import RequestGuard
@@ -137,6 +151,7 @@ def create_app(
     _add_image_route(app, data)
     _add_markdown_route(app)
     _add_write_routes(app, data, now)
+    _add_note_routes(app, data, now)
     _add_label_write_routes(app, data)
     _add_bucket_routes(app, data)
     _add_open_route(app, data, SystemOpener() if opener is None else opener)
@@ -232,10 +247,8 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
             "version": version,
             "body_html": render_markdown(body, checkable=True),
             "history_html": render_markdown(history_of(found.markdown)),
-            "dependencies": [
-                {"id": i, "title": None if d is None else d.title, "status": None if d is None else d.status}
-                for i, d in dependency_tasks(data, found)
-            ],
+            "dependencies": _task_references(dependency_tasks(data, found)),
+            "notes": [note.brief() for note in notes_of_task(data, task_id)],
         }
 
 
@@ -335,6 +348,52 @@ def _add_write_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> 
         return {"task": moved.summary(end), "from": start}
 
 
+def _add_note_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> None:
+    """Add the routes of the notes: list, read one, add, edit, and delete."""
+
+    def note_file(note_id: int, version: str) -> tuple[FileVersion, ...]:
+        return (FileVersion(note_path(data, note_id), version),)
+
+    # The JSON of ``wq note list --json``.
+    @app.get("/api/notes")
+    def notes(
+        person: Annotated[list[str] | None, Query()] = None,
+        bucket: str | None = None,
+        label: Annotated[list[str] | None, Query()] = None,
+        q: str | None = None,
+        state: str = "active",
+    ) -> dict:
+        condition = checked_note_filter(
+            people=tuple(person or ()), bucket=bucket, labels=tuple(label or ()), search=q, state=state
+        )
+        return {"notes": [note.summary() for note in list_notes(data) if condition.matches(note)]}
+
+    @app.get("/api/notes/{note_id}")
+    def note(note_id: int) -> dict:
+        version = file_version(note_path(data, note_id))
+        found = show_note(data, note_id)
+        return {
+            "note": {**found.summary(), "body": found.body},
+            "body": found.body,
+            "version": version,
+            "body_html": render_markdown(found.body, checkable=True),
+            "tasks": _task_references(note_tasks(data, found)),
+        }
+
+    @app.post("/api/notes", status_code=201)
+    def add(body: NewNoteBody) -> dict:
+        return {"note": add_note(data, body.to_new_note(), now()).summary()}
+
+    @app.patch("/api/notes/{note_id}")
+    def edit(note_id: int, body: NoteEditBody) -> dict:
+        edited, changed = edit_note(data, note_id, body.to_edit(), now(), expected=note_file(note_id, body.version))
+        return {"note": edited.summary(), "changed": list(changed)}
+
+    @app.post("/api/notes/{note_id}/delete")
+    def delete(note_id: int, body: NoteDeleteBody) -> dict:
+        return {"id": delete_note(data, note_id, expected=note_file(note_id, body.version)).id}
+
+
 def _add_label_write_routes(app: FastAPI, data: Path) -> None:
     """Add the routes that write a label: edit (its links and color), rename, and delete."""
 
@@ -349,13 +408,13 @@ def _add_label_write_routes(app: FastAPI, data: Path) -> None:
     # The JSON of ``wq label rename --json`` and ``wq label delete --json``.
     @app.post("/api/labels/{name:path}/rename")
     def rename(name: str, body: LabelRenameBody) -> dict:
-        tasks, _ = rename_label(data, name, body.name, body.merge, expected=labels_file(body.version))
-        return {"label": show_label(data, body.name).summary(), "tasks": tasks}
+        tasks, notes, _ = rename_label(data, name, body.name, body.merge, expected=labels_file(body.version))
+        return {"label": show_label(data, body.name).summary(), "tasks": tasks, "notes": notes}
 
     @app.post("/api/labels/{name:path}/delete")
     def delete(name: str, body: LabelDeleteBody) -> dict:
-        tasks = delete_label(data, name, expected=labels_file(body.version))
-        return {"name": name.strip(), "tasks": tasks}
+        tasks, notes = delete_label(data, name, expected=labels_file(body.version))
+        return {"name": name.strip(), "tasks": tasks, "notes": notes}
 
 
 def _add_bucket_routes(app: FastAPI, data: Path) -> None:
@@ -369,12 +428,12 @@ def _add_bucket_routes(app: FastAPI, data: Path) -> None:
     # The JSON of ``wq bucket rename --json``.
     @app.post("/api/buckets/{name:path}/rename")
     def rename_one_bucket(name: str, body: BucketRenameBody) -> dict:
-        tasks, _ = rename_bucket(data, name, body.name, body.merge)
-        return {"bucket": show_bucket(data, body.name).summary(), "tasks": tasks}
+        tasks, notes, _ = rename_bucket(data, name, body.name, body.merge)
+        return {"bucket": show_bucket(data, body.name).summary(), "tasks": tasks, "notes": notes}
 
 
 def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:
-    """Add the routes that open a task's or a label's local link, named by its index in the file."""
+    """Add the routes that open a task's, a note's, or a label's local link, named by its index in the file."""
     # Not a write: no lock. The version, checked after the read (a change in between
     # makes it stale), keeps the index on the link the page showed.
 
@@ -388,6 +447,12 @@ def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:
     def open_task_link(task_id: int, index: int, body: OpenLinkBody) -> dict:
         found, _ = show_task(data, task_id)
         check_versions(data, (FileVersion(task_path(data, task_id), body.version),))
+        return open_nth(found.links, index, body)
+
+    @app.post("/api/notes/{note_id}/links/{index}/open")
+    def open_note_link(note_id: int, index: int, body: OpenLinkBody) -> dict:
+        found = show_note(data, note_id)
+        check_versions(data, (FileVersion(note_path(data, note_id), body.version),))
         return open_nth(found.links, index, body)
 
     @app.post("/api/labels/{name:path}/links/{index}/open")
@@ -440,6 +505,14 @@ def _read_closed(
     versions = _task_versions(data, task_ids(data))
     matching = [task for task in list_closed(data) if condition.matches(task)]
     return versions, matching, [task for task in matching if status in (None, task.status)]
+
+
+def _task_references(tasks: list[tuple[int, Task | None]]) -> list[dict]:
+    """Return the tasks a task depends on or a note relates to as ``{"id", "title", "status"}``, null for no file."""
+    return [
+        {"id": i, "title": None if task is None else task.title, "status": None if task is None else task.status}
+        for i, task in tasks
+    ]
 
 
 def _task_versions(data: Path, ids: list[int]) -> dict[int, str]:

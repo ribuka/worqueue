@@ -33,7 +33,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 def _register_list(commands: argparse._SubParsersAction) -> None:
     """Add ``wq bucket list``."""
     parser = commands.add_parser(
-        "list", help="バケットの一覧", description="タスク（閉じたものも）に付いているバケットと、それを持つタスクの数を名前の順に出す"
+        "list",
+        help="バケットの一覧",
+        description="タスク（閉じたものも）とメモ（アーカイブしたものも）に付いているバケットと、それを持つタスクとメモの数を名前の順に出す",
     )
     add_json_option(parser)
     parser.set_defaults(run=run_list)
@@ -44,7 +46,7 @@ def _register_rename(commands: argparse._SubParsersAction) -> None:
     parser = commands.add_parser(
         "rename",
         help="バケットの名前を変える",
-        description="バケットの名前を、それを持つすべてのタスク（閉じたものも）で変える（1 コミット）",
+        description="バケットの名前を、それを持つすべてのタスク（閉じたものも）とメモ（アーカイブしたものも）で変える（1 コミット）",
     )
     parser.add_argument("old", metavar="<旧>", help="今の名前")
     parser.add_argument("new", metavar="<新>", help="新しい名前")
@@ -68,7 +70,8 @@ def run_list(args: argparse.Namespace) -> None:
     if not buckets:
         print(NO_BUCKETS_MESSAGE)
         return
-    print(render_table(["NAME", "COUNT"], [[bucket.name, str(bucket.count)] for bucket in buckets]))
+    rows = [[bucket.name, str(bucket.count), str(bucket.note_count)] for bucket in buckets]
+    print(render_table(["NAME", "COUNT", "NOTES"], rows))
 
 
 def run_rename(args: argparse.Namespace) -> None:
@@ -86,12 +89,12 @@ def run_rename(args: argparse.Namespace) -> None:
     """
     data = data_dir()
     try:
-        tasks, merged = rename_bucket(data, args.old, args.new, args.merge)
+        tasks, notes, merged = rename_bucket(data, args.old, args.new, args.merge)
     except BucketExistsError as e:
         raise WorqueueError(f"{e}。まとめるには --merge を付けてください") from None
     bucket = show_bucket(data, args.new)
     if args.json:
-        print_json({"bucket": bucket.summary(), "tasks": tasks})
+        print_json({"bucket": bucket.summary(), "tasks": tasks, "notes": notes})
         return
     done = "まとめました" if merged else "名前を変えました"
-    print(f"{done}: バケット {args.old.strip()} → {bucket.name}（{len(tasks)} 件のタスク）")
+    print(f"{done}: バケット {args.old.strip()} → {bucket.name}（{len(tasks)} 件のタスク、{len(notes)} 件のメモ）")

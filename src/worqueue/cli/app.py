@@ -13,6 +13,7 @@ from worqueue.cli import (
     listing,
     log,
     move,
+    note,
     serve,
     show,
     suggest,
@@ -43,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     close.register(subparsers)
     label.register(subparsers)
     bucket.register(subparsers)
+    note.register(subparsers)
     suggest.register(subparsers)
     serve.register(subparsers)
     return parser

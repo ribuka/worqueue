@@ -28,9 +28,9 @@ def test_list_prints_the_buckets_and_their_counts(wq: Callable, buckets: None) -
     """``wq bucket list`` counts closed tasks too, in the order of the names, and leaves out tasks without one."""
     result = wq("bucket", "list")
 
-    assert (result.code, result.out, result.err) == (0, "NAME   COUNT\n案件X  2\n案件Y  1\n", "")
+    assert (result.code, result.out, result.err) == (0, "NAME   COUNT  NOTES\n案件X  2      0\n案件Y  1      0\n", "")
     assert json.loads(wq("bucket", "list", "--json").out) == {
-        "buckets": [{"name": "案件X", "count": 2}, {"name": "案件Y", "count": 1}]
+        "buckets": [{"name": "案件X", "count": 2, "note_count": 0}, {"name": "案件Y", "count": 1, "note_count": 0}]
     }
 
 
@@ -50,7 +50,7 @@ def test_rename_renames_the_bucket_of_every_task_in_one_commit(
 
     result = wq("bucket", "rename", " 案件X ", "案件Z")
 
-    assert (result.code, result.out, result.err) == (0, "名前を変えました: バケット 案件X → 案件Z（2 件のタスク）\n", "")
+    assert (result.code, result.out, result.err) == (0, "名前を変えました: バケット 案件X → 案件Z（2 件のタスク、0 件のメモ）\n", "")
     assert (data / "tasks" / "1.md").read_text(encoding="utf-8") == before.replace("bucket: 案件X", "bucket: 案件Z")
     assert "bucket: 案件Z\n" in (data / "tasks" / "2.md").read_text(encoding="utf-8")
     assert commit_count(git, data) == count + 1
@@ -62,7 +62,7 @@ def test_rename_json_prints_the_bucket_and_the_tasks(wq: Callable, buckets: None
     """``--json`` prints the bucket under its new name and the IDs of the tasks changed, the smallest first."""
     result = wq("bucket", "rename", "案件X", "案件Z", "--json")
 
-    assert json.loads(result.out) == {"bucket": {"name": "案件Z", "count": 2}, "tasks": [1, 2]}
+    assert json.loads(result.out) == {"bucket": {"name": "案件Z", "count": 2, "note_count": 0}, "tasks": [1, 2], "notes": []}
 
 
 def test_rename_to_an_existing_bucket_needs_merge(wq: Callable, buckets: None, data: Path, git: Git) -> None:
@@ -77,9 +77,9 @@ def test_rename_to_an_existing_bucket_needs_merge(wq: Callable, buckets: None, d
 
     merged = wq("bucket", "rename", "案件X", "案件Y", "--merge")
 
-    assert merged.out == "まとめました: バケット 案件X → 案件Y（2 件のタスク）\n"
+    assert merged.out == "まとめました: バケット 案件X → 案件Y（2 件のタスク、0 件のメモ）\n"
     assert git(data, "log", "-1", "--format=%s") == "bucket merge 案件X → 案件Y\n"
-    assert json.loads(wq("bucket", "list", "--json").out) == {"buckets": [{"name": "案件Y", "count": 3}]}
+    assert json.loads(wq("bucket", "list", "--json").out) == {"buckets": [{"name": "案件Y", "count": 3, "note_count": 0}]}
 
 
 @pytest.mark.parametrize(
@@ -106,7 +106,7 @@ def test_rename_to_the_same_name_commits_nothing(wq: Callable, buckets: None, da
 
     result = wq("bucket", "rename", "案件X", "案件X")
 
-    assert (result.code, result.out) == (0, "名前を変えました: バケット 案件X → 案件X（0 件のタスク）\n")
+    assert (result.code, result.out) == (0, "名前を変えました: バケット 案件X → 案件X（0 件のタスク、0 件のメモ）\n")
     assert commit_count(git, data) == count
 
 
@@ -114,3 +114,19 @@ def test_rename_to_the_same_name_commits_nothing(wq: Callable, buckets: None, da
 def test_bucket_without_a_known_subcommand_exits_with_2(wq: Callable, args: list[str]) -> None:
     """``wq bucket`` alone, or with a subcommand it does not have, is a usage error."""
     assert wq("bucket", *args).code == 2
+
+
+def test_buckets_only_notes_have_are_listed_and_renamed_with_their_counts(wq: Callable) -> None:
+    """A bucket only notes have is listed with its note count and renamed; outputs name the notes."""
+    wq("add", "t", "--kind", "implement", "--bucket", "案件X")
+    wq("note", "add", "a", "--bucket", "案件X")
+    wq("note", "add", "b", "--bucket", "案件Y")
+
+    assert wq("bucket", "list").out == "NAME   COUNT  NOTES\n案件X  1      1\n案件Y  0      1\n"
+    assert json.loads(wq("bucket", "list", "--json").out)["buckets"][1] == {"name": "案件Y", "count": 0, "note_count": 1}
+    assert wq("bucket", "rename", "案件Y", "案件Z").out == "名前を変えました: バケット 案件Y → 案件Z（0 件のタスク、1 件のメモ）\n"
+    assert json.loads(wq("bucket", "rename", "案件X", "案件Z", "--merge", "--json").out) == {
+        "bucket": {"name": "案件Z", "count": 1, "note_count": 2},
+        "tasks": [1],
+        "notes": [1],
+    }

@@ -11,6 +11,8 @@ from filelock import FileLock
 
 from worqueue.store.errors import StaleError, WorqueueError
 from worqueue.store.lock import write_lock
+from worqueue.store.note import read_note
+from worqueue.store.note_ops import NewNote, NoteEdit, add_note, edit_note
 from worqueue.store.ops import (
     MoveTarget,
     NewTask,
@@ -774,3 +776,38 @@ def test_add_task_rejects_a_missing_task_to_base_on_without_writing(data: Path, 
         add(data, now, based_on=99)
 
     assert not (data / "tasks").exists()
+
+
+def test_add_task_from_a_note_adds_it_to_the_note_in_one_commit(data: Path, now: datetime, git: Git) -> None:
+    """The task's ID goes to the end of the note's tasks (an archived note too), named in the history, in one commit."""
+    other = add(data, now)
+    note = add_note(data, NewNote(title="定例", tasks=(other,)), now)
+    edit_note(data, note.id, NoteEdit(archived=True), now)
+    count = commit_count(git, data)
+
+    task, _ = add_task(data, NewTask(title="宿題", kind="implement", note=note.id), now)
+
+    assert task.markdown.endswith(f"## 履歴\n\n- {now.strftime('%Y-%m-%d %H:%M')} 作成（メモ {note.id} をもとに）\n")
+    assert read_note(data, note.id).tasks == (other, task.id)
+    assert commit_count(git, data) == count + 1
+    assert git(data, "log", "-1", "--format=%s") == f"add {task.id}: 宿題\n"
+    assert sorted(git(data, "show", "--name-only", "--format=", "HEAD").split()) == [
+        "next_id",
+        f"notes/{note.id}.md",
+        "queue.md",
+        f"tasks/{task.id}.md",
+    ]
+
+
+def test_add_task_rejects_a_missing_note_without_writing(data: Path, now: datetime) -> None:
+    """``add_task`` rejects ``note`` naming no note, and writes nothing."""
+    with pytest.raises(WorqueueError, match="^メモ 5 がありません$"):
+        add(data, now, note=5)
+
+    assert not (data / "tasks").exists()
+
+
+def test_add_task_refuses_both_a_task_and_a_note_to_base_on(data: Path, now: datetime) -> None:
+    """``based_on`` and ``note`` are exclusive."""
+    with pytest.raises(ValueError, match="based_on and note"):
+        add(data, now, based_on=1, note=1)
