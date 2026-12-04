@@ -157,8 +157,8 @@ def test_a_paste_without_images_is_left_to_the_browser(page: Page, server: str, 
     expect(page.locator("#error")).to_be_hidden()
 
 
-def test_a_saved_image_opens_in_a_new_tab_when_clicked(page: Page, server: str, task: None, png: dict) -> None:
-    """Clicking an image of the body shown to read opens its ``/api/images/`` URL in a new page."""
+def test_a_saved_image_opens_in_a_new_tab_with_ctrl(page: Page, server: str, task: None, png: dict) -> None:
+    """Ctrl+clicking an image of the body shown to read opens its ``/api/images/`` URL in a new page, not the viewer."""
     open_editing(page, server)
     dispatch(page, "paste", [png])
     expect(page.locator("#edit-body")).to_have_value("![](pending-image:1)")
@@ -168,9 +168,10 @@ def test_a_saved_image_opens_in_a_new_tab_when_clicked(page: Page, server: str, 
     src = image.evaluate("(element) => element.src")
 
     with page.context.expect_page() as opened:
-        image.click()
+        image.click(modifiers=["ControlOrMeta"])
 
     new_page = opened.value
     new_page.wait_for_load_state()
     assert re.search(r"/api/images/[0-9]{8}T[0-9]{6}\.png$", src)
     assert new_page.url == src
+    expect(page.locator("#image-viewer")).to_be_hidden()

@@ -1112,6 +1112,140 @@ details.task-menu > .menu-body {
   font-size: 16px;
 }
 
+/* The image viewer (imageviewer.js): the whole screen, dark in both color schemes, with its bar at the top and the
+   stage below it, where the image is placed by its transform from its top left corner. */
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: none;
+  flex-direction: column;
+  color-scheme: dark;
+  background: rgb(0 0 0 / 0.85);
+  color: #f0f0f0;
+}
+
+.image-viewer[open] {
+  display: flex;
+}
+
+.image-viewer::backdrop {
+  background: transparent;
+}
+
+.image-viewer-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 12px;
+  background: #1f1f1f;
+}
+
+#image-viewer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-viewer-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.image-viewer .icon-button {
+  color: #f0f0f0;
+}
+
+#image-viewer-zoom {
+  min-width: 56px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+#image-viewer-zoom:hover {
+  border-color: var(--border);
+}
+
+.image-viewer-separator {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: rgb(255 255 255 / 0.25);
+}
+
+/* The copy button shows ✓ in green for a while after a copy. */
+#image-viewer-copy .copied-icon,
+#image-viewer-copy.copied .copy-icon {
+  display: none;
+}
+
+#image-viewer-copy.copied .copied-icon {
+  display: inline;
+}
+
+#image-viewer-copy.copied {
+  color: #3fb950;
+}
+
+#image-viewer-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+#image-viewer-stage.movable {
+  cursor: grab;
+}
+
+#image-viewer-stage.dragging {
+  cursor: grabbing;
+}
+
+#image-viewer-image {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+
+/* The context menu of the image, at the pointer (imageviewer.js sets left and top). */
+#image-viewer-menu {
+  position: fixed;
+  top: 0;
+  min-width: 160px;
+}
+
+.image-viewer-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: min(90vw, 640px);
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #3d1f1f;
+  color: #f0f0f0;
+}
+
 button.danger {
   background: var(--danger);
   border: 1px solid var(--danger);
@@ -1344,7 +1478,7 @@ button.primary:hover {
 
 .markdown img {
   max-width: 100%;
-  /* A click opens the image at its full size in a new tab (images.js); one in a link opens the link. */
+  /* A click shows the image in the image viewer (images.js, imageviewer.js); one in a link opens the link. */
   cursor: zoom-in;
 }
 

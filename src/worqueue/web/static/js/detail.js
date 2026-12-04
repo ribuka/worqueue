@@ -10,7 +10,7 @@
 import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
-import { createImageInput, openImagesOnClick } from "./images.js";
+import { createImageInput, showImagesOnClick } from "./images.js";
 import { createLabelPanel } from "./labelpanel.js";
 import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
@@ -466,7 +466,7 @@ export function createDetail(run, showError) {
     event.preventDefault();
     toggleBox(box);
   });
-  openImagesOnClick(field("detail-body"));
+  showImagesOnClick(field("detail-body"));
   // A table shown is saved at once (as a checkbox of the body), from the body as the task was opened.
   wireBodyTables({
     field: field("edit-body"),
@@ -477,7 +477,7 @@ export function createDetail(run, showError) {
     saveBody: (task, body) => write(() => editTask(task.id, { version: task.version, body }), []),
     showError,
   });
-  openImagesOnClick(field("history"));
+  showImagesOnClick(field("history"));
   field("detail-base").addEventListener("click", () =>
     openDraftAfterAsking(current.id).catch((error) => showError(error.message)),
   );

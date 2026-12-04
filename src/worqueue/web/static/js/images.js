@@ -1,6 +1,8 @@
 // Images of the body of a task: puts those pasted or dropped into the body field of the detail panel's form as
 // pending references (`![<alt>](pending-image:<number>)`), keeping their content in base64 until the body is sent
-// with them, and opens an image of the body or the history shown to read in a new tab when it is clicked.
+// with them, and shows an image of the body or the history shown to read in the image viewer when it is clicked.
+
+import { openImageViewer } from "./imageviewer.js";
 
 // The types of images the body takes (the server checks the content too).
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -109,12 +111,14 @@ export function createImageInput(textarea, showError) {
   };
 }
 
-// Opens an image clicked in `container` (the body or the history shown to read) in a new tab, at its full size;
-// an image in a link is left to the link.
-export function openImagesOnClick(container) {
+// Shows an image clicked in `container` (the body or the history shown to read) in the image viewer, or with Ctrl
+// (⌘ on a Mac) in a new tab at its own size; an image not loaded does nothing, and one in a link is left to the link.
+export function showImagesOnClick(container) {
   container.addEventListener("click", (event) => {
     const image = event.target.closest("img");
     if (image === null || image.closest("a") !== null) return;
-    window.open(image.src, "_blank", "noopener");
+    if (!image.complete || image.naturalWidth === 0) return;
+    if (event.ctrlKey || event.metaKey) window.open(image.src, "_blank", "noopener");
+    else openImageViewer(image.src, image.alt);
   });
 }
