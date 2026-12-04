@@ -5,9 +5,9 @@
 // fields), and creates it. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each entry
 // into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
 // A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in an
-// editor (bodyeditor.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
-// opened in a new tab when clicked. A table of the body is edited in the table dialog (bodytables.js): into the body
-// field, or saved at once when shown.
+// editor (bodyeditor.js) with its format bar (formatbar.js). Images pasted or dropped into it are sent with the body
+// (images.js), and an image shown is opened in a new tab when clicked. A table of the body is edited in the table
+// dialog (bodytables.js): into the body field, or saved at once when shown.
 
 import {
   addTask,
@@ -25,6 +25,7 @@ import { createBodyEditor } from "./bodyeditor.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
 import { NO_BUCKET } from "./filter.js";
+import { createFormatBar } from "./formatbar.js";
 import { createImageInput, showImagesOnClick } from "./images.js";
 import { createLabelPanel } from "./labelpanel.js";
 import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
@@ -136,6 +137,7 @@ export function createDetail(run, showError) {
   );
   const links = createLinkRows(field("edit-links"), field("add-link"), drawSave);
   const bodyEditor = createBodyEditor(field("edit-body"), { label: "edit-body-label" });
+  createFormatBar(field("format-bar"), bodyEditor, field("edit-body"));
   const images = createImageInput(bodyEditor, showError);
   const bucketOptions = createBucketOptions(field("bucket-options"), showError);
   // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
