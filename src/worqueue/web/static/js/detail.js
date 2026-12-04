@@ -2,14 +2,27 @@
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
 // its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
 // shows the draft of a new task, empty (on 追加 of the top bar) or made from one (the same form, filled with its
-// fields), and creates it. Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
+// fields), and creates it. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each entry
+// into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
 // A checkbox of a task list in the body sends the body with that item checked or unchecked. Images pasted or dropped
 // into the body field are sent with the body (images.js), and an image shown is opened in a new tab when clicked. A
 // table of the body is edited in the table dialog (bodytables.js): into the body field, or saved at once when shown.
 
-import { addTask, closeTask, editTask, getLabels, getQueue, getTask, logTask, openLabelLink, openLink } from "./api.js";
+import {
+  addTask,
+  closeTask,
+  editTask,
+  getBuckets,
+  getLabels,
+  getQueue,
+  getTask,
+  logTask,
+  openLabelLink,
+  openLink,
+} from "./api.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
+import { NO_BUCKET } from "./filter.js";
 import { createImageInput, showImagesOnClick } from "./images.js";
 import { createLabelPanel } from "./labelpanel.js";
 import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
@@ -27,6 +40,7 @@ const EMPTY_DRAFT = {
   title: "",
   status: DRAFTED,
   kind: "implement",
+  bucket: null,
   assignee: "me",
   due: null,
   labels: [],
@@ -38,6 +52,7 @@ const FIELD_NAMES = {
   title: "タイトル",
   status: "状態",
   kind: "種別",
+  bucket: "バケット",
   assignee: "担当",
   due: "期限",
   depends_on: "依存先",
@@ -82,6 +97,7 @@ function formFields(task, body) {
     title: task.title,
     status: task.status,
     kind: task.kind,
+    bucket: task.bucket,
     assignee: task.assignee,
     due: task.due,
     depends_on: task.depends_on,
@@ -118,6 +134,7 @@ export function createDetail(run, showError) {
   );
   const links = createLinkRows(field("edit-links"), field("add-link"), drawSave);
   const images = createImageInput(field("edit-body"), showError);
+  const bucketOptions = createBucketOptions(field("bucket-options"), showError);
   // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
   const labelPanel = createLabelPanel({
     load: getLabels,
@@ -245,6 +262,7 @@ export function createDetail(run, showError) {
     status.className = `status-${values.status}`;
     status.textContent = detailStatusText(values.status);
     field("detail-kind").textContent = kindLabel(values.kind);
+    field("detail-bucket").textContent = values.bucket ?? NO_BUCKET;
     field("detail-assignee").textContent = values.assignee;
     field("detail-due").textContent = values.due ?? "なし";
     field("detail-depends-on").textContent =
@@ -266,6 +284,7 @@ export function createDetail(run, showError) {
     field("edit-status-closed").hidden = !closed;
     field("edit-status-closed").textContent = closed ? detailStatusText(values.status) : "";
     field("edit-kind").value = values.kind;
+    field("edit-bucket").value = values.bucket ?? "";
     field("edit-assignee").value = values.assignee;
     field("edit-due").value = values.due ?? "";
     dependencies.reset(dependsOn, self);
@@ -278,7 +297,9 @@ export function createDetail(run, showError) {
 
   // Shows the task to read ("view"), its edit form ("edit"), or the draft of a new task ("draft": the edit form
   // without the reason, sent by 作成, and nothing of a task that does not exist yet: no 編集, このタスクをもとに作る, or history).
+  // The form reads the buckets it offers each time it is shown.
   function setMode(mode) {
+    if (mode !== "view") bucketOptions.load();
     const isDraft = mode === "draft";
     field("detail-view").hidden = mode !== "view";
     field("detail-edit").hidden = mode !== "view";
@@ -368,6 +389,7 @@ export function createDetail(run, showError) {
       title: field("edit-title").value,
       status: field("edit-status").value,
       kind: field("edit-kind").value,
+      bucket: field("edit-bucket").value.trim() || null,
       assignee: field("edit-assignee").value,
       due: field("edit-due").value || null,
       depends_on: dependencies.selected().map((dependency) => dependency.id),
@@ -390,12 +412,14 @@ export function createDetail(run, showError) {
     return editTask(current.id, { version: current.version, ...fields, ...(reason ? { reason } : {}) });
   }
 
-  // Creates the task of the draft from all the fields of the form, and shows it to read unless another task or draft
-  // was opened, or the panel closed, while it was being created. A refused one (400) leaves the draft as typed.
+  // Creates the task of the draft from all the fields of the form (the bucket only when typed), and shows it to read
+  // unless another task or draft was opened, or the panel closed, while it was being created. A refused one (400)
+  // leaves the draft as typed.
   async function create() {
     const mine = generation;
     const basedOn = draft.basedOn === null ? {} : { based_on: draft.basedOn };
-    const { task } = await addTask({ ...withImages(formValues()), ...basedOn });
+    const { bucket, ...values } = formValues();
+    const { task } = await addTask({ ...withImages(values), ...(bucket === null ? {} : { bucket }), ...basedOn });
     if (mine === generation) await open(task.id);
   }
 
@@ -502,6 +526,39 @@ export function createDetail(run, showError) {
     expand,
     closeAfterAsking,
     reloadUnlessUnsaved,
+  };
+}
+
+// Wires the buckets offered to the bucket field (`datalist`) and returns {load()}, which reads GET /api/buckets and
+// lists their names in their order. Only the latest read is drawn; one that fails shows its error and offers none
+// (the field still takes any name).
+function createBucketOptions(datalist, showError) {
+  let reads = 0;
+
+  function draw(names) {
+    datalist.replaceChildren(
+      ...names.map((name) => {
+        const option = document.createElement("option");
+        option.value = name;
+        return option;
+      }),
+    );
+  }
+
+  return {
+    load() {
+      const mine = ++reads;
+      getBuckets().then(
+        (answer) => {
+          if (mine === reads) draw(answer.buckets.map((bucket) => bucket.name));
+        },
+        (error) => {
+          if (mine !== reads) return;
+          draw([]);
+          showError(error.message);
+        },
+      );
+    },
   };
 }
 

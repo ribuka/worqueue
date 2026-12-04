@@ -27,11 +27,12 @@ def make(
     assignee: str = "me",
     status: str = "todo",
     labels: tuple[str, ...] = (),
+    bucket: str | None = None,
 ) -> None:
     """Create a task at the end of the queue."""
     add_task(
         data,
-        NewTask(title=title, kind=kind, assignee=assignee, status=status, labels=labels),
+        NewTask(title=title, kind=kind, assignee=assignee, status=status, labels=labels, bucket=bucket),
         now,
     )
 
@@ -252,6 +253,103 @@ def test_a_hash_with_unknown_or_blank_values_is_ignored(page: Page, server: str,
     page.wait_for_load_state("networkidle")
     expect_cards(page, "todo", [1])
     expect(page.locator("#error")).to_be_hidden()
+
+
+@pytest.fixture
+def buckets(data: Path, now: datetime) -> None:
+    """Create the queue 1 (案件B), 2 (案件A, バグ), 3 (no bucket, doing), 4 (案件A), and the closed 5 (案件A), 6 (none)."""
+    make(data, now, "一つ目", bucket="案件B")
+    make(data, now, "二つ目", bucket="案件A", labels=("バグ",))
+    make(data, now, "三つ目", status="doing")
+    make(data, now, "四つ目", bucket="案件A", assignee="佐藤")
+    make(data, now, "閉じた案件A", bucket="案件A")
+    make(data, now, "閉じた無し")
+    close_task(data, 5, "done", None, now)
+    close_task(data, 6, "done", None, now)
+
+
+@pytest.mark.usefixtures("buckets")
+def test_the_bucket_menu_filters_the_list_by_one_bucket_or_none(page: Page, server: str) -> None:
+    """The menu lists the queue's buckets in order with None last; one chosen narrows the list and stays in the hash.
+
+    None narrows to the tasks without a bucket, and 条件をクリア takes the bucket away.
+    """
+    open_page(page, server)
+    page.click("#filter-bucket > summary")
+    expect(page.locator("#filter-bucket .menu-item")).to_have_text(["すべて", "案件A", "案件B", "None"])
+    page.keyboard.press("Escape")
+
+    choose(page, "filter-bucket", "案件A")
+    expect(page.locator("#filter-bucket > summary")).to_have_text("バケット: 案件A")
+    expect_rows(page, [2, 4])
+    expect(page.locator("#count")).to_have_text("2 件 / 全 4 件")
+    assert hash_of(page) == "#?bucket=案件A"
+
+    check_label(page, "バグ")
+    choose(page, "filter-assignee", "me")
+    expect_rows(page, [2])
+    assert hash_of(page) == "#?label=バグ&bucket=案件A&assignee=me"
+
+    page.click("#filter-clear")
+    choose(page, "filter-bucket", "None")
+    expect(page.locator("#filter-bucket > summary")).to_have_text("バケット: None")
+    expect_rows(page, [3])
+    assert hash_of(page) == "#?bucket=None"
+
+    page.click("#filter-clear")
+    expect_rows(page, [1, 2, 3, 4])
+    expect(page.locator("#filter-bucket > summary")).to_have_text("バケット")
+    assert hash_of(page) in ("", "#")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_the_bucket_filters_the_board_and_the_closed_tasks(page: Page, server: str) -> None:
+    """The board's columns and the closed tasks (read by GET /api/closed with the bucket) show only the bucket's."""
+    closed_reads: list[str] = []
+    page.on("request", lambda r: closed_reads.append(unquote(r.url)) if "/api/closed" in r.url else None)
+    open_page(page, f"{server}#kanban?bucket=案件A")
+    expect_cards(page, "todo", [2, 4])
+    expect_cards(page, "doing", [])
+    expect_cards(page, "closed", [5])
+    assert any("bucket=案件A" in url for url in closed_reads)
+
+    open_page(page, f"{server}#kanban?bucket=None")
+    expect_cards(page, "todo", [])
+    expect_cards(page, "doing", [3])
+    expect_cards(page, "closed", [6])
+
+    open_page(page, f"{server}#?bucket=案件A&status=closed")
+    expect_rows(page, [5])
+    open_page(page, f"{server}#?bucket=None&status=closed")
+    expect_rows(page, [6])
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_bucket_of_the_hash_not_in_the_queue_is_listed_chosen(page: Page, server: str) -> None:
+    """A bucket no open task has, given by the hash, is listed in its place, chosen, and filters to nothing."""
+    open_page(page, f"{server}#?bucket=%20案件AA%20")
+
+    expect(page.locator("#filter-bucket > summary")).to_have_text("バケット: 案件AA")
+    page.click("#filter-bucket > summary")
+    items = page.locator("#filter-bucket .menu-item")
+    expect(items).to_have_text(["すべて", "案件A", "案件AA", "案件B", "None"])
+    expect(items.nth(2)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#queue-empty")).to_have_text("条件に合うタスクはありません")
+    expect(page.locator("#filter-clear")).to_be_enabled()
+
+
+def test_none_of_the_hash_is_listed_when_every_task_has_a_bucket(page: Page, server: str, data: Path, now: datetime) -> None:
+    """None is listed only when a task of the queue has no bucket, or when the hash chooses it."""
+    make(data, now, "一つ目", bucket="案件A")
+    open_page(page, server)
+    page.click("#filter-bucket > summary")
+    expect(page.locator("#filter-bucket .menu-item")).to_have_text(["すべて", "案件A"])
+
+    open_page(page, f"{server}#?bucket=None")
+    page.click("#filter-bucket > summary")
+    expect(page.locator("#filter-bucket .menu-item")).to_have_text(["すべて", "案件A", "None"])
+    expect(page.locator("#filter-bucket .menu-item").nth(2)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#queue-empty")).to_have_text("条件に合うタスクはありません")
 
 
 @pytest.fixture

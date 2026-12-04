@@ -20,6 +20,7 @@ import { createBoard } from "./board.js";
 import { createClosedList } from "./closed.js";
 import { createDetail } from "./detail.js";
 import {
+  bucketsOf,
   createFilterBar,
   drawLabelLinks,
   hashOf,
@@ -30,6 +31,7 @@ import {
   parseHash,
   settingsHash,
   toggleAssignee,
+  toggleBucket,
   toggleLabel,
   withConditions,
   withLabel,
@@ -135,11 +137,11 @@ function statusCounts() {
   return counts;
 }
 
-// Draws the filter bar, with the assignees of the queue to choose from, and the links of its label below it (not on
-// the links, whose Label related has them).
+// Draws the filter bar, with the buckets and the assignees of the queue to choose from, and the links of its label
+// below it (not on the links, whose Label related has them).
 function drawFilters() {
   const assignees = [...new Set(queue.tasks.map((task) => task.assignee))];
-  filterBar.render(filter, { labels, assignees, counts: statusCounts() });
+  filterBar.render(filter, { labels, buckets: bucketsOf(queue.tasks), assignees, counts: statusCounts() });
   drawLabelLinks(document.getElementById("label-links"), view === "links" ? NO_FILTER : viewFilter(), labels, openLink);
 }
 
@@ -224,8 +226,8 @@ function openSuggested(id) {
   openDetail(id);
 }
 
-// Runs a press of an assignee or a label of the sidebar: the list and the board take the filter `change` makes of
-// theirs; the graph and the settings, which do not narrow, go to the list with it (from the hash's filter).
+// Runs a press of a bucket, an assignee, or a label of the sidebar: the list and the board take the filter `change`
+// makes of theirs; the graph and the settings, which do not narrow, go to the list with it (from the hash's filter).
 function pressCondition(change) {
   if (filtersView()) go({ filter: change(filter) });
   else pressView("list", () => hashOf("list", change(filter)));
@@ -426,6 +428,7 @@ const filterBar = createFilterBar(document.getElementById("filters"), (next) => 
 const settings = createSettings(document.getElementById("settings"), { run, showError });
 const sidebar = createSidebar(document.getElementById("sidebar"), {
   onTask: openSuggested,
+  onBucket: (name) => pressCondition((current) => toggleBucket(current, name)),
   onAssignee: (name) => pressCondition((current) => toggleAssignee(current, name)),
   onLabel: (name) => pressCondition((current) => toggleLabel(current, name)),
   onEditLabel: (name) => pressView("settings", () => settingsHash(name)),

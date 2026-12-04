@@ -1,0 +1,206 @@
+"""E2E tests of the bucket in the detail panel: shown to read, offered from GET /api/buckets, saved only when changed.
+
+The popup the browser shows for the ``<datalist>`` is not driven: a value typed in the field stands for one picked.
+"""
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Locator, Page, Request, Route, expect
+
+from worqueue.store.ops import NewTask, add_task, close_task
+from worqueue.store.task import read_task
+
+pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture
+def buckets(data: Path, now: datetime) -> None:
+    """Create 1 (案件B), 2 (no bucket), and the closed 3 (案件A)."""
+    add_task(data, NewTask(title="一つ目", kind="implement", bucket="案件B"), now)
+    add_task(data, NewTask(title="二つ目", kind="implement"), now)
+    add_task(data, NewTask(title="閉じた", kind="implement", bucket="案件A"), now)
+    close_task(data, 3, "done", None, now)
+
+
+def record_bodies(page: Page, method: str) -> list[dict]:
+    """Return the list the bodies of the page's requests of ``method`` to /api/tasks are appended to, as they are sent."""
+    bodies: list[dict] = []
+
+    def record(request: Request) -> None:
+        if request.method == method and "/api/tasks" in request.url:
+            bodies.append(json.loads(request.post_data or "{}"))
+
+    page.on("request", record)
+    return bodies
+
+
+def open_task(page: Page, server: str, task_id: int) -> None:
+    """Open the page and the task's row in the detail panel."""
+    page.goto(server)
+    page.locator(f'#queue li[data-id="{task_id}"] .issue-title').click()
+    expect(page.locator("#detail")).to_be_visible()
+
+
+def bucket_value(page: Page) -> Locator:
+    """Return the value of バケット in the reading mode."""
+    return page.locator("#detail-fields dt", has_text="バケット").locator("xpath=following-sibling::dd[1]")
+
+
+def save(page: Page) -> None:
+    """Press 保存 and wait until the panel shows the task saved to read."""
+    with page.expect_response(lambda response: response.request.method == "PATCH"):
+        page.click("#edit-save")
+    expect(page.locator("#edit-form")).to_be_hidden()
+
+
+def options(page: Page) -> Locator:
+    """Return the options of the bucket field."""
+    return page.locator("#bucket-options option")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_the_reading_mode_shows_the_bucket_after_the_kind_or_none(page: Page, server: str) -> None:
+    """バケット comes between 種別 and 担当, with the name, or None for a task without one."""
+    open_task(page, server, 1)
+    expect(page.locator("#detail-fields dt")).to_have_text(
+        ["状態", "種別", "バケット", "担当", "期限", "依存先", "ラベル", "リンク"]
+    )
+    expect(bucket_value(page)).to_have_text("案件B")
+
+    page.locator('#queue li[data-id="2"] .issue-title').click()
+    expect(bucket_value(page)).to_have_text("None")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_bucket_typed_is_saved_and_cleared(page: Page, server: str, data: Path) -> None:
+    """The field offers every bucket (closed tasks' too); a name typed is sent and written, and an empty one removes it."""
+    edits = record_bodies(page, "PATCH")
+    open_task(page, server, 2)
+    page.click("#detail-edit")
+    expect(page.locator("#edit-bucket")).to_have_value("")
+    expect(options(page)).to_have_count(2)
+    assert options(page).evaluate_all("items => items.map(o => o.value)") == ["案件A", "案件B"]
+
+    page.fill("#edit-bucket", " 案件A ")
+    save(page)
+
+    assert edits == [{"version": edits[0]["version"], "bucket": "案件A"}]
+    assert read_task(data, 2).bucket == "案件A"
+    expect(page.locator("#edit-form")).to_be_hidden()
+    expect(bucket_value(page)).to_have_text("案件A")
+
+    page.click("#detail-edit")
+    expect(page.locator("#edit-bucket")).to_have_value("案件A")
+    page.fill("#edit-bucket", "  ")
+    save(page)
+
+    assert edits[1] == {"version": edits[1]["version"], "bucket": None}
+    assert read_task(data, 2).bucket is None
+    expect(bucket_value(page)).to_have_text("None")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_an_unchanged_bucket_is_not_sent(page: Page, server: str, data: Path) -> None:
+    """Saving another field sends no bucket; 保存 stays disabled while the bucket is typed back to its value."""
+    edits = record_bodies(page, "PATCH")
+    open_task(page, server, 1)
+    page.click("#detail-edit")
+    page.fill("#edit-bucket", "案件C")
+    expect(page.locator("#edit-save")).to_be_enabled()
+    page.fill("#edit-bucket", " 案件B ")
+    expect(page.locator("#edit-save")).to_be_disabled()
+
+    page.fill("#edit-title", "名前を変えた")
+    save(page)
+
+    assert edits == [{"version": edits[0]["version"], "title": "名前を変えた"}]
+    assert read_task(data, 1).bucket == "案件B"
+
+
+@pytest.mark.usefixtures("buckets")
+def test_an_invalid_bucket_shows_the_server_error_and_keeps_the_form(page: Page, server: str, data: Path) -> None:
+    """None is refused by the server (400): its message is in the error bar, and the form keeps what was typed."""
+    open_task(page, server, 1)
+    page.click("#detail-edit")
+    page.fill("#edit-bucket", "None")
+    page.click("#edit-save")
+
+    expect(page.locator("#error")).to_have_text("バケットを「None」にはできません: None")
+    expect(page.locator("#edit-form")).to_be_visible()
+    expect(page.locator("#edit-bucket")).to_have_value("None")
+    assert read_task(data, 1).bucket == "案件B"
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_draft_sends_the_bucket_only_when_typed(page: Page, server: str, data: Path) -> None:
+    """作成 of an empty draft sends the bucket typed, and no bucket when none is typed; the draft offers the buckets."""
+    adds = record_bodies(page, "POST")
+    page.goto(server)
+    page.click("#add-button")
+    expect(options(page)).to_have_count(2)
+    page.fill("#edit-title", "バケット付き")
+    page.fill("#edit-bucket", "案件C")
+    page.click("#edit-save")
+    expect(bucket_value(page)).to_have_text("案件C")
+
+    page.click("#add-button")
+    page.fill("#edit-title", "バケット無し")
+    page.click("#edit-save")
+    expect(bucket_value(page)).to_have_text("None")
+
+    assert [add.get("bucket") for add in adds] == ["案件C", None]
+    assert "bucket" not in adds[1]
+    assert read_task(data, 4).bucket == "案件C"
+    assert read_task(data, 5).bucket is None
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_draft_made_from_a_task_starts_with_its_bucket(page: Page, server: str) -> None:
+    """このタスクをもとに作る fills the bucket of the task it is made from."""
+    open_task(page, server, 1)
+    page.click("#detail-base")
+    expect(page.locator("#edit-bucket")).to_have_value("案件B")
+    expect(options(page)).to_have_count(2)
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_failed_read_of_the_buckets_shows_its_error_and_offers_none(page: Page, server: str, data: Path) -> None:
+    """The error bar shows why the buckets could not be read; a name typed is still saved."""
+    page.route(
+        "**/api/buckets",
+        lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "読めません"}'),
+    )
+    open_task(page, server, 2)
+    page.click("#detail-edit")
+
+    expect(page.locator("#error")).to_have_text("読めません")
+    expect(options(page)).to_have_count(0)
+    page.fill("#edit-bucket", "案件A")
+    save(page)
+    assert read_task(data, 2).bucket == "案件A"
+
+
+@pytest.mark.usefixtures("buckets")
+def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str) -> None:
+    """A read started on an earlier entry into the form, answered after a later one, is dropped."""
+    held: list[Route] = []
+    page.route("**/api/buckets", lambda route: held.append(route))
+    open_task(page, server, 1)
+    page.click("#detail-edit")
+    page.click("#edit-cancel")
+    page.click("#detail-edit")
+    for _ in range(100):
+        if len(held) == 2:
+            break
+        page.wait_for_timeout(50)
+    assert len(held) == 2
+
+    held[1].fulfill(content_type="application/json", body='{"buckets": [{"name": "新しい", "count": 1}]}')
+    expect(options(page)).to_have_count(1)
+    with page.expect_response("**/api/buckets"):
+        held[0].fulfill(content_type="application/json", body='{"buckets": [{"name": "古い", "count": 1}]}')
+    page.wait_for_timeout(300)  # the late answer would have been drawn by now
+    assert options(page).evaluate_all("items => items.map(o => o.value)") == ["新しい"]

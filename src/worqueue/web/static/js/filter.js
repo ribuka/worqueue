@@ -14,14 +14,38 @@ const KINDS = ["manage", "implement"];
 const CLOSED = "closed";
 const STATUSES = [CLOSED, ...OPEN_STATUSES, ...CLOSED_STATUSES];
 // The keys of the conditions other than `label`, in their order in the hash.
-const CONDITION_KEYS = ["assignee", "kind", "status", "q"];
+const CONDITION_KEYS = ["bucket", "assignee", "kind", "status", "q"];
 // The keys of the hash's query other than `label`, in their order.
 const HASH_KEYS = [...CONDITION_KEYS, "page"];
 
-// The filter: labels a task must all have, and the assignee, kind, status, and title text (null for any; the
-// status null for the open tasks, "closed" for the closed ones), and the page of the closed tasks the list shows
-// (null for the first). The page is not a condition: changing a condition goes back to the first page.
-export const NO_FILTER = Object.freeze({ labels: [], assignee: null, kind: null, status: null, q: null, page: null });
+// The filter: labels a task must all have, and the bucket, assignee, kind, status, and title text (null for any; the
+// bucket NO_BUCKET for the tasks without one; the status null for the open tasks, "closed" for the closed ones), and
+// the page of the closed tasks the list shows (null for the first). The page is not a condition: changing a condition
+// goes back to the first page.
+export const NO_FILTER = Object.freeze({
+  labels: [],
+  bucket: null,
+  assignee: null,
+  kind: null,
+  status: null,
+  q: null,
+  page: null,
+});
+
+// The bucket of the filter, and how the page names it, for the tasks without a bucket.
+export const NO_BUCKET = "None";
+
+// Returns whether a task is in the bucket `name` (NO_BUCKET: it has none).
+export function inBucket(task, name) {
+  return name === NO_BUCKET ? task.bucket === null : task.bucket === name;
+}
+
+// Returns the buckets of the tasks to choose from: their names in the order of sort(), then NO_BUCKET when one of
+// them has none.
+export function bucketsOf(tasks) {
+  const names = [...new Set(tasks.map((task) => task.bucket).filter((name) => name !== null))].sort();
+  return tasks.some((task) => task.bucket === null) ? [...names, NO_BUCKET] : names;
+}
 
 // Returns a value trimmed, or null when it is missing or blank (the server refuses a blank one).
 function filled(value) {
@@ -58,6 +82,7 @@ export function parseHash(hash) {
   const status = params.get("status");
   const filter = {
     labels: [...new Set(params.getAll("label").map(filled).filter((label) => label !== null))],
+    bucket: filled(params.get("bucket")),
     assignee: filled(params.get("assignee")),
     kind: KINDS.includes(kind) ? kind : null,
     status: STATUSES.includes(status) ? status : null,
@@ -114,6 +139,7 @@ export function matches(task, filter) {
   const equals = (key) => filter[key] === null || filter[key] === task[key];
   return (
     filter.labels.every((label) => task.labels.includes(label)) &&
+    (filter.bucket === null || inBucket(task, filter.bucket)) &&
     equals("assignee") &&
     equals("kind") &&
     equals("status") &&
@@ -136,15 +162,21 @@ export function toggleAssignee(filter, name) {
   return withConditions(filter, { assignee: filter.assignee === name ? null : name });
 }
 
+// Returns the filter with the bucket `name` (NO_BUCKET for none), or with no bucket when it has that one (on the
+// sidebar).
+export function toggleBucket(filter, name) {
+  return withConditions(filter, { bucket: filter.bucket === name ? null : name });
+}
+
 // Returns the filter without a label when it has it, else with it added (on the sidebar).
 export function toggleLabel(filter, name) {
   const labels = filter.labels.includes(name) ? filter.labels.filter((l) => l !== name) : [...filter.labels, name];
   return withConditions(filter, { labels });
 }
 
-// Wires the filter bar inside `root` once and returns {render(filter, {labels, assignees, counts})}: `labels` from
-// GET /api/labels, `assignees` the names to choose from, `counts` how many tasks of each status match the filter but
-// its status. `onChange(filter)` runs with the filter a control sets.
+// Wires the filter bar inside `root` once and returns {render(filter, {labels, buckets, assignees, counts})}:
+// `labels` from GET /api/labels, `buckets` (see bucketsOf) and `assignees` the names to choose from, `counts` how many
+// tasks of each status match the filter but its status. `onChange(filter)` runs with the filter a control sets.
 export function createFilterBar(root, onChange) {
   let filter = NO_FILTER;
   const search = root.querySelector("#filter-search");
@@ -158,7 +190,7 @@ export function createFilterBar(root, onChange) {
   search.addEventListener("change", () => change({ q: filled(search.value) }));
   clear.addEventListener("click", () => onChange(NO_FILTER));
 
-  function render(next, { labels, assignees, counts }) {
+  function render(next, { labels, buckets, assignees, counts }) {
     filter = next;
     search.value = filter.q ?? "";
     clear.disabled = !isFiltered(filter);
@@ -167,12 +199,23 @@ export function createFilterBar(root, onChange) {
     picker.render(labels, filter.labels);
     const names = [...new Set([...assignees, ...(filter.assignee === null ? [] : [filter.assignee])])].sort();
     const pick = (key) => (value) => change({ [key]: value });
+    const bucketChoices = options(withBucket(buckets, filter.bucket), String);
+    drawChoice(root.querySelector("#filter-bucket"), "バケット", bucketChoices, filter.bucket, pick("bucket"));
     drawChoice(root.querySelector("#filter-assignee"), "担当", options(names, String), filter.assignee, pick("assignee"));
     drawChoice(root.querySelector("#filter-kind"), "種別", options(KINDS, kindLabel), filter.kind, pick("kind"));
     drawStatusChoice(root.querySelector("#filter-status"), filter.status, counts, pick("status"));
   }
 
   return { render };
+}
+
+// Returns the buckets to choose from with the filter's `bucket` among them (when not null): a name in the order of
+// sort(), NO_BUCKET last.
+function withBucket(buckets, bucket) {
+  if (bucket === null || buckets.includes(bucket)) return buckets;
+  if (bucket === NO_BUCKET) return [...buckets, NO_BUCKET];
+  const names = [...buckets.filter((name) => name !== NO_BUCKET), bucket].sort();
+  return buckets.includes(NO_BUCKET) ? [...names, NO_BUCKET] : names;
 }
 
 // Returns the choices of a menu: `すべて` (null) and one per value, shown with `text(value)`.

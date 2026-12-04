@@ -1,19 +1,21 @@
 // The settings view: the table of every label (its chip, how many tasks have it, and how many links) and the editor
-// of one label, open as the hash's `edit` names it: its name, its color, its links, and 削除, each written at once.
+// of one label, open as the hash's `edit` names it: its name, its color, its links, and 削除, each written at once;
+// and the table of every bucket (its name, how many tasks have it, and the field that renames it).
 
-import { deleteLabel, editLabel, getLabels, openLabelLink, renameLabel } from "./api.js";
+import { deleteLabel, editLabel, getBuckets, getLabels, openLabelLink, renameBucket, renameLabel } from "./api.js";
 import { confirmAction } from "./confirm.js";
 import { settingsHash } from "./filter.js";
 import { labelChip, withLabelColors } from "./labels.js";
 import { showLinks } from "./links.js";
 
-// Wires the settings inside `root` and returns {show(edit), reload()}: show reads GET /api/labels and draws the
-// table with the editor of the label `edit` open (none for null or a name it does not have); reload reads them
-// again keeping the editor. `run(action)` runs a write and refreshes the page (reload included); `showError(message)`
-// shows an error.
+// Wires the settings inside `root` and returns {show(edit), reload()}: show reads GET /api/labels and GET /api/buckets
+// and draws the tables, with the editor of the label `edit` open (none for null or a name it does not have); reload
+// reads them again keeping the editor. `run(action)` runs a write and refreshes the page (reload included);
+// `showError(message)` shows an error.
 export function createSettings(root, { run, showError }) {
   const rows = root.querySelector("#label-table tbody");
   const empty = root.querySelector("#label-table-empty");
+  const buckets = createBucketTable(root, run);
   let labels = [];
   let version = "none";
   let editing = null;
@@ -23,10 +25,11 @@ export function createSettings(root, { run, showError }) {
   async function show(edit) {
     editing = edit;
     const mine = ++reads;
-    const answer = await withLabelColors(getLabels());
+    const [answer, bucketAnswer] = await Promise.all([withLabelColors(getLabels()), getBuckets()]);
     if (mine !== reads) return;
     ({ labels, version } = answer);
     draw();
+    buckets.render(bucketAnswer.buckets);
   }
 
   function draw() {
@@ -164,6 +167,57 @@ export function createSettings(root, { run, showError }) {
   }
 
   return { show, reload: () => show(editing) };
+}
+
+// Wires the table of the buckets inside `root` and returns {render(buckets)}, which draws one row per bucket of
+// `buckets` (from GET /api/buckets): its name, how many tasks have it, the field of its new name, and 名前を変える.
+// `run(action)` runs a write and refreshes the page.
+function createBucketTable(root, run) {
+  const rows = root.querySelector("#bucket-table tbody");
+  const empty = root.querySelector("#bucket-table-empty");
+  let buckets = [];
+
+  function render(next) {
+    buckets = next;
+    empty.hidden = buckets.length > 0;
+    rows.replaceChildren(...buckets.map(bucketRow));
+  }
+
+  // Returns the row of a bucket, whose 名前を変える can be pressed while the name typed (stripped) is not empty and
+  // not the current one.
+  function bucketRow(bucket) {
+    const row = document.createElement("tr");
+    row.dataset.name = bucket.name;
+    const name = input("bucket-name", "名前");
+    name.value = bucket.name;
+    const rename = button("bucket-rename", "名前を変える", () => renameTo(bucket, name.value.trim()));
+    const update = () => {
+      const typed = name.value.trim();
+      rename.disabled = typed === "" || typed === bucket.name;
+    };
+    name.addEventListener("input", update);
+    update();
+    row.append(cell(bucket.name), cell(`${bucket.count} 件`), cell(name), cell(rename));
+    return row;
+  }
+
+  // Renames a bucket to `typed`: at once for a new name, after asking for a name that is already a bucket (merging
+  // the two). An error leaves the name typed.
+  async function renameTo(bucket, typed) {
+    const merge = buckets.some((b) => b.name === typed);
+    if (merge) {
+      const agreed = await confirmAction({
+        title: `「${typed}」はもうあります`,
+        message: `「${bucket.name}」の ${bucket.count} 件のタスクを「${typed}」にまとめます`,
+        back: "やめる",
+        proceed: "まとめる",
+      });
+      if (!agreed) return;
+    }
+    await run(() => renameBucket(bucket.name, typed, merge));
+  }
+
+  return { render };
 }
 
 // Returns `links` with `link` added at the end, or, when its location is already there, in place of that link (its
