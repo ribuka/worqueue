@@ -32,6 +32,11 @@ CASES: list[Case] = [
     ("toggleBold", "a  b  c", 1, 6, [], ("a  **b**  c", 5, 6)),
     ("toggleBold", "ab", 1, 1, [], ("a****b", 3, 3)),
     ("toggleBold", "a****b", 3, 3, [], ("ab", 1, 1)),
+    # The first line of a text starting with "\n"; a symbol outside the BMP (an emoji is `\p{S}`) by letters and spaces.
+    ("toggleBold", "\na", 0, 0, [], ("****\na", 2, 2)),
+    ("toggleBold", "a😀b", 1, 3, [], ("a<b>😀</b>b", 4, 6)),
+    ("toggleBold", "a 😀 b", 2, 4, [], ("a **😀** b", 4, 6)),
+    ("toggleBold", "😀a😀", 2, 3, [], ("😀**a**😀", 4, 5)),
     # Italic inside bold, and taken away from it.
     ("toggleItalic", "**a**", 2, 3, [], ("***a***", 3, 4)),
     ("toggleItalic", "***a***", 3, 4, [], ("**a**", 2, 3)),

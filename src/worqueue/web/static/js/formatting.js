@@ -40,7 +40,8 @@ const isBlank = (line) => line.trim() === "";
 // Returns the lines the selection [from, to) is on: {start, end, lines} (`end` before the last line's "\n"). A
 // selection that ends at the start of a line, after a character, leaves that line out.
 function linesOf(text, from, to) {
-  const start = text.lastIndexOf("\n", from - 1) + 1;
+  // lastIndexOf from -1 still looks at position 0: a text starting with "\n" would start its first line after it.
+  const start = from === 0 ? 0 : text.lastIndexOf("\n", from - 1) + 1;
   const last = to > from && text[to - 1] === "\n" ? to - 1 : to;
   const next = text.indexOf("\n", last);
   const end = next === -1 ? text.length : next;
@@ -96,6 +97,18 @@ function rightFlanking(before, after) {
   return leftFlanking(after, before);
 }
 
+// Return the character (a code point, not half of a surrogate pair) before and after the position `at` of `text`
+// (counted in UTF-16 units, as CodeMirror's positions), or undefined at its ends.
+function charBefore(text, at) {
+  if (at <= 0) return undefined;
+  const pair = at >= 2 ? text.codePointAt(at - 2) : 0;
+  return String.fromCodePoint(pair > 0xffff ? pair : text.codePointAt(at - 1));
+}
+
+function charAfter(text, at) {
+  return at < text.length ? String.fromCodePoint(text.codePointAt(at)) : undefined;
+}
+
 // Returns the run of `char` in `text` around the position `at`: [start, end).
 function runAround(text, at, char) {
   let start = at;
@@ -115,7 +128,8 @@ export function markFits(before, inner, after, mark) {
   const [closeStart, closeEnd] = runAround(text, before.length + mark.length + inner.length, char);
   if (openEnd > closeStart) return false;
   return (
-    leftFlanking(text[openStart - 1], text[openEnd]) && rightFlanking(text[closeStart - 1], text[closeEnd])
+    leftFlanking(charBefore(text, openStart), charAfter(text, openEnd)) &&
+    rightFlanking(charBefore(text, closeStart), charAfter(text, closeEnd))
   );
 }
 
