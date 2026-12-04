@@ -74,10 +74,13 @@ function fillSwatches(grid, colors, kind) {
   }
 }
 
-// Wires the format bar `bar` to the body field `editor` (bodyeditor.js), whose element is `host`.
+// Fills the format bar `bar` (an empty `.format-bar`) from the page's #format-bar-template and wires it to the body
+// field `editor` (bodyeditor.js), whose element is `host`. Returns the bar's table button (`.format-table`), which
+// bodytables.js wires.
 export function createFormatBar(bar, editor, host) {
+  bar.append(document.getElementById("format-bar-template").content.cloneNode(true));
   const menus = [...bar.querySelectorAll("details.menu")];
-  const linkMenu = bar.querySelector("#format-link");
+  const linkMenu = bar.querySelector(".format-link");
   const linkInput = linkMenu.querySelector("input");
 
   // Applies the format `format(text, from, to, ...values)` to the editor's selection, and focuses the editor.
@@ -115,8 +118,8 @@ export function createFormatBar(bar, editor, host) {
   if (/Mac|iPhone|iPad/.test(navigator.platform)) {
     for (const button of bar.querySelectorAll("[title*='Ctrl+']")) button.title = button.title.replace("Ctrl+", "⌘");
   }
-  fillSwatches(bar.querySelector("#format-color .color-grid"), TEXT_COLORS, "文字色");
-  fillSwatches(bar.querySelector("#format-background .color-grid"), BACKGROUND_COLORS, "背景色");
+  fillSwatches(bar.querySelector(".format-color .color-grid"), TEXT_COLORS, "文字色");
+  fillSwatches(bar.querySelector(".format-background .color-grid"), BACKGROUND_COLORS, "背景色");
   setFontSize(keptFontSize());
 
   bar.addEventListener("click", (event) => {
@@ -129,7 +132,7 @@ export function createFormatBar(bar, editor, host) {
     else if (heading !== undefined) apply(setHeading, Number(heading));
     else if (color !== undefined) {
       const value = color === "" ? null : color;
-      apply(menu.id === "format-color" ? setTextColor : setBackgroundColor, value);
+      apply(menu.classList.contains("format-color") ? setTextColor : setBackgroundColor, value);
     } else if (fontSize !== undefined) {
       setFontSize(fontSize);
       keepFontSize(fontSize);
@@ -165,4 +168,5 @@ export function createFormatBar(bar, editor, host) {
       { key: "Shift-Tab", run: () => shiftItems(outdentLines) },
     ]),
   );
+  return bar.querySelector(".format-table");
 }

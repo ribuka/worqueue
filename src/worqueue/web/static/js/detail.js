@@ -4,36 +4,22 @@
 // shows the draft of a new task, empty (on 追加 of the top bar) or made from one (the same form, filled with its
 // fields), and creates it. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each entry
 // into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
-// A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in an
-// editor (bodyeditor.js) with its format bar (formatbar.js), the paste with formats (richpaste.js), and its context
-// menu (bodymenu.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
-// opened in a new tab when clicked. A table of the body is edited in the table
-// dialog (bodytables.js): into the body field, or saved at once when shown.
+// A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in the
+// body field (bodyfield.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
+// opened in the image viewer when clicked. A table of the body is edited in the table dialog (bodytables.js): into the
+// body field, or saved at once when shown. Its bucket options, labels, and dependencies are fields of editfields.js.
 
-import {
-  addTask,
-  closeTask,
-  editTask,
-  getBuckets,
-  getLabels,
-  getQueue,
-  getTask,
-  logTask,
-  openLabelLink,
-  openLink,
-} from "./api.js";
-import { createBodyEditor } from "./bodyeditor.js";
-import { createBodyMenu } from "./bodymenu.js";
+import { addTask, closeTask, editTask, getLabels, getTask, logTask, openLabelLink, openLink } from "./api.js";
+import { createBodyField } from "./bodyfield.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
-import { createDependencyPicker, dependencyChips, dependencyText } from "./dependencies.js";
+import { dependencyText } from "./dependencies.js";
+import { createBucketOptions, createDependencyField, createLabelField } from "./editfields.js";
 import { NO_BUCKET } from "./filter.js";
-import { createFormatBar } from "./formatbar.js";
-import { createImageInput, showImagesOnClick } from "./images.js";
+import { showImagesOnClick } from "./images.js";
 import { createLabelPanel } from "./labelpanel.js";
-import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
+import { createPanelFold } from "./panelfold.js";
 import { kindLabel } from "./queue.js";
-import { wireRichPaste } from "./richpaste.js";
 import { closedName, isClosed, statusText } from "./status.js";
 import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
@@ -122,11 +108,12 @@ export function createDetail(run, showError) {
   const field = (id) => document.getElementById(id);
   let current = null; // the task shown: {id, version, initial, dependsOn}
   let draft = null; // the draft shown instead: {basedOn} (null for an empty draft)
-  // Whether the panel open (a task or a draft) is folded away by 畳む: hidden, with all it shows and all typed kept,
-  // until #detail-expand, or the user opening a task or a draft, shows it again. Reads and writes keep it folded.
-  let collapsed = false;
-  // Where the panel was scrolled when folded, put back when it is shown again (a hidden element may lose it).
-  let foldedScroll = 0;
+  // The panel open (a task or a draft) is folded away by 畳む until #detail-expand, or the user opening a task or a
+  // draft, shows it again.
+  const fold = createPanelFold(panel, {
+    collapseButton: field("detail-collapse"),
+    expandButton: field("detail-expand"),
+  });
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
   // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
@@ -139,12 +126,12 @@ export function createDetail(run, showError) {
     drawSave,
   );
   const links = createLinkRows(field("edit-links"), field("add-link"), drawSave);
-  const bodyEditor = createBodyEditor(field("edit-body"), { label: "edit-body-label" });
-  createFormatBar(field("format-bar"), bodyEditor, field("edit-body"));
-  // The images' paste is added first: the editor runs the handlers of a paste in the order they were added.
-  const images = createImageInput(bodyEditor, showError);
-  wireRichPaste(bodyEditor);
-  const bodyMenu = createBodyMenu(bodyEditor, images, showError);
+  const {
+    editor: bodyEditor,
+    images,
+    menu: bodyMenu,
+    tableButton,
+  } = createBodyField({ host: field("edit-body"), bar: field("format-bar"), label: "edit-body-label", showError });
   const bucketOptions = createBucketOptions(field("bucket-options"), showError);
   // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
   const labelPanel = createLabelPanel({
@@ -197,8 +184,8 @@ export function createDetail(run, showError) {
     field("close-form").hidden = closed;
     field("reopen").hidden = !closed;
     setMode("view");
-    panel.hidden = collapsed;
-    if (!again) scrollToTop();
+    fold.show();
+    if (!again) fold.toTop();
   }
 
   // Shows, in place of what the panel showed, the draft of a new task made from task `id` (open or closed): the edit
@@ -213,8 +200,8 @@ export function createDetail(run, showError) {
     field("detail-title").textContent = `新しいタスク（${id} をもとに）`;
     fillForm({ ...formFields(task, body), status: DRAFTED }, dependsOn, null);
     setMode("draft");
-    panel.hidden = collapsed;
-    scrollToTop();
+    fold.show();
+    fold.toTop();
   }
 
   // Shows, in place of what the panel showed, an empty draft of a new task (EMPTY_DRAFT) with the focus on the title.
@@ -225,46 +212,9 @@ export function createDetail(run, showError) {
     field("detail-title").textContent = DRAFT_NAME;
     fillForm(EMPTY_DRAFT, [], null);
     setMode("draft");
-    panel.hidden = collapsed;
-    scrollToTop();
+    fold.show();
+    fold.toTop();
     field("edit-title").focus();
-  }
-
-  // Puts the panel at its top, also where it is shown again at when folded.
-  function scrollToTop() {
-    panel.scrollTop = 0;
-    foldedScroll = 0;
-  }
-
-  // Folds the panel open away (畳む): hides it, keeping what it shows and all typed, and closes its popups; the focus
-  // goes to #detail-expand, which shows it again.
-  function collapse() {
-    foldedScroll = panel.scrollTop;
-    for (const menu of panel.querySelectorAll("details.menu[open]")) menu.open = false;
-    setCollapsed(true);
-    panel.hidden = true;
-    field("detail-expand").focus();
-  }
-
-  // Shows the folded panel again as it was (#detail-expand), with the focus on 畳む; does nothing unless folded.
-  function expand() {
-    if (!collapsed) return;
-    unfold();
-    field("detail-collapse").focus();
-  }
-
-  // Shows the folded panel again where it was scrolled; does nothing unless folded.
-  function unfold() {
-    if (!collapsed) return;
-    setCollapsed(false);
-    panel.hidden = false;
-    panel.scrollTop = foldedScroll;
-  }
-
-  // Keeps whether the panel is folded; #detail-expand can be pressed only while it is.
-  function setCollapsed(value) {
-    collapsed = value;
-    field("detail-expand").disabled = !value;
   }
 
   // Shows the fields of the task in the reading mode, its dependencies ([{id, title}]) with their titles.
@@ -390,9 +340,7 @@ export function createDetail(run, showError) {
     generation++;
     current = null;
     draft = null;
-    setCollapsed(false);
-    foldedScroll = 0;
-    panel.hidden = true;
+    fold.close();
     bodyMenu.reset();
   }
 
@@ -449,19 +397,19 @@ export function createDetail(run, showError) {
   // again once asked (the user wants to see what they open); 編集に戻る leaves it folded.
   async function openAfterAsking(id) {
     if (!(await mayDiscard())) return;
-    unfold();
+    fold.unfold();
     await open(id);
   }
   async function openDraftAfterAsking(id) {
     if (!(await mayDiscard())) return;
-    unfold();
+    fold.unfold();
     await openDraft(id);
   }
   // Opens an empty draft in place of what the panel shows, after asking as openAfterAsking does (a draft shown is
   // always unsaved).
   async function openNewAfterAsking() {
     if (!(await mayDiscard())) return;
-    unfold();
+    fold.unfold();
     openNew();
   }
 
@@ -494,7 +442,7 @@ export function createDetail(run, showError) {
   field("reopen").addEventListener("click", () =>
     write(() => editTask(current.id, { version: current.version, status: REOPENED }), []),
   );
-  field("detail-collapse").addEventListener("click", collapse);
+  field("detail-collapse").addEventListener("click", fold.collapse);
   field("detail-close").addEventListener("click", closeAfterAsking);
   field("detail-edit").addEventListener("click", () => setMode("edit"));
   field("detail-body").addEventListener("click", (event) => {
@@ -507,7 +455,7 @@ export function createDetail(run, showError) {
   // A table shown is saved at once (as a checkbox of the body), from the body as the task was opened.
   wireBodyTables({
     editor: bodyEditor,
-    button: field("edit-table"),
+    button: tableButton,
     shown: field("detail-body"),
     shownTask: () =>
       writes > 0 || current === null ? null : { id: current.id, version: current.version, body: current.initial.body },
@@ -536,124 +484,8 @@ export function createDetail(run, showError) {
     open: openAfterAsking,
     openDraft: openDraftAfterAsking,
     openNew: openNewAfterAsking,
-    expand,
+    expand: fold.expand,
     closeAfterAsking,
     reloadUnlessUnsaved,
-  };
-}
-
-// Wires the buckets offered to the bucket field (`datalist`) and returns {load()}, which reads GET /api/buckets and
-// lists their names in their order. Only the latest read is drawn; one that fails shows its error and offers none
-// (the field still takes any name).
-function createBucketOptions(datalist, showError) {
-  let reads = 0;
-
-  function draw(names) {
-    datalist.replaceChildren(
-      ...names.map((name) => {
-        const option = document.createElement("option");
-        option.value = name;
-        return option;
-      }),
-    );
-  }
-
-  return {
-    load() {
-      const mine = ++reads;
-      getBuckets().then(
-        (answer) => {
-          if (mine === reads) draw(answer.buckets.map((bucket) => bucket.name));
-        },
-        (error) => {
-          if (mine !== reads) return;
-          draw([]);
-          showError(error.message);
-        },
-      );
-    },
-  };
-}
-
-// Wires the labels field: the chips of the labels picked (`chips`) and the popup that picks them (`menu`, a
-// `details.menu`), which reads GET /api/labels each time it opens. Returns {reset(names), selected()}: what is
-// picked is kept here until the form is saved. Labels already on the task keep their order; new ones follow in
-// the order picked. `onPick()` is called after each change of what is picked.
-function createLabelField(menu, chips, showError, onPick) {
-  let picked = [];
-  let known = [];
-  const picker = createLabelPicker(menu.querySelector(".picker"), {
-    onToggle: (name, checked) => pick(checked ? [...picked, name] : picked.filter((l) => l !== name)),
-    onCreate: (name) => pick([...picked, name]),
-  });
-
-  function pick(names) {
-    picked = names;
-    chips.replaceChildren(labelChips(picked));
-    picker.render(known, picked);
-    onPick();
-  }
-
-  menu.addEventListener("toggle", () => {
-    if (!menu.open) return;
-    withLabelColors(getLabels())
-      .then((response) => {
-        known = response.labels;
-        picker.render(known, picked);
-      })
-      .catch((error) => showError(error.message));
-  });
-
-  return {
-    reset(names) {
-      menu.open = false;
-      picker.clear();
-      pick([...names]);
-    },
-    selected: () => picked,
-  };
-}
-
-// Wires the dependencies field: the chips of the dependencies picked (`chips`) and the popup that picks them
-// (`menu`, a `details.menu`), which reads GET /api/queue each time it opens. Returns {reset(dependencies, self),
-// selected()}: what is picked ([{id, title, status}]) is kept here until the form is saved. Dependencies already
-// on the task keep their order; new ones follow in the order picked. `onPick()` is called after each change of what
-// is picked.
-function createDependencyField(menu, chips, showError, onPick) {
-  let picked = [];
-  let queue = [];
-  let self = null;
-  const picker = createDependencyPicker(menu.querySelector(".picker"), {
-    onToggle: (dependency, checked) =>
-      pick(checked ? [...picked, dependency] : picked.filter((d) => d.id !== dependency.id)),
-    onError: showError,
-  });
-
-  function pick(dependencies) {
-    picked = dependencies;
-    chips.replaceChildren(dependencyChips(picked));
-    picker.render(queue, picked, self);
-    onPick();
-  }
-
-  menu.addEventListener("toggle", () => {
-    if (!menu.open) return;
-    getQueue()
-      .then((response) => {
-        queue = response.tasks;
-        picker.render(queue, picked, self);
-      })
-      .catch((error) => showError(error.message));
-  });
-
-  return {
-    reset(dependencies, id) {
-      menu.open = false;
-      self = id;
-      queue = [];
-      picker.clear();
-      pick([...dependencies]);
-    },
-    selected: () => picked,
   };
 }

@@ -805,7 +805,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `close()`（`閉じる`・見方の切り替え・下書きの `キャンセル`）は、畳んだ状態を解き、覚えたスクロールの位置を捨てる。
   - 畳んだ状態は、ページの読み込みをまたいで残さない（`localStorage`・hash に書かない）。理由：開いているタスク自体がページの読み込みをまたいで残らない。
   - アニメーションは付けない（`hidden` の切り替えだけ）。キーボードのショートカットも無い。
-  - 作り：`createDetail` が畳んでいるか（`collapsed`）と覚えたスクロールの位置を持ち、`collapse()`・`expand()` を足す。`#detail-collapse` の `click` は `detail.js` の中で、`#detail-expand` の `click` は `js/app.js` で `detail.expand()` につなぐ（`#add-button` と同じ）。`#detail-expand` の `disabled` は、畳んだ状態が変わるところ（畳む・開き直す・`close()`・開く操作で解くとき）で `detail.js` が書く。
+  - 作り：`js/panelfold.js` の `createPanelFold(panel, {collapseButton, expandButton})` が畳んでいるか（`collapsed`）と覚えたスクロールの位置を持ち、`collapse()`・`expand()`・`unfold()`・`close()` を返す（2026-12-05 決定。Issue #124。メモの詳細パネルと共有するため）。`#detail-collapse` の `click` は `detail.js` の中で、`#detail-expand` の `click` は `js/app.js` で `detail.expand()` につなぐ（`#add-button` と同じ）。`#detail-expand` の `disabled` は、畳んだ状態が変わるところ（畳む・開き直す・`close()`・開く操作で解くとき）で `panelfold.js` が書く。`close()` は、そのパネルが畳んでいなければ `disabled` を変えない（もう片方のパネルが畳んでいることがあるため）。
 - 閲覧モード（`#detail-view`）：
   - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`バケット`（名前。無ければ `None`。2026-12-04 決定。Issue #109）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。押すとそのラベルのパネル。下の「Web UI の設定の画面」。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）。
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。本文は枠（`border: 1px solid var(--border)`・`border-radius: 6px`・`padding: 12px`）で囲み、空のときも `本文はありません` を枠の中に出す。履歴（`#history`）には枠を付けない（2026-11-30 決定。Issue #57。理由：本文と履歴が続けて並ぶと境目が分からない。見分けるには本文を囲めば足りる）。
@@ -819,7 +819,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `保存` の隣に `キャンセル`（`#edit-cancel`）：何も送らず、フォームの値（依存先とラベルの選択も）を開いたときの値に戻して閲覧モードに戻る。
   - `保存`：成功したら読み直して閲覧モード。何も変わっていなければ押せない（下の「詳細パネルの未保存の変更」。2026-11-29 決定。Issue #32）。400 なら編集モードのまま入力を残す（読み直さない）。409 なら読み直す（閲覧モードに戻り、入力は捨てる。確認は出さない。サーバーが断った後なので）。
   - 未保存の変更があるまま別のタスクを開く・閉じる・`キャンセル` する・見方を切り替える（2026-11-30 決定。Issue #60）と、先に確認を出す（下の「詳細パネルの未保存の変更」）。
-  - 本文の欄の表のボタン（2026-12-04 決定。Issue #91。`js/bodytables.js` の `wireBodyTables`）：本文の欄は `<div class="wide body-field">` に、欄の名前（`<span id="edit-body-label">本文</span>`）、書式ツールバー（下の「本文の書式ツールバー」。Issue #115）、本文のエディタ（`<div id="edit-body" class="body-editor">`。下の「Web UI の本文のエディタ」）を縦に並べる。表のボタン（`<button id="edit-table" type="button" class="icon-button" aria-label="表を挿入・編集" title="表を挿入・編集">`）は書式ツールバーの中（リンクの右）に置く（Issue #91 では見出しの行の右に置いていた）。アイコンは表の形（角の丸い四角に、見出しの下の横線 1 本と縦線 2 本）。文字の `表を挿入` のボタンは置かない（ユーザーの判断）。編集モードと下書きのどちらでも使える。
+  - 本文の欄の表のボタン（2026-12-04 決定。Issue #91。`js/bodytables.js` の `wireBodyTables`）：本文の欄は `<div class="wide body-field">` に、欄の名前（`<span id="edit-body-label">本文</span>`）、書式ツールバー（下の「本文の書式ツールバー」。Issue #115）、本文のエディタ（`<div id="edit-body" class="body-editor">`。下の「Web UI の本文のエディタ」）を縦に並べる。表のボタン（`<button type="button" class="icon-button format-table" aria-label="表を挿入・編集" title="表を挿入・編集">`。`createFormatBar` が返す）は書式ツールバーの中（リンクの右）に置く（Issue #91 では見出しの行の右に置いていた）。アイコンは表の形（角の丸い四角に、見出しの下の横線 1 本と縦線 2 本）。文字の `表を挿入` のボタンは置かない（ユーザーの判断）。編集モードと下書きのどちらでも使える。
     - 押すと：本文の欄の文字（エディタの `value`）と、カーソルの行（`selection.from` より前の `\n` の数）を取り、`POST /api/markdown/tables` に送る（エラーはエラーの帯）。応答を受けたときに欄の文字が変わっていれば何もしない。
     - カーソルが一番外側の表の中なら、その行でダイアログを開く。`OK` で変わっていれば、その行の範囲を書き戻した行に置き換え（エディタの `replace`。取り消せる 1 回の編集。カーソルは表の末尾）、`input` のイベントが出る（`保存` の色と未保存の変更が描き直され、`本文` の変更になる）。保存はしない。変わっていなければ何もしない（手で揃えた表を、開いただけで書き換えない）。
     - カーソルが箇条書き・引用の中の表なら、エラーの帯に `箇条書き・引用の中の表はダイアログで編集できません` を出し、ダイアログは開かない。理由：字下げや `>` を外して付け直す処理が要らず単純（ユーザーの判断）。ボタンを押せなくするには、カーソルが動くたびに範囲を問い合わせることになるので、押したときに断る。
@@ -950,19 +950,19 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 編集モードと下書きの本文の欄の、名前（`本文`）とエディタの間の 1 行のツールバーと、エディタのショートカットで、選んだ文字・行に書式を付け外しする。欄の文字の大きさを小・中・大で切り替える。
 
 - 理由：書式を付けるのに `**` や `<span style="color: #cc3336">` を手で打つのは面倒（ユーザーの要望）。並べ方は 1 行に収める（ユーザーの判断）。
-- 形（`index.html`・`app.css`）：`<div id="format-bar" class="format-bar" role="toolbar" aria-label="書式">`。折り返さない。ボタンは 22px 角の `icon-button`（`padding: 2px`）、間は 2px、群の間に縦の区切り線（`<span class="format-separator" role="separator">`）。左から次の 15 個（22px の 15 個と区切りで、パネルの中の幅 396px に収まる）。
+- 形（`index.html`・`app.css`）：`<div id="format-bar" class="format-bar" role="toolbar" aria-label="書式">`。中身は `<template id="format-bar-template">` に 1 つだけ書き、`createFormatBar` が本文の欄ごとに写して入れる（2026-12-05 決定。Issue #124。タスクとメモの 2 つの詳細パネルで同じツールバーを使うため。中の一覧とボタンは `id` でなく `format-<名前>` の class で指す）。折り返さない。ボタンは 22px 角の `icon-button`（`padding: 2px`）、間は 2px、群の間に縦の区切り線（`<span class="format-separator" role="separator">`）。左から次の 15 個（22px の 15 個と区切りで、パネルの中の幅 396px に収まる）。
 
   | # | ボタン | 動き |
   |---|---|---|
-  | 1 | 見出し（`H` と ▾。`#format-heading`） | 一覧：`見出し 1`・`見出し 2`・`見出し 3`・`標準` |
+  | 1 | 見出し（`H` と ▾。`.format-heading`） | 一覧：`見出し 1`・`見出し 2`・`見出し 3`・`標準` |
   | 2〜5 | 太字 `B`・斜体 `I`・下線 `U`・取り消し線 `S` | 付け外し |
-  | 6 | 文字色（`A` と赤 2 の帯。`#format-color`） | 一覧：文字色の 44 色（11 列 × 4 行）と `色なし` |
-  | 7 | 背景色（塗りの `A`。`#format-background`） | 一覧：背景色の 44 色と `色なし` |
+  | 6 | 文字色（`A` と赤 2 の帯。`.format-color`） | 一覧：文字色の 44 色（11 列 × 4 行）と `色なし` |
+  | 7 | 背景色（塗りの `A`。`.format-background`） | 一覧：背景色の 44 色と `色なし` |
   | 8〜10 | 箇条書き・番号付き・チェックリスト | `- `・`1. `・`- [ ] ` の付け外し |
   | 11・12 | 字上げ・字下げ | 1 段浅く・深く |
-  | 13 | リンク（`#format-link`） | 小さな入力欄：URL と `挿入`（`Enter` でも挿入。フォームは送らない） |
-  | 14 | 表（`#edit-table`） | 表のダイアログ（上の「本文の欄の表のボタン」） |
-  | 15 | その他（`⋯`。`#format-more`） | 一覧：`引用`・`コード`・区切り・`文字の大きさ` の `小`・`中`・`大`（選んでいるものに ✓。`aria-pressed`） |
+  | 13 | リンク（`.format-link`） | 小さな入力欄：URL と `挿入`（`Enter` でも挿入。フォームは送らない） |
+  | 14 | 表（`.format-table`） | 表のダイアログ（上の「本文の欄の表のボタン」） |
+  | 15 | その他（`⋯`。`.format-more`） | 一覧：`引用`・`コード`・区切り・`文字の大きさ` の `小`・`中`・`大`（選んでいるものに ✓。`aria-pressed`） |
 
   - 各ボタンに `aria-label` と `title`（例：`太字（Ctrl+B）`。Mac では `Ctrl+` を `⌘` にする）。`B`・`I`・`U`・`S` はその書式で描いた文字（セリフ体）、ほかは線の SVG（16 × 16、`stroke-width="1.5"`）。
   - 一覧は `<details class="menu">`（外のクリックと Esc で閉じる。`js/menu.js`）。項目を押したら閉じる。右端の 2 つ（リンク・その他）は左へ開く（パネルの外にはみ出さない）。一覧が閉じたとき、フォーカスがその中にあればエディタに戻す。
@@ -2489,16 +2489,19 @@ src/worqueue/
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
       js/svg.js    SVG の要素の組み立て（依存関係の図と、線のアイコン：リンクのボタンと種類、表の編集のボタン）
       js/detail.js 詳細パネル（閲覧モードと編集モード、依存先・ラベル・リンクの付け外し・追記・完了、空の下書きともとにしたタスクからの下書き、未保存の変更）
+      js/editfields.js 詳細パネルの編集のフォームの、サーバーにあるものから選ぶ欄（バケットの候補、ラベルの選択、タスクの選択。タスクとメモの詳細パネルで共有）
+      js/panelfold.js 詳細パネルの畳み（畳む・#detail-expand で開き直す。タスクとメモの詳細パネルで共有）
       js/images.js 本文の画像（本文の欄への貼り付け・ドロップと仮の参照、送る画像の対応、閲覧モードの画像をビューアで開く）
       js/richpaste.js 本文の書式を残す貼り付け（HTML → Markdown の htmlToMarkdown と色の寄せ方、エディタの paste の振り分けと Ctrl+Shift+V）
-      js/bodymenu.js 本文の欄の右クリックのメニュー（切り取り・コピー・貼り付け・プレーンテキストとして貼り付け・すべて選択）
+      js/bodymenu.js 本文の欄の右クリックのメニュー（切り取り・コピー・貼り付け・プレーンテキストとして貼り付け・すべて選択。ページに 1 つのメニューを、開いた本文の欄が使う）
+      js/bodyfield.js 編集のフォームの本文の欄（エディタ・書式ツールバー・画像・書式を残す貼り付け・右クリックのメニューを、ハンドラの順に組み立てる。タスクとメモの詳細パネルで共有）
       js/imageviewer.js 画像のビューア（画面全体のダイアログ、拡大・移動、閉じ方、右クリックのメニュー、コピー）
       js/table.js  表のダイアログが直す表のモデル（Markdown の行との読み書き、行・列の操作、本文の中の置き換えと挿入の位置）
       js/tabledialog.js 表のダイアログ（セルの格子、端の ＋、つまみのメニューとドラッグ、Tab、閉じる前の確認）
       js/bodytables.js 本文の表のダイアログの入口（本文の欄の表のボタン、閲覧モードの表の編集のボタン）
       js/bodyeditor.js 本文の欄のエディタ（CodeMirror 6。値・選択・置き換えの口、input のイベント）
       js/formatting.js 本文の書式の付け外し（文字と選択から変更を返す、DOM に依らない関数。CommonMark の flanking の判定）
-      js/formatbar.js 本文の書式ツールバー（ボタン・一覧・リンクの入力欄）、エディタのショートカット、本文の欄の文字の大きさ
+      js/formatbar.js 本文の書式ツールバー（#format-bar-template から写すボタン・一覧・リンクの入力欄）、エディタのショートカット、本文の欄の文字の大きさ
       js/livepreview.js 本文のエディタのライブプレビュー（カーソルの無い行で記号とタグを隠し、書式とチェックボックスで見せる）
       js/palette.js 本文の書式の色の一覧（static/palette.json）を読む（COLUMNS・TEXT_COLORS・BACKGROUND_COLORS）
       vendor/codemirror.js CodeMirror 6 を esbuild でまとめたもの（リポジトリの vendor/ から作る。手で直さない）
