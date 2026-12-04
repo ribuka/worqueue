@@ -4,6 +4,7 @@
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path, PureWindowsPath
@@ -590,71 +591,145 @@ def read_task(data: Path, task_id: int) -> Task:
         If the file is missing or malformed. The message names the file.
     """
     path = task_path(data, task_id)
-    name = f"{TASKS_DIR}/{path.name}"
+    return parse_file(
+        path, f"{TASKS_DIR}/{path.name}", f"タスク {task_id} のファイルがありません", lambda text: _parse_task(task_id, text)
+    )
+
+
+def parse_file[T](path: Path, name: str, missing: str, parse: Callable[[str], T]) -> T:
+    """Read a file of data/ as UTF-8 and parse it, naming the file in every error.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    name : str
+        The file's name relative to data/, such as ``tasks/1.md``.
+    missing : str
+        The error of a missing file, before ``: <name>``.
+    parse : Callable
+        Parses the text, raising ``InvalidFileError`` for a problem in it.
+
+    Returns
+    -------
+    T
+        What ``parse`` returned.
+
+    Raises
+    ------
+    WorqueueError
+        If the file is missing (``<missing>: <name>``), not UTF-8, or ``parse`` raises
+        ``InvalidFileError`` (``<name>: <problem>``).
+    """
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        raise WorqueueError(f"タスク {task_id} のファイルがありません: {name}") from None
+        raise WorqueueError(f"{missing}: {name}") from None
     except UnicodeDecodeError:
         raise WorqueueError(f"{name}: UTF-8 として読めません") from None
     try:
-        return _parse_task(task_id, text)
-    except _InvalidTaskError as e:
+        return parse(text)
+    except InvalidFileError as e:
         raise WorqueueError(f"{name}: {e}") from None
 
 
-class _InvalidTaskError(Exception):
-    """A problem in a task file's text, reported with the file name by ``read_task``."""
+class InvalidFileError(Exception):
+    """A problem in a file's text, reported with the file name by ``parse_file``."""
 
 
 def _parse_task(task_id: int, text: str) -> Task:
     """Parse a task file's text."""
+    fields, markdown = read_front_matter(text, FIELD_NAMES, _OPTIONAL_FIELD_NAMES)
+    return Task(
+        id=task_id,
+        title=one_line_field(fields, "title"),
+        status=_choice(fields, "status", STATUSES),
+        kind=_choice(fields, "kind", KINDS),
+        assignee=one_line_field(fields, "assignee"),
+        bucket=bucket_field(fields.get("bucket")),
+        due=_due(fields["due"]),
+        depends_on=_depends_on(fields["depends_on"]),
+        labels=labels_field(fields.get("labels", [])),
+        links=links_field(fields.get("links", [])),
+        created=created_field(fields["created"]),
+        markdown=markdown,
+    )
+
+
+def read_front_matter(text: str, field_names: tuple[str, ...], optional: tuple[str, ...]) -> tuple[dict, str]:
+    """Return the keys and values of a file's front matter and the Markdown after it.
+
+    Parameters
+    ----------
+    text : str
+        The file's text, starting with a ``---`` line.
+    field_names : tuple of str
+        The keys the front matter may have.
+    optional : tuple of str
+        Those of ``field_names`` it may leave out.
+
+    Returns
+    -------
+    tuple of (dict, str)
+        The values read by YAML, and everything after the closing ``---`` line.
+
+    Raises
+    ------
+    InvalidFileError
+        If the front matter is missing, not closed, not YAML, not a mapping, lacks a
+        key that is not optional, or has a key not in ``field_names``.
+    """
     front_matter, markdown = _split_front_matter(text)
     try:
         fields = yaml.safe_load(front_matter)
     except (yaml.YAMLError, ValueError) as e:
         # Building a date or time that does not exist (due: 2026-11-31) raises ValueError.
-        raise _InvalidTaskError(f"front matter の YAML を読めません: {e}") from None
+        raise InvalidFileError(f"front matter の YAML を読めません: {e}") from None
     if not isinstance(fields, dict):
-        raise _InvalidTaskError("front matter がキーと値の組ではありません")
-    missing = [k for k in FIELD_NAMES if k not in fields and k not in _OPTIONAL_FIELD_NAMES]
+        raise InvalidFileError("front matter がキーと値の組ではありません")
+    missing = [k for k in field_names if k not in fields and k not in optional]
     if missing:
-        raise _InvalidTaskError(f"front matter にキーがありません: {', '.join(missing)}")
-    unknown = [str(k) for k in fields if k not in FIELD_NAMES]
+        raise InvalidFileError(f"front matter にキーがありません: {', '.join(missing)}")
+    unknown = [str(k) for k in fields if k not in field_names]
     if unknown:
-        raise _InvalidTaskError(f"front matter に未知のキーがあります: {', '.join(unknown)}")
-    return Task(
-        id=task_id,
-        title=_one_line(fields, "title"),
-        status=_choice(fields, "status", STATUSES),
-        kind=_choice(fields, "kind", KINDS),
-        assignee=_one_line(fields, "assignee"),
-        bucket=_bucket(fields.get("bucket")),
-        due=_due(fields["due"]),
-        depends_on=_depends_on(fields["depends_on"]),
-        labels=_labels(fields.get("labels", [])),
-        links=_links(fields.get("links", [])),
-        created=_created(fields["created"]),
-        markdown=markdown,
-    )
+        raise InvalidFileError(f"front matter に未知のキーがあります: {', '.join(unknown)}")
+    return fields, markdown
 
 
 def _split_front_matter(text: str) -> tuple[str, str]:
-    """Split a task file into the front matter and the Markdown after it."""
+    """Split a file into the front matter and the Markdown after it."""
     lines = text.split("\n")
     if lines[0] != FRONT_MATTER_FENCE:
-        raise _InvalidTaskError("front matter（先頭の ---）がありません")
+        raise InvalidFileError("front matter（先頭の ---）がありません")
     for i, line in enumerate(lines[1:], start=1):
         if line == FRONT_MATTER_FENCE:
             return "\n".join(lines[1:i]), "\n".join(lines[i + 1 :])
-    raise _InvalidTaskError("front matter が閉じていません（2 つ目の --- がありません）")
+    raise InvalidFileError("front matter が閉じていません（2 つ目の --- がありません）")
 
 
-def _one_line(fields: dict, key: str) -> str:
-    """Return a non-empty one-line string field."""
+def one_line_field(fields: dict, key: str) -> str:
+    """Return a field whose value must be a non-empty one-line string.
+
+    Parameters
+    ----------
+    fields : dict
+        The front matter's keys and values.
+    key : str
+        The field's key.
+
+    Returns
+    -------
+    str
+        The value as written.
+
+    Raises
+    ------
+    InvalidFileError
+        If the value is not a string, is empty after stripping, or holds a line break.
+    """
     value = fields[key]
     if not isinstance(value, str) or not value.strip() or "\n" in value:
-        raise _InvalidTaskError(f"{key} は空でない 1 行の文字列にしてください: {value!r}")
+        raise InvalidFileError(f"{key} は空でない 1 行の文字列にしてください: {value!r}")
     return value
 
 
@@ -662,7 +737,7 @@ def _choice(fields: dict, key: str, choices: tuple[str, ...]) -> str:
     """Return a field whose value must be one of ``choices``."""
     value = fields[key]
     if value not in choices:
-        raise _InvalidTaskError(f"{key} は {', '.join(choices)} のどれかにしてください: {value!r}")
+        raise InvalidFileError(f"{key} は {', '.join(choices)} のどれかにしてください: {value!r}")
     return value
 
 
@@ -671,16 +746,32 @@ def _due(value: object) -> date | None:
     if value is None:
         return None
     if isinstance(value, datetime) or not isinstance(value, date):
-        raise _InvalidTaskError(f"due は日付（YYYY-MM-DD）か null にしてください: {value!r}")
+        raise InvalidFileError(f"due は日付（YYYY-MM-DD）か null にしてください: {value!r}")
     return value
 
 
-def _bucket(value: object) -> str | None:
-    """Return the ``bucket`` field: None, or a name that ``check_bucket`` keeps as it is."""
+def bucket_field(value: object) -> str | None:
+    """Return the ``bucket`` field: None, or a name that ``check_bucket`` keeps as it is.
+
+    Parameters
+    ----------
+    value : object
+        The value read.
+
+    Returns
+    -------
+    str or None
+        The name, or None for none.
+
+    Raises
+    ------
+    InvalidFileError
+        If the value is neither None nor such a name.
+    """
     if value is None:
         return None
     if not isinstance(value, str) or not _is_bucket_as_written(value):
-        raise _InvalidTaskError(f"bucket は「,」と改行を含まず「.」「..」「None」でない空でない文字列か null にしてください: {value!r}")
+        raise InvalidFileError(f"bucket は「,」と改行を含まず「.」「..」「None」でない空でない文字列か null にしてください: {value!r}")
     return value
 
 
@@ -695,14 +786,30 @@ def _is_bucket_as_written(value: str) -> bool:
 def _depends_on(value: object) -> tuple[int, ...]:
     """Return the ``depends_on`` field: a list of integers."""
     if not isinstance(value, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in value):
-        raise _InvalidTaskError(f"depends_on は整数のリストにしてください: {value!r}")
+        raise InvalidFileError(f"depends_on は整数のリストにしてください: {value!r}")
     return tuple(value)
 
 
-def _labels(value: object) -> tuple[str, ...]:
-    """Return the ``labels`` field: a list of distinct names that ``check_label`` keeps as they are."""
+def labels_field(value: object) -> tuple[str, ...]:
+    """Return the ``labels`` field: a list of distinct names that ``check_label`` keeps as they are.
+
+    Parameters
+    ----------
+    value : object
+        The value read.
+
+    Returns
+    -------
+    tuple of str
+        The names in their order.
+
+    Raises
+    ------
+    InvalidFileError
+        If the value is not such a list.
+    """
     if not isinstance(value, list) or not all(is_label_as_written(v) for v in value) or len(set(value)) != len(value):
-        raise _InvalidTaskError(f"labels は「,」と改行を含まず「.」「..」でない空でない文字列のリスト（重複なし）にしてください: {value!r}")
+        raise InvalidFileError(f"labels は「,」と改行を含まず「.」「..」でない空でない文字列のリスト（重複なし）にしてください: {value!r}")
     return tuple(value)
 
 
@@ -727,11 +834,27 @@ def is_label_as_written(value: object) -> bool:
         return False
 
 
-def _links(value: object) -> tuple[Link, ...]:
-    """Return the ``links`` field, as ``links_as_written`` reads it."""
+def links_field(value: object) -> tuple[Link, ...]:
+    """Return the ``links`` field, as ``links_as_written`` reads it.
+
+    Parameters
+    ----------
+    value : object
+        The value read.
+
+    Returns
+    -------
+    tuple of Link
+        The links in their order.
+
+    Raises
+    ------
+    InvalidFileError
+        If ``links_as_written`` returns None for it.
+    """
     links = links_as_written(value)
     if links is None:
-        raise _InvalidTaskError(f"{LINKS_RULE}: {value!r}")
+        raise InvalidFileError(f"{LINKS_RULE}: {value!r}")
     return links
 
 
@@ -773,8 +896,24 @@ def _link(value: object) -> Link | None:
         return None
 
 
-def _created(value: object) -> str:
-    """Return the ``created`` field as an ISO 8601 string, whether YAML made it a datetime or not."""
+def created_field(value: object) -> str:
+    """Return the ``created`` field as an ISO 8601 string, whether YAML made it a datetime or not.
+
+    Parameters
+    ----------
+    value : object
+        The value read.
+
+    Returns
+    -------
+    str
+        The time as an ISO 8601 string.
+
+    Raises
+    ------
+    InvalidFileError
+        If the value is not a time with a time zone.
+    """
     parsed = value
     if isinstance(value, str):
         try:
@@ -782,5 +921,5 @@ def _created(value: object) -> str:
         except ValueError:
             parsed = None
     if not isinstance(parsed, datetime) or parsed.tzinfo is None:
-        raise _InvalidTaskError(f"created はタイムゾーン付きの ISO 8601 の日時にしてください: {value!r}")
+        raise InvalidFileError(f"created はタイムゾーン付きの ISO 8601 の日時にしてください: {value!r}")
     return value if isinstance(value, str) else parsed.isoformat()

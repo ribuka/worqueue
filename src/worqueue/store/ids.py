@@ -1,5 +1,6 @@
 """Allocating task IDs (``next_id``) so that an ID is never reused."""
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from worqueue.store.atomic import write_text_atomic
@@ -28,18 +29,7 @@ def next_id(data: Path) -> int:
     WorqueueError
         If ``next_id`` does not hold a positive integer.
     """
-    after_tasks = max(task_ids(data), default=0) + 1
-    path = data / NEXT_ID_FILE
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return after_tasks
-    except UnicodeDecodeError:
-        raise WorqueueError(f"{NEXT_ID_FILE}: UTF-8 として読めません") from None
-    value = text.strip()
-    if not value.isdigit() or int(value) < 1:
-        raise WorqueueError(f"{NEXT_ID_FILE} が 1 以上の整数ではありません: {value!r}")
-    return max(after_tasks, int(value))
+    return _next(data, NEXT_ID_FILE, task_ids(data))
 
 
 def write_next_id(data: Path, value: int) -> Path:
@@ -57,6 +47,27 @@ def write_next_id(data: Path, value: int) -> Path:
     Path
         The file written.
     """
-    path = data / NEXT_ID_FILE
+    return _write(data, NEXT_ID_FILE, value)
+
+
+def _next(data: Path, file_name: str, ids: Iterable[int]) -> int:
+    """Return the larger of the value in ``data/<file_name>`` and the largest of ``ids`` plus one (1 for neither)."""
+    after_files = max(ids, default=0) + 1
+    path = data / file_name
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return after_files
+    except UnicodeDecodeError:
+        raise WorqueueError(f"{file_name}: UTF-8 として読めません") from None
+    value = text.strip()
+    if not value.isdigit() or int(value) < 1:
+        raise WorqueueError(f"{file_name} が 1 以上の整数ではありません: {value!r}")
+    return max(after_files, int(value))
+
+
+def _write(data: Path, file_name: str, value: int) -> Path:
+    """Write ``value`` and a newline to ``data/<file_name>``."""
+    path = data / file_name
     write_text_atomic(path, f"{value}\n")
     return path
