@@ -15,6 +15,7 @@
       <button id="view-list" type="button" aria-pressed="true">一覧</button>
       <button id="view-board" type="button" aria-pressed="false">かんばん</button>
       <button id="view-graph" type="button" aria-pressed="false">図</button>
+      <button id="view-links" type="button" aria-pressed="false">リンク</button>
     </nav>
     <span id="count" class="muted"></span>
     <button id="add-button" type="button" class="primary">追加</button>
@@ -110,6 +111,33 @@
       <div class="graph-cycles"></div>
       <div class="graph-scroll"></div>
       <p class="graph-empty muted" hidden>キューは空です</p>
+    </section>
+
+    <section id="links" class="links-view" hidden>
+      <details id="links-labels" class="links-section" open>
+        <summary>Label related（<span class="links-count">0</span>）</summary>
+        <div class="links-items"></div>
+        <p class="links-empty muted" hidden></p>
+      </details>
+      <details id="links-jobs" class="links-section" open>
+        <summary>Job related</summary>
+        <details id="links-open" class="links-section" open>
+          <summary>Open（<span class="links-count">0</span>）</summary>
+          <div class="links-items"></div>
+          <p class="links-empty muted" hidden></p>
+        </details>
+        <details id="links-closed" class="links-section" open>
+          <summary>Closed（<span class="links-count">0</span>）</summary>
+          <div class="links-items"></div>
+          <p class="links-empty muted" hidden></p>
+          <nav class="pager" aria-label="閉じたタスクのページ" hidden>
+            <button class="pager-prev" type="button">前へ</button>
+            <span class="pager-range"></span>
+            <button class="pager-next" type="button">次へ</button>
+          </nav>
+          <button type="button" class="links-closed-more" hidden></button>
+        </details>
+      </details>
     </section>
 
     <aside id="detail" class="detail" hidden>

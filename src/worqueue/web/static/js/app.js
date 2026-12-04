@@ -13,6 +13,7 @@ import {
   getSuggest,
   moveTask,
   openLabelLink,
+  openLink as openTaskLink,
 } from "./api.js";
 import { scrollWhileDragging } from "./autoscroll.js";
 import { createBoard } from "./board.js";
@@ -30,10 +31,12 @@ import {
   settingsHash,
   toggleAssignee,
   toggleLabel,
+  withConditions,
   withLabel,
 } from "./filter.js";
 import { createGraph } from "./graph.js";
 import { withLabelColors } from "./labels.js";
+import { createLinksView } from "./linksview.js";
 import { closeMenusOutside } from "./menu.js";
 import { renderQueue } from "./queue.js";
 import { watchServerStatus } from "./serverstatus.js";
@@ -105,10 +108,10 @@ function filterByLabel(name) {
 
 // The views and their buttons. The graph does not narrow by the filter: it hides the filter bar. The settings
 // (opened from the top bar's ⚙, without a button among these) hide the filter bar and the top bar's 追加.
-const VIEWS = { list: "view-list", board: "view-board", graph: "view-graph" };
+const VIEWS = { list: "view-list", board: "view-board", graph: "view-graph", links: "view-links" };
 
-// Returns whether the view narrows by the filter (the list and the board).
-const filtersView = () => view === "list" || view === "board";
+// Returns whether the view narrows by the filter (the list, the board, and the links).
+const filtersView = () => view === "list" || view === "board" || view === "links";
 
 // Returns the filter the view narrows by: none on the graph and the settings, which keeps the filter of the hash
 // for the others.
@@ -117,8 +120,9 @@ const viewFilter = () => (filtersView() ? filter : NO_FILTER);
 // Returns the tasks of the queue that match the filter of the view.
 const shownTasks = () => queue.tasks.filter((task) => matches(task, viewFilter()));
 
-// Returns whether the list shows the closed tasks (the filter's status is one of theirs) instead of the queue.
-const listsClosed = () => view === "list" && isClosedFilter(filter);
+// Returns whether the view shows the closed tasks of the hash's page (the filter's status is one of theirs): the list
+// instead of the queue, the links only theirs.
+const pagesClosed = () => (view === "list" || view === "links") && isClosedFilter(filter);
 
 // Returns how many tasks of each status match the filter but its status: the open ones counted in the queue, the
 // closed ones as GET /api/closed counted them.
@@ -131,11 +135,21 @@ function statusCounts() {
   return counts;
 }
 
-// Draws the filter bar, with the assignees of the queue to choose from, and the links of its label below it.
+// Draws the filter bar, with the assignees of the queue to choose from, and the links of its label below it (not on
+// the links, whose Label related has them).
 function drawFilters() {
   const assignees = [...new Set(queue.tasks.map((task) => task.assignee))];
   filterBar.render(filter, { labels, assignees, counts: statusCounts() });
-  drawLabelLinks(document.getElementById("label-links"), viewFilter(), labels, openLink);
+  drawLabelLinks(document.getElementById("label-links"), view === "links" ? NO_FILTER : viewFilter(), labels, openLink);
+}
+
+// Opens a local link of a task with the version of its file as drawn; nothing is written, so the page is not read
+// again.
+function openTaskLinkOf(id, version, index, action) {
+  openTaskLink(id, version, index, action).then(
+    () => showError(null),
+    (error) => showError(error.message),
+  );
 }
 
 // Opens a local link of a label (in labels.yml as read last); nothing is written, so the page is not read again.
@@ -149,7 +163,7 @@ function openLink(name, index, action) {
 // Draws the list (the queue, or the closed tasks read last when the filter's status is one of theirs) with the top
 // bar, and the filter bar.
 function drawList() {
-  if (listsClosed()) drawClosed();
+  if (pagesClosed()) drawClosed();
   else drawQueue();
   drawFilters();
 }
@@ -202,7 +216,10 @@ function openSuggested(id) {
     return;
   }
   // The row or card of the task, when the view draws the open tasks (none on the graph and the closed tasks' list).
-  const selector = { list: listsClosed() ? null : `#queue > li[data-id="${id}"]`, board: `.card[data-id="${id}"]` }[view];
+  const selector = {
+    list: pagesClosed() ? null : `#queue > li[data-id="${id}"]`,
+    board: `.card[data-id="${id}"]`,
+  }[view];
   if (selector) document.querySelector(selector)?.scrollIntoView({ block: "center" });
   openDetail(id);
 }
@@ -212,6 +229,11 @@ function openSuggested(id) {
 function pressCondition(change) {
   if (filtersView()) go({ filter: change(filter) });
   else pressView("list", () => hashOf("list", change(filter)));
+}
+
+// Draws the links from the queue, the closed tasks, and the labels read last, when the view shows them.
+function drawLinks() {
+  if (view === "links") linksView.render({ filter, queue, closed, labels });
 }
 
 // Draws the board from the queue and the closed tasks read last.
@@ -238,6 +260,7 @@ async function loadLabels() {
   ({ labels, version: labelsVersion } = answer);
   drawFilters();
   drawSidebar();
+  drawLinks();
 }
 
 // Reads the suggestions; returns {reasons} (see reasonsById), or {error} when they could not be read.
@@ -248,10 +271,10 @@ function readSuggestions() {
   );
 }
 
-// Reads what the current view shows (the queue with its suggestions; on the list and the board the closed tasks
-// that match the filter, of the filter's page when the list shows them and of the first page otherwise; and on the
-// graph its tasks) and draws it. Only the latest read is kept: one started for an earlier view or filter, answered
-// after a later one, is dropped, so the page never shows tasks of a filter it no longer has.
+// Reads what the current view shows (the queue with its suggestions; on the list, the board, and the links the closed
+// tasks that match the filter, of the filter's page when the list or the links show them by pages and of the first
+// page otherwise; and on the graph its tasks) and draws it. Only the latest read is kept: one started for an earlier
+// view or filter, answered after a later one, is dropped, so the page never shows tasks of a filter it no longer has.
 // When only the suggestions fail, the queue is drawn without them and their error is shown, unless the bar
 // already shows another error (such as that of the write this read follows), which is kept.
 async function loadView() {
@@ -259,7 +282,7 @@ async function loadView() {
   const onGraph = view === "graph";
   const [queueRead, closedRead, suggestRead, graphRead] = await Promise.all([
     getQueue(),
-    filtersView() ? getClosed(filter, listsClosed() ? (filter.page ?? 1) : 1) : null,
+    filtersView() ? getClosed(filter, pagesClosed() ? (filter.page ?? 1) : 1) : null,
     readSuggestions(),
     onGraph ? getGraph() : null,
   ]);
@@ -272,6 +295,7 @@ async function loadView() {
   drawSidebar();
   if (onGraph) graph.render(graphRead);
   if (view === "board") drawBoard();
+  drawLinks();
 }
 
 // Reads the current view (and the settings when they are shown) and the labels again, and the open task by
@@ -315,8 +339,8 @@ function writeDrop(id, action, drawn) {
   return run(() => editTask(id, { version, status: action.status }));
 }
 
-// Shows the view and the filter the URL's hash names (the board for #kanban, the graph for #graph, the settings
-// for #settings, the list otherwise) and reads it; the settings read their labels each time.
+// Shows the view and the filter the URL's hash names (the board for #kanban, the graph for #graph, the links for
+// #links, the settings for #settings, the list otherwise) and reads it; the settings read their labels each time.
 function showView() {
   ({ view, filter, edit } = parseHash(location.hash));
   for (const [name, button] of Object.entries(VIEWS)) {
@@ -333,6 +357,7 @@ function showView() {
   document.getElementById("add-button").hidden = view === "settings";
   drawFilters();
   drawSidebar();
+  drawLinks();
   loadView().catch((error) => showError(error.message));
   if (view === "settings") settings.show(edit).catch((error) => showError(error.message));
   shownUrl = location.href;
@@ -388,6 +413,15 @@ const closedList = createClosedList(document.getElementById("queue"), document.g
   onPage: (page) => go({ filter: { ...filter, page: page > 1 ? page : null } }),
 });
 const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail });
+const linksView = createLinksView(document.getElementById("links"), {
+  onOpen: openDetail,
+  onLabel: filterByLabel,
+  onEditLabel: (name) => pressView("settings", () => settingsHash(name)),
+  onOpenTaskLink: openTaskLinkOf,
+  onOpenLabelLink: openLink,
+  onPage: (page) => go({ filter: { ...filter, page: page > 1 ? page : null } }),
+  onMoreClosed: () => go({ filter: withConditions(filter, { status: "closed" }) }),
+});
 const filterBar = createFilterBar(document.getElementById("filters"), (next) => go({ filter: next }));
 const settings = createSettings(document.getElementById("settings"), { run, showError });
 const sidebar = createSidebar(document.getElementById("sidebar"), {
