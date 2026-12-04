@@ -97,10 +97,21 @@
     </section>
 
     <section id="board" class="board" hidden>
-      <div class="column" data-status="todo"><h2>todo <span class="column-count"></span></h2><div class="cards"></div></div>
-      <div class="column" data-status="doing"><h2>doing <span class="column-count"></span></h2><div class="cards"></div></div>
-      <div class="column" data-status="waiting"><h2>waiting <span class="column-count"></span></h2><div class="cards"></div></div>
-      <div class="column" data-status="closed"><h2>closed <span class="column-count"></span></h2><div class="cards"></div><p class="more muted" hidden></p></div>
+      <div class="board-options">
+        <div id="board-columns-choice" class="segmented" role="group" aria-label="列">
+          列:
+          <button type="button" data-columns="status" aria-pressed="true">状態</button>
+          <button type="button" data-columns="bucket" aria-pressed="false">バケット</button>
+          <button type="button" data-columns="assignee" aria-pressed="false">担当</button>
+        </div>
+      </div>
+      <div class="board-columns" data-columns="status">
+        <div class="column" data-status="todo"><h2>todo <span class="column-count"></span></h2><div class="cards"></div></div>
+        <div class="column" data-status="doing"><h2>doing <span class="column-count"></span></h2><div class="cards"></div></div>
+        <div class="column" data-status="waiting"><h2>waiting <span class="column-count"></span></h2><div class="cards"></div></div>
+        <div class="column" data-status="closed"><h2>closed <span class="column-count"></span></h2><div class="cards"></div><p class="more muted" hidden></p></div>
+        <p class="board-empty muted" hidden>キューは空です</p>
+      </div>
     </section>
 
     <section id="settings" class="settings" hidden>

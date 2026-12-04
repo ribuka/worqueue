@@ -1,14 +1,15 @@
-// Draws the kanban board (one column per open status and one of the closed tasks) and turns drops of a card into a
-// write: a move in the queue within a column, a status change between the open columns or out of the closed one
-// (reopening), or done.
+// Draws the kanban board with the columns chosen above it: one column per open status and one of the closed tasks, or
+// one per value of a field (see groupboard.js). Turns drops of a card on a status column into a write: a move in the
+// queue within a column, a status change between the open columns or out of the closed one (reopening), or done.
 
-import { keepDragsOffControls } from "./drag.js";
+import { card, metaFields } from "./boardcard.js";
+import { createColumnsChoice } from "./boardchoice.js";
+import { wireColumnDrop } from "./columndrop.js";
 import { showsStatus } from "./filter.js";
-import { labelChips } from "./labels.js";
-import { kindLabel, moveTarget } from "./queue.js";
-import { closedName, isClosed, statusMark } from "./status.js";
-import { suggestLine, suggestText } from "./suggest.js";
-import { taskMenu } from "./taskmenu.js";
+import { createGroupColumns } from "./groupboard.js";
+import { moveTarget } from "./queue.js";
+import { isClosed } from "./status.js";
+import { suggestText } from "./suggest.js";
 
 // The `data-status` of the column of the closed tasks.
 const CLOSED = "closed";
@@ -27,53 +28,67 @@ export function dropAction(board, draggedId, status, place) {
   return before === undefined ? null : { kind: "move", before };
 }
 
-// Wires the board's columns once and returns {render(board)}. `board` is what was read for one drawing:
-// {tasks, shown, status, closed, closedTotal, queueVersion, taskVersions, reasons}: `shown` the tasks of the queue
-// that match the filter, `status` the filter's status (the columns shown: see showsStatus), `closed` the closed
-// tasks shown and `closedTotal` how many match, `reasons` the suggestions (a Map of reasonsById), shown on the cards
-// of the open columns. `onOpen(id)` runs on a click of a card, `onDrop(id, action, board)` on a drop that writes (see
-// dropAction), with the board drawn when it was dropped, so the write carries the versions of the files as the
+// Wires the board once and returns {render(board), columns()}: `columns()` is the kind of the columns chosen above the
+// board ("status", "bucket", or "assignee"; see createColumnsChoice), and `onColumns()` runs when another is chosen.
+// `board` is what was read for one drawing: {columns, tasks, shown, filter, closed, closedTotal, groups, queueVersion,
+// taskVersions, reasons}: `columns` the kind of the columns it was read for, `shown` the tasks of the queue that match
+// the filter, `filter` the filter (its status decides the status columns shown: see showsStatus), `closed` the closed
+// tasks shown in the closed column and `closedTotal` how many match, `groups` those of the value columns (see
+// createGroupColumns), `reasons` the suggestions (a Map of reasonsById), shown on the cards of the open tasks.
+// `onOpen(id)` runs on a click of a card, `onDrop(id, action, board)` on a drop that writes (see dropAction and
+// groupDropAction), with the board drawn when it was dropped, so the write carries the versions of the files as the
 // cards show them. `onLabel(name)` runs on a click of a chip, `onBase(id)` on このタスクをもとに作る of a card's ⋯ menu.
-export function createBoard(root, { onDrop, ...handlers }) {
-  let current = {
-    tasks: [],
-    shown: [],
-    status: null,
-    closed: [],
-    closedTotal: 0,
-    queueVersion: "none",
-    taskVersions: {},
-    reasons: new Map(),
-  };
-  const columns = [...root.querySelectorAll(".column")];
+export function createBoard(root, { onDrop, onColumns, ...handlers }) {
+  const choice = createColumnsChoice(root.querySelector("#board-columns-choice"), onColumns);
+  const container = root.querySelector(".board-columns");
+  const statusColumns = createStatusColumns(container, { onDrop, ...handlers });
+  const groupColumns = createGroupColumns(container, root.querySelector(".board-empty"), { onDrop, ...handlers });
+
+  function render(board) {
+    container.dataset.columns = board.columns;
+    if (board.columns === "status") {
+      groupColumns.clear();
+      statusColumns.render(board);
+    } else {
+      statusColumns.hide();
+      groupColumns.render(board);
+    }
+  }
+
+  return { render, columns: choice.kind };
+}
+
+// Wires the status columns of `container` once and returns {render(board), hide()} (see createBoard).
+function createStatusColumns(container, { onDrop, ...handlers }) {
+  let current = { tasks: [], shown: [], closed: [] };
+  const columns = [...container.querySelectorAll(".column[data-status]")];
 
   for (const column of columns) {
     const status = column.dataset.status;
-    column.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      showDropLine(column, placeOf(column, event));
-    });
-    column.addEventListener("dragleave", (event) => {
-      if (!column.contains(event.relatedTarget)) clearDropLine(column);
-    });
-    column.addEventListener("drop", (event) => {
-      event.preventDefault();
-      clearDropLine(column);
-      const dragged = Number(event.dataTransfer.getData("text/plain"));
-      const action = dropAction(current, dragged, status, placeOf(column, event));
+    wireColumnDrop(column, allCards, (dragged, place) => {
+      const action = dropAction(current, dragged, status, place);
       if (action !== null) onDrop(dragged, action, current);
     });
+  }
+
+  // Hides the columns with their cards taken out, so that a card of the board found by its ID is one shown.
+  function hide() {
+    for (const column of columns) {
+      column.hidden = true;
+      column.querySelector(".cards").replaceChildren();
+    }
   }
 
   function render(board) {
     current = board;
     for (const column of columns) {
       const status = column.dataset.status;
-      column.hidden = !showsStatus(board.status, status);
+      column.hidden = !showsStatus(board.filter.status, status);
       const tasks = status === CLOSED ? board.closed : board.shown.filter((t) => t.status === status);
       column.querySelector(".column-count").textContent = String(status === CLOSED ? board.closedTotal : tasks.length);
       const suggestion = (task) => (status === CLOSED ? null : suggestText(task, board.reasons));
-      column.querySelector(".cards").replaceChildren(...tasks.map((task) => card(task, suggestion(task), handlers)));
+      const cards = tasks.map((task) => card(task, metaFields(task), suggestion(task), handlers));
+      column.querySelector(".cards").replaceChildren(...cards);
       const more = column.querySelector(".more");
       if (more !== null) {
         const hidden = board.closedTotal - board.closed.length;
@@ -83,68 +98,10 @@ export function createBoard(root, { onDrop, ...handlers }) {
     }
   }
 
-  return { render };
+  return { render, hide };
 }
 
-// Returns one card: its fields (a closed one with its mark) and label chips, the ⋯ menu at its top right, the line of
-// `suggestion` (none for null), its click, and its drag.
-function card(task, suggestion, { onOpen, onLabel, onBase }) {
-  const div = document.createElement("div");
-  div.className = "card";
-  div.dataset.id = String(task.id);
-  div.draggable = true;
-  const head = document.createElement("div");
-  head.className = "card-head muted";
-  if (isClosed(task.status)) head.append(closedMark(task.status), " ");
-  head.append(task.position === null ? String(task.id) : `#${task.position}  ${task.id}`);
-  const title = document.createElement("div");
-  title.className = "card-title";
-  title.textContent = task.title;
-  const meta = document.createElement("div");
-  meta.className = "card-meta muted";
-  meta.textContent = [kindLabel(task.kind), task.bucket, task.assignee, task.due].filter((v) => v !== null).join(" · ");
-  div.append(head, title, labelChips(task.labels, onLabel), meta, taskMenu(() => onBase(task.id)));
-  if (suggestion !== null) div.append(suggestLine("card-suggest", suggestion));
-  div.addEventListener("click", () => onOpen(task.id));
-  keepDragsOffControls(div);
-  div.addEventListener("dragstart", (event) => {
-    event.dataTransfer.setData("text/plain", String(task.id));
-    event.dataTransfer.effectAllowed = "move";
-  });
-  return div;
-}
-
-// Returns the mark of how a closed task ended (✓ for done, ⊘ for canceled), named by its word (完了, 中止) in its
-// `title` and `aria-label`.
-function closedMark(status) {
-  const span = document.createElement("span");
-  span.className = `card-state status-${status}`;
-  span.textContent = statusMark(status);
-  span.title = closedName(status);
-  span.setAttribute("aria-label", closedName(status));
-  return span;
-}
-
-// Returns the index in the column before which a drop at the pointer goes: the number of cards whose middle is above it.
-function placeOf(column, event) {
-  const cards = [...column.querySelectorAll(".card")];
-  return cards.filter((c) => {
-    const rect = c.getBoundingClientRect();
-    return rect.top + rect.height / 2 < event.clientY;
-  }).length;
-}
-
-// Marks the column as the drop target, with a line before the card at `place` (or after the last card).
-function showDropLine(column, place) {
-  clearDropLine(column);
-  column.classList.add("drop-target");
-  const cards = column.querySelectorAll(".card");
-  if (place < cards.length) cards[place].classList.add("drop-before");
-  else if (cards.length > 0) cards[cards.length - 1].classList.add("drop-after");
-}
-
-// Removes the marks of showDropLine.
-function clearDropLine(column) {
-  column.classList.remove("drop-target");
-  for (const c of column.querySelectorAll(".drop-before, .drop-after")) c.classList.remove("drop-before", "drop-after");
+// Returns every card of a column, from the top.
+function allCards(column) {
+  return [...column.querySelectorAll(".card")];
 }

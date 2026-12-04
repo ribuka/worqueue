@@ -1800,7 +1800,8 @@ button.primary:hover {
   margin: 0;
 }
 
-.views button[aria-pressed="true"] {
+.views button[aria-pressed="true"],
+.segmented button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
   color: white;
@@ -1809,11 +1810,58 @@ button.primary:hover {
 .board {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* A row of buttons that chooses one of them (aria-pressed), with its name before them. */
+.segmented {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.board-columns {
   display: grid;
   /* One track per column shown: with a status filter, its column takes the width. */
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 12px;
+}
+
+/* The columns of a bucket or an assignee keep a width to read; when they do not fit, they scroll sideways inside the
+   board, not the page. */
+.board-columns:not([data-columns="status"]) {
+  grid-auto-columns: minmax(240px, 1fr);
+  overflow-x: auto;
+}
+
+.board-empty {
+  margin: 0;
+}
+
+/* The accordion of a value column's closed tasks, at its end. */
+.column-closed {
+  margin-top: 8px;
+}
+
+.column-closed > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.column-closed > .cards {
+  margin-top: 6px;
 }
 
 .column {
@@ -1871,7 +1919,8 @@ button.primary:hover {
 }
 
 /* A closed card is faded, but not its ⋯ menu, whose items stay readable. */
-.column[data-status="closed"] .card > :not(.task-menu) {
+.column[data-status="closed"] .card > :not(.task-menu),
+.column[data-group] .card-closed > :not(.task-menu) {
   opacity: 0.7;
 }
 

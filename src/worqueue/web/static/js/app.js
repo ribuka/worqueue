@@ -7,6 +7,7 @@ import {
   closeTask,
   editTask,
   getClosed,
+  getClosedGroups,
   getGraph,
   getLabels,
   getQueue,
@@ -27,6 +28,7 @@ import {
   isClosedFilter,
   isFiltered,
   matches,
+  NO_BUCKET,
   NO_FILTER,
   parseHash,
   settingsHash,
@@ -60,6 +62,10 @@ let labelsVersion = "none";
 let queue = { tasks: [], version: "none", taskVersions: {} };
 // The page of the closed tasks read last (see getClosed), with its versions as taskVersions.
 let closed = { tasks: [], total: 0, counts: { done: 0, canceled: 0 }, page: 1, per_page: 1, taskVersions: {} };
+// The closed tasks of the board's value columns read last (see getClosedGroups), with their versions as taskVersions;
+// no groups when they were not read.
+const NO_GROUPS = { groups: [], taskVersions: {} };
+let closedGroups = NO_GROUPS;
 // The reasons of the suggestions by task ID (see reasonsById), read with the queue; null when they could not be read.
 let reasons = null;
 // Counts the reads of the view: only the latest one is drawn (see loadView).
@@ -238,19 +244,30 @@ function drawLinks() {
   if (view === "links") linksView.render({ filter, queue, closed, labels });
 }
 
-// Draws the board from the queue and the closed tasks read last.
-function drawBoard() {
+// Draws the board with the columns of `columns` (the kind they were read for) from the queue, the closed tasks, and
+// the closed tasks of the value columns read last. The value null of the groups (no bucket) is NO_BUCKET there.
+function drawBoard(columns) {
+  const groups = closedGroups.groups.map((group) => [
+    group.value ?? NO_BUCKET,
+    { total: group.total, tasks: group.tasks.slice(0, BOARD_CLOSED_SHOWN) },
+  ]);
   board.render({
+    columns,
     tasks: queue.tasks,
     shown: shownTasks(),
-    status: filter.status,
+    filter,
     closed: closed.tasks.slice(0, BOARD_CLOSED_SHOWN),
     closedTotal: closed.total,
+    groups: new Map(groups),
     queueVersion: queue.version,
-    taskVersions: { ...closed.taskVersions, ...queue.taskVersions },
+    taskVersions: { ...closed.taskVersions, ...closedGroups.taskVersions, ...queue.taskVersions },
     reasons: reasons ?? new Map(),
   });
 }
+
+// Returns whether the board of the columns `columns` shows the closed tasks of its value columns: by a bucket or an
+// assignee, unless the filter's status is an open one.
+const readsGroups = (columns) => columns !== "status" && !OPEN_STATUSES.includes(filter.status);
 
 // Reads the labels again, for the filter bar, the links of its label, and the colors of the chips (those drawn before
 // the labels were read, such as by a read of the view answered first, are painted again). Only the latest read is
@@ -275,28 +292,33 @@ function readSuggestions() {
 
 // Reads what the current view shows (the queue with its suggestions; on the list, the board, and the links the closed
 // tasks that match the filter, of the filter's page when the list or the links show them by pages and of the first
-// page otherwise; and on the graph its tasks) and draws it. Only the latest read is kept: one started for an earlier
+// page otherwise; on the board by a bucket or an assignee the closed tasks of its value columns (see readsGroups); and
+// on the graph its tasks) and draws it. Only the latest read is kept: one started for an earlier
 // view or filter, answered after a later one, is dropped, so the page never shows tasks of a filter it no longer has.
 // When only the suggestions fail, the queue is drawn without them and their error is shown, unless the bar
 // already shows another error (such as that of the write this read follows), which is kept.
 async function loadView() {
   const mine = ++viewReads;
   const onGraph = view === "graph";
-  const [queueRead, closedRead, suggestRead, graphRead] = await Promise.all([
+  // The kind of the board's columns this read is for: a later choice reads again.
+  const columns = board.columns();
+  const [queueRead, closedRead, suggestRead, graphRead, groupsRead] = await Promise.all([
     getQueue(),
     filtersView() ? getClosed(filter, pagesClosed() ? (filter.page ?? 1) : 1) : null,
     readSuggestions(),
     onGraph ? getGraph() : null,
+    view === "board" && readsGroups(columns) ? getClosedGroups(columns, filter) : null,
   ]);
   if (mine !== viewReads) return;
   queue = { tasks: queueRead.tasks, version: queueRead.version, taskVersions: queueRead.task_versions };
   if (closedRead !== null) closed = { ...closedRead, taskVersions: closedRead.task_versions };
+  closedGroups = groupsRead === null ? NO_GROUPS : { groups: groupsRead.groups, taskVersions: groupsRead.task_versions };
   reasons = suggestRead.reasons ?? null;
   if (suggestRead.error !== undefined && errorBar.hidden) showError(suggestRead.error.message);
   drawList();
   drawSidebar();
   if (onGraph) graph.render(graphRead);
-  if (view === "board") drawBoard();
+  if (view === "board") drawBoard(columns);
   drawLinks();
 }
 
@@ -338,6 +360,7 @@ function writeDrop(id, action, drawn) {
   if (action.kind === "move") return run(() => moveTask(id, drawn.queueVersion, action.before));
   const version = drawn.taskVersions[id] ?? "none";
   if (action.kind === "done") return run(() => closeTask(id, version, "done", ""));
+  if (action.kind === "field") return run(() => editTask(id, { version, [action.field]: action.value }));
   return run(() => editTask(id, { version, status: action.status }));
 }
 
@@ -407,6 +430,7 @@ const board = createBoard(document.getElementById("board"), {
   onBase: openDraft,
   onDrop: writeDrop,
   onLabel: filterByLabel,
+  onColumns: () => loadView().catch((error) => showError(error.message)),
 });
 const closedList = createClosedList(document.getElementById("queue"), document.getElementById("closed-pager"), {
   onOpen: openDetail,

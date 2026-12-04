@@ -3,7 +3,7 @@
 // localStorage.
 // It counts the whole queue whatever the filter; what a press does is left to the handlers app.js gives.
 
-import { bucketsOf, inBucket } from "./filter.js";
+import { assigneesOf, assigneeText, bucketsOf, inBucket } from "./filter.js";
 import { labelChip } from "./labels.js";
 import { ratioCounts, ratioText } from "./queue.js";
 import { reasonText } from "./suggest.js";
@@ -20,9 +20,6 @@ const REASON_HEADINGS = new Map([
   ["stale", "振ったまま更新がない"],
   ["blocking", "他が待っている"],
 ]);
-// The assignee of my own tasks, and how the sidebar names it.
-const ME = "me";
-const ME_TEXT = "自分";
 // The icons: « folds the sidebar, » opens it again (those of #detail-expand and #detail-collapse), the pencil edits.
 const FOLD_ICON = ["M12 4 8 8l4 4M7.5 4l-4 4 4 4"];
 const OPEN_ICON = ["M4 4l4 4-4 4M8.5 4l4 4-4 4"];
@@ -81,12 +78,6 @@ function groupSuggestions(tasks, reasons) {
     }
   }
   return [...groups.values()].filter((group) => group.items.length > 0);
-}
-
-// Returns the assignees of the tasks: me first, then the others in the order of sort() (that of the filter bar).
-function assigneesOf(tasks) {
-  const names = [...new Set(tasks.map((task) => task.assignee))].sort();
-  return names.includes(ME) ? [ME, ...names.filter((name) => name !== ME)] : names;
 }
 
 // Returns the row of one value of a condition (a bucket or an assignee): a button `data-<key>="<value>"`, pressed
@@ -197,7 +188,7 @@ export function createSidebar(root, { onTask, onBucket, onAssignee, onLabel, onE
       conditionRow({
         key: "assignee",
         value: name,
-        text: name === ME ? ME_TEXT : name,
+        text: assigneeText(name),
         tasks: tasks.filter((task) => task.assignee === name),
         reasons,
         pressed: filter.assignee === name,

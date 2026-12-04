@@ -1,6 +1,7 @@
-"""E2E tests of the scrolling while a row or a card is dragged: up near the top bar, down near the screen's bottom.
+"""E2E tests of the scrolling while a row or a card is dragged.
 
-Elsewhere it does not scroll.
+The page scrolls up near the top bar and down near the screen's bottom; the board's columns that do not fit
+scroll sideways near their ends. Elsewhere it does not scroll.
 
 Drags are Playwright's synthetic mouse operations; they do not go through the OS's drag and drop.
 """
@@ -120,3 +121,40 @@ def test_dragging_a_card_just_below_the_top_bar_scrolls_the_board_up(
     drag_to_y(page, page.locator(f'#board .card[data-id="{TASKS}"]'), bar_bottom(page) + 5)
     page.wait_for_function(f"window.scrollY < {start - 200}")
     page.mouse.up()
+
+
+def test_dragging_a_card_near_the_right_end_of_the_bucket_columns_scrolls_them_sideways(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Columns of 8 buckets scroll sideways inside the board, not the page; a card held near their right end scrolls them."""
+    for number in range(1, 9):
+        add_task(data, NewTask(title=f"タスク {number}", kind="implement", bucket=f"B{number}"), now)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.add_init_script("localStorage.setItem('worqueue.board.columns', 'bucket')")
+    page.goto(f"{server}#kanban")
+    expect(page.locator("#board .column[data-group]")).to_have_count(8)
+    columns = page.locator("#board .board-columns")
+    assert columns.evaluate("c => c.scrollWidth > c.clientWidth")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert columns.evaluate("c => c.scrollLeft") == 0
+    box = columns.bounding_box()
+    assert box is not None
+
+    drag_to_x(page, page.locator('#board .card[data-id="1"]'), box["x"] + box["width"] - BROWSER_EDGE)
+    page.wait_for_function("document.querySelector('#board .board-columns').scrollLeft > 200")
+    page.mouse.up()
+
+
+def drag_to_x(page: Page, source: Locator, x: float) -> None:
+    """Start dragging ``source`` and move the pointer to ``x`` (in the viewport) at its height, leaving the button pressed.
+
+    As in ``drag_to_y``, the last small move stays on the element under the pointer.
+    """
+    box = source.bounding_box()
+    assert box is not None
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(box["x"] + box["width"] / 2, y)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2 + 5, y)
+    page.mouse.move(x - 1, y, steps=5)
+    page.mouse.move(x, y)
