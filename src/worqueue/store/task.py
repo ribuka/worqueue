@@ -22,9 +22,11 @@ KINDS = ("manage", "implement")
 # The assignee of a task that is my own, not handed to a member.
 MY_ASSIGNEE = "me"
 HISTORY_HEADING = "## 履歴"
-FIELD_NAMES = ("title", "status", "kind", "assignee", "due", "depends_on", "labels", "links", "created")
-# Keys a task file may leave out, read as their empty value: files written before labels or links existed.
-_OPTIONAL_FIELD_NAMES = ("labels", "links")
+FIELD_NAMES = ("title", "status", "kind", "assignee", "bucket", "due", "depends_on", "labels", "links", "created")
+# Keys a task file may leave out, read as their empty value: files written before labels, links, or buckets existed.
+_OPTIONAL_FIELD_NAMES = ("bucket", "labels", "links")
+# The bucket name that stands for no bucket, in what is shown and in filters, so no bucket may have it.
+NO_BUCKET = "None"
 # How a web link starts, compared without case; any other link is a Windows absolute path.
 _WEB_PREFIXES = ("http://", "https://")
 FRONT_MATTER_FENCE = "---"
@@ -81,6 +83,8 @@ class Task:
         One of ``KINDS``.
     assignee : str
         ``me`` or a member's name.
+    bucket : str or None
+        The bucket's name as ``check_bucket`` returns it, or None for none.
     due : date or None
         Due date.
     depends_on : tuple of int
@@ -100,6 +104,7 @@ class Task:
     status: str
     kind: str
     assignee: str
+    bucket: str | None
     due: date | None
     depends_on: tuple[int, ...]
     labels: tuple[str, ...]
@@ -128,6 +133,7 @@ class Task:
             "status": self.status,
             "kind": self.kind,
             "assignee": self.assignee,
+            "bucket": self.bucket,
             "due": self.due.isoformat() if self.due else None,
             "depends_on": list(self.depends_on),
             "labels": list(self.labels),
@@ -163,6 +169,39 @@ def check_label(name: str) -> str:
         raise WorqueueError(f"ラベルに「,」は入れられません: {stripped}")
     if stripped in (".", ".."):
         raise WorqueueError(f"ラベルを「.」や「..」だけにはできません: {stripped}")
+    return stripped
+
+
+def check_bucket(name: str) -> str:
+    """Return a bucket name to write, stripped and checked.
+
+    Parameters
+    ----------
+    name : str
+        The name as given.
+
+    Returns
+    -------
+    str
+        ``name`` without surrounding whitespace.
+
+    Raises
+    ------
+    WorqueueError
+        If the stripped name is empty, holds a line break or ``,``, or is exactly
+        ``.``, ``..``, or ``None`` (case sensitive).
+    """
+    stripped = name.strip()
+    if not stripped:
+        raise WorqueueError("バケットが空です")
+    if _has_line_break(stripped):
+        raise WorqueueError("バケットに改行は入れられません")
+    if "," in stripped:
+        raise WorqueueError(f"バケットに「,」は入れられません: {stripped}")
+    if stripped in (".", ".."):
+        raise WorqueueError(f"バケットを「.」や「..」だけにはできません: {stripped}")
+    if stripped == NO_BUCKET:
+        raise WorqueueError(f"バケットを「{NO_BUCKET}」にはできません: {stripped}")
     return stripped
 
 
@@ -500,6 +539,7 @@ def write_task(data: Path, task: Task) -> Path:
         "status": task.status,
         "kind": task.kind,
         "assignee": task.assignee,
+        "bucket": task.bucket,
         "due": task.due,
         "depends_on": list(task.depends_on),
         "labels": list(task.labels),
@@ -589,6 +629,7 @@ def _parse_task(task_id: int, text: str) -> Task:
         status=_choice(fields, "status", STATUSES),
         kind=_choice(fields, "kind", KINDS),
         assignee=_one_line(fields, "assignee"),
+        bucket=_bucket(fields.get("bucket")),
         due=_due(fields["due"]),
         depends_on=_depends_on(fields["depends_on"]),
         labels=_labels(fields.get("labels", [])),
@@ -632,6 +673,23 @@ def _due(value: object) -> date | None:
     if isinstance(value, datetime) or not isinstance(value, date):
         raise _InvalidTaskError(f"due は日付（YYYY-MM-DD）か null にしてください: {value!r}")
     return value
+
+
+def _bucket(value: object) -> str | None:
+    """Return the ``bucket`` field: None, or a name that ``check_bucket`` keeps as it is."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _is_bucket_as_written(value):
+        raise _InvalidTaskError(f"bucket は「,」と改行を含まず「.」「..」「None」でない空でない文字列か null にしてください: {value!r}")
+    return value
+
+
+def _is_bucket_as_written(value: str) -> bool:
+    """Return whether ``check_bucket`` returns ``value`` unchanged."""
+    try:
+        return check_bucket(value) == value
+    except WorqueueError:
+        return False
 
 
 def _depends_on(value: object) -> tuple[int, ...]:

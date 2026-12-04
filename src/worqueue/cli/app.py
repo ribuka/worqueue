@@ -6,6 +6,7 @@ import sys
 
 from worqueue.cli import (
     add,
+    bucket,
     close,
     edit,
     label,
@@ -41,6 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
     edit.register(subparsers)
     close.register(subparsers)
     label.register(subparsers)
+    bucket.register(subparsers)
     suggest.register(subparsers)
     serve.register(subparsers)
     return parser

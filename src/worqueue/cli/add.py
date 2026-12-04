@@ -29,6 +29,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "--kind", choices=KINDS, help="manage（管理）か implement（実装）。--from が無ければ必須"
     )
     parser.add_argument("--assignee", metavar="<名前>", help="担当。既定は me（自分）")
+    bucket = parser.add_mutually_exclusive_group()
+    bucket.add_argument("--bucket", metavar="<名前>", help="バケット")
+    bucket.add_argument("--no-bucket", action="store_true", help="バケットを引き継がない（--from と一緒のときだけ）")
     due = parser.add_mutually_exclusive_group()
     due.add_argument("--due", type=parse_date, metavar="<YYYY-MM-DD>", help="期限")
     due.add_argument("--no-due", action="store_true", help="期限を引き継がない（--from と一緒のときだけ）")
@@ -55,8 +58,8 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     Parameters
     ----------
     parser : argparse.ArgumentParser
-        The parser of ``wq add``, to report a missing title or kind, ``--no-due``
-        without ``--from``, and a ``--link`` with too many values.
+        The parser of ``wq add``, to report a missing title or kind, ``--no-bucket``
+        or ``--no-due`` without ``--from``, and a ``--link`` with too many values.
     args : argparse.Namespace
         Parsed arguments.
     """
@@ -80,6 +83,8 @@ def _check_without_source(parser: argparse.ArgumentParser, args: argparse.Namesp
         parser.error("タイトルを指定してください")
     if args.kind is None:
         parser.error("--kind を指定してください")
+    if args.no_bucket:
+        parser.error("--no-bucket は --from と一緒に使ってください")
     if args.no_due:
         parser.error("--no-due は --from と一緒に使ってください")
 
@@ -90,6 +95,7 @@ def _source_values(task: Task) -> NewTask:
         title=task.title,
         kind=task.kind,
         assignee=task.assignee,
+        bucket=task.bucket,
         due=task.due,
         depends_on=task.depends_on,
         labels=task.labels,
@@ -104,6 +110,7 @@ def _new_task(args: argparse.Namespace, links: tuple[Link, ...], source: NewTask
         title=_given(args.title, source.title),
         kind=_given(args.kind, source.kind),
         assignee=_given(args.assignee, source.assignee),
+        bucket=None if args.no_bucket else _given(args.bucket, source.bucket),
         due=None if args.no_due else _given(args.due, source.due),
         depends_on=tuple(args.depends_on) or source.depends_on,
         labels=tuple(args.label) or source.labels,

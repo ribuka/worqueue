@@ -195,6 +195,7 @@ def test_adding_a_task_commits_it_and_shows_it_in_the_queue(client: TestClient, 
         "status": "todo",
         "kind": "manage",
         "assignee": "佐藤",
+        "bucket": None,
         "due": "2026-11-27",
         "depends_on": [1],
         "labels": [],
@@ -639,6 +640,7 @@ def write_done(data: Path, now: datetime, task_id: int, title: str, labels: tupl
         status="done",
         kind="implement",
         assignee="me",
+        bucket=None,
         due=None,
         depends_on=(),
         labels=labels,
@@ -1270,3 +1272,176 @@ def test_an_image_missing_or_of_another_name_is_404(client: TestClient, data: Pa
     response = client.get(f"/api/images/{name}")
 
     assert response.status_code == 404
+
+
+def test_adding_a_task_with_a_bucket_and_editing_it(client: TestClient, data: Path, git: Git) -> None:
+    """``POST`` takes a bucket (null by default); ``PATCH`` changes it, ``null`` takes it out, and leaving it out keeps it."""
+    assert client.post("/api/tasks", json={"title": "a", "kind": "manage"}).json()["task"]["bucket"] is None
+    created = client.post("/api/tasks", json={"title": "b", "kind": "manage", "bucket": " 案件X "})
+    assert (created.status_code, created.json()["task"]["bucket"]) == (201, "案件X")
+
+    changed = client.patch("/api/tasks/2", json={"version": version_of(client, 2), "bucket": "案件Y"})
+    kept = client.patch("/api/tasks/2", json={"version": version_of(client, 2), "title": "c"})
+    cleared = client.patch("/api/tasks/2", json={"version": version_of(client, 2), "bucket": None})
+
+    assert (changed.json()["changed"], changed.json()["task"]["bucket"]) == (["bucket"], "案件Y")
+    assert (kept.json()["changed"], kept.json()["task"]["bucket"]) == (["title"], "案件Y")
+    assert (cleared.json()["changed"], cleared.json()["task"]["bucket"]) == (["bucket"], None)
+    assert read_task(data, 2).markdown.endswith("- 2026-11-24 09:10 バケット 案件Y → None\n")
+    assert git(data, "log", "-1", "--format=%s") == "edit 2: バケット 案件Y → None\n"
+
+
+@pytest.mark.parametrize(
+    ("bucket", "message"),
+    [(" ", "バケットが空です"), ("None", "バケットを「None」にはできません: None"), (".", "バケットを「.」や「..」だけにはできません: .")],
+    ids=["empty", "none", "dot"],
+)
+def test_adding_or_editing_with_an_invalid_bucket_is_400(client: TestClient, data: Path, bucket: str, message: str) -> None:
+    """A bucket ``check_bucket`` refuses is 400 with its message, and nothing is written."""
+    add(client, "a")
+    before = (data / "tasks" / "1.md").read_bytes()
+
+    added = client.post("/api/tasks", json={"title": "b", "kind": "manage", "bucket": bucket})
+    edited = client.patch("/api/tasks/1", json={"version": version_of(client, 1), "bucket": bucket})
+
+    assert (added.status_code, added.json()) == (400, {"error": message})
+    assert (edited.status_code, edited.json()) == (400, {"error": message})
+    assert (data / "tasks" / "1.md").read_bytes() == before
+    assert not (data / "tasks" / "2.md").exists()
+
+
+@pytest.mark.parametrize(
+    ("query", "ids", "counts"),
+    [
+        ("bucket=%20案件X%20", [5, 3, 1], {"done": 2, "canceled": 1}),
+        ("bucket=None", [6, 4, 2], {"done": 3, "canceled": 0}),
+        ("bucket=none", [], {"done": 0, "canceled": 0}),
+        ("bucket=案件X&status=done", [5, 3], {"done": 2, "canceled": 1}),
+        ("bucket=案件X&label=バグ", [3], {"done": 1, "canceled": 0}),
+    ],
+    ids=["name", "no-bucket", "lowercase-none", "status", "and"],
+)
+def test_the_closed_tasks_are_narrowed_by_the_bucket(
+    client: TestClient, data: Path, now: datetime, query: str, ids: list[int], counts: dict[str, int]
+) -> None:
+    """``bucket`` narrows as ``wq list --bucket`` does, and ``counts`` counts with it but without the status."""
+    for task_id in range(1, 7):
+        write_done(
+            data,
+            now,
+            task_id,
+            f"Task {task_id}",
+            ("バグ",) if task_id == 3 else (),
+            bucket="案件X" if task_id % 2 else None,
+            status="canceled" if task_id == 1 else "done",
+        )
+
+    body = client.get(f"/api/closed?{query}").json()
+
+    assert ([task["id"] for task in body["tasks"]], body["counts"]) == (ids, counts)
+    assert all(task["bucket"] == ("案件X" if task["id"] % 2 else None) for task in body["tasks"])
+
+
+def test_the_closed_tasks_with_an_empty_bucket_are_400(client: TestClient) -> None:
+    """A bucket that is empty after stripping is 400."""
+    response = client.get("/api/closed?bucket=%20")
+
+    assert (response.status_code, response.json()) == (400, {"error": "バケットが空です"})
+
+
+def test_the_buckets_answer_as_wq_bucket_list_json(client: TestClient, data: Path) -> None:
+    """``GET /api/buckets`` counts every task's bucket (closed ones too); without data/ it creates nothing."""
+    assert client.get("/api/buckets").json() == {"buckets": []}
+    assert not data.exists()
+    add(client, "a", bucket="案件Y")
+    add(client, "b", bucket="案件X")
+    add(client, "c")
+    client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
+
+    assert client.get("/api/buckets").json() == {"buckets": [{"name": "案件X", "count": 1}, {"name": "案件Y", "count": 1}]}
+
+
+def test_the_buckets_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:
+    """A task file that cannot be read makes the buckets 400."""
+    add(client, "a")
+    (data / "tasks" / "1.md").write_text("broken", encoding="utf-8")
+
+    response = client.get("/api/buckets")
+
+    assert response.status_code == 400
+    assert response.json()["error"].startswith("tasks/1.md: ")
+
+
+@pytest.fixture
+def buckets(client: TestClient) -> None:
+    """Make task 1 in 案件X, a closed task 2 in 案件X, and task 3 in 案件Y."""
+    add(client, "a", bucket="案件X")
+    add(client, "b", bucket="案件X")
+    add(client, "c", bucket="案件Y")
+    client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
+
+
+@pytest.mark.usefixtures("buckets")
+def test_renaming_a_bucket_answers_as_wq_bucket_rename_json(client: TestClient, data: Path, git: Git) -> None:
+    """``POST /api/buckets/{name}/rename`` renames on every task, answering the bucket and the tasks."""
+    response = client.post("/api/buckets/案件X/rename", json={"name": " 案件Z "})
+
+    assert (response.status_code, response.json()) == (200, {"bucket": {"name": "案件Z", "count": 2}, "tasks": [1, 2]})
+    assert [read_task(data, task_id).bucket for task_id in (1, 2, 3)] == ["案件Z", "案件Z", "案件Y"]
+    assert git(data, "log", "-1", "--format=%s") == "bucket rename 案件X → 案件Z\n"
+
+
+@pytest.mark.usefixtures("buckets")
+def test_renaming_a_bucket_to_an_existing_name_needs_merge(client: TestClient, data: Path, git: Git) -> None:
+    """A name a task has is 400 without ``merge``; with it, the two become one."""
+    count = commit_count(git, data)
+
+    refused = client.post("/api/buckets/案件X/rename", json={"name": "案件Y", "merge": False})
+
+    assert (refused.status_code, refused.json()) == (400, {"error": "バケット 案件Y はもうあります"})
+    assert commit_count(git, data) == count
+
+    merged = client.post("/api/buckets/案件X/rename", json={"name": "案件Y", "merge": True})
+
+    assert (merged.status_code, merged.json()) == (200, {"bucket": {"name": "案件Y", "count": 3}, "tasks": [1, 2]})
+    assert git(data, "log", "-1", "--format=%s") == "bucket merge 案件X → 案件Y\n"
+
+
+@pytest.mark.usefixtures("buckets")
+@pytest.mark.parametrize(
+    ("path", "name", "message"),
+    [("/api/buckets/無い/rename", "案件Z", "バケット 無い がありません"),
+     ("/api/buckets/案件X/rename", "None", "バケットを「None」にはできません: None"),
+     ("/api/buckets/%20/rename", "案件Z", "バケットが空です")],
+    ids=["missing", "invalid-new", "empty-old"],
+)  # fmt: skip
+def test_renaming_a_missing_bucket_or_to_an_invalid_name_is_400(
+    client: TestClient, data: Path, git: Git, path: str, name: str, message: str
+) -> None:
+    """A bucket no task has, or an invalid name, is 400 and writes nothing."""
+    count = commit_count(git, data)
+
+    response = client.post(path, json={"name": name})
+
+    assert (response.status_code, response.json()) == (400, {"error": message})
+    assert commit_count(git, data) == count
+
+
+@pytest.mark.parametrize("name", ["a/b", "a/rename", "50%"])
+def test_a_bucket_name_with_url_characters_is_renamed(client: TestClient, data: Path, name: str) -> None:
+    """A name with ``/`` (even one that ends as the route does) or ``%``, percent-encoded, names the bucket."""
+    add(client, "a", bucket=name)
+
+    response = client.post(f"/api/buckets/{quote(name, safe='')}/rename", json={"name": f"{name}2"})
+
+    assert (response.status_code, response.json()["tasks"]) == (200, [1])
+    assert read_task(data, 1).bucket == f"{name}2"
+
+
+@pytest.mark.parametrize("body", [{}, {"name": "b", "x": 1}, {"name": "b", "version": "none"}], ids=["no-name", "unknown-key", "version"])
+def test_renaming_a_bucket_with_a_malformed_body_is_422(client: TestClient, data: Path, body: dict) -> None:
+    """A body without ``name``, or with a key it does not take, is refused by FastAPI (422)."""
+    add(client, "a", bucket="案件X")
+
+    assert client.post("/api/buckets/案件X/rename", json=body).status_code == 422
+    assert read_task(data, 1).bucket == "案件X"

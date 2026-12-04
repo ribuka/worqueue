@@ -1,11 +1,14 @@
 """The Web UI's server: its routes on the data layer, the static page, and error responses.
 
-Every write goes through ``worqueue.store.ops`` or ``worqueue.store.label_ops`` (one
-operation, one commit), with the version of the file the page read, so a file changed
-after the page read it is not overwritten (409). Opening a task's or a label's local
+Every write goes through ``worqueue.store.ops``, ``worqueue.store.label_ops``, or
+``worqueue.store.bucket_ops`` (one operation, one commit), with the version of the
+file the page read, so a file changed after the page read it is not overwritten
+(409); renaming a bucket takes no version, as it reads the task files again under
+the lock. Opening a task's or a label's local
 link checks the version the same way, so that its index names the link the page showed.
 
-A label's name is a path parameter that may hold ``/`` (``check_label`` allows it):
+A label's or a bucket's name is a path parameter that may hold ``/`` (``check_label``
+and ``check_bucket`` allow it):
 its routes take it with Starlette's ``path`` convertor, because the server decodes
 ``%2F`` before routing and a plain parameter matches no ``/``.
 """
@@ -21,6 +24,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from worqueue.store.bucket_ops import list_buckets, rename_bucket, show_bucket
 from worqueue.store.errors import StaleError, WorqueueError
 from worqueue.store.images import IMAGE_NAME, IMAGES_DIR
 from worqueue.store.label_ops import (
@@ -62,6 +66,7 @@ from worqueue.store.versions import (
     file_version,
 )
 from worqueue.web.bodies import (
+    BucketRenameBody,
     CloseBody,
     EditBody,
     LabelDeleteBody,
@@ -127,6 +132,7 @@ def create_app(
     _add_markdown_route(app)
     _add_write_routes(app, data, now)
     _add_label_write_routes(app, data)
+    _add_bucket_routes(app, data)
     _add_open_route(app, data, SystemOpener() if opener is None else opener)
     return app
 
@@ -176,6 +182,7 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
     def closed(
         label: Annotated[list[str] | None, Query()] = None,
         assignee: str | None = None,
+        bucket: str | None = None,
         kind: str | None = None,
         q: str | None = None,
         status: str | None = None,
@@ -186,7 +193,7 @@ def _add_read_routes(app: FastAPI, data: Path, now: Callable[[], datetime]) -> N
         if page < 1:
             raise WorqueueError(f"ページは 1 以上にしてください: {page}")
         # ``counts`` leaves out the status, so that each status shows how many it would hold.
-        condition = checked_filter(labels=tuple(label or ()), assignee=assignee, kind=kind, search=q)
+        condition = checked_filter(labels=tuple(label or ()), assignee=assignee, bucket=bucket, kind=kind, search=q)
         versions = _task_versions(data, task_ids(data))
         matching = [task for task in list_closed(data) if condition.matches(task)]
         tasks = [task for task in matching if status in (None, task.status)]
@@ -314,6 +321,21 @@ def _add_label_write_routes(app: FastAPI, data: Path) -> None:
     def delete(name: str, body: LabelDeleteBody) -> dict:
         tasks = delete_label(data, name, expected=labels_file(body.version))
         return {"name": name.strip(), "tasks": tasks}
+
+
+def _add_bucket_routes(app: FastAPI, data: Path) -> None:
+    """Add the routes of the buckets: list them, and rename one."""
+
+    # The JSON of ``wq bucket list --json``.
+    @app.get("/api/buckets")
+    def buckets() -> dict:
+        return {"buckets": [bucket.summary() for bucket in list_buckets(data)]}
+
+    # The JSON of ``wq bucket rename --json``.
+    @app.post("/api/buckets/{name:path}/rename")
+    def rename_one_bucket(name: str, body: BucketRenameBody) -> dict:
+        tasks, _ = rename_bucket(data, name, body.name, body.merge)
+        return {"bucket": show_bucket(data, body.name).summary(), "tasks": tasks}
 
 
 def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:

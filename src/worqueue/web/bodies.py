@@ -76,6 +76,7 @@ class NewTaskBody(_Body):
     title: str
     kind: str
     assignee: str = MY_ASSIGNEE
+    bucket: str | None = None
     due: date | None = None
     depends_on: list[int] = []
     labels: list[str] = []
@@ -102,6 +103,7 @@ class NewTaskBody(_Body):
             title=self.title,
             kind=self.kind,
             assignee=self.assignee,
+            bucket=self.bucket,
             due=self.due,
             depends_on=tuple(self.depends_on),
             labels=tuple(self.labels),
@@ -116,7 +118,8 @@ class NewTaskBody(_Body):
 class EditBody(_Body):
     """``PATCH /api/tasks/{id}``: the fields to change. A field left out keeps its value.
 
-    ``due`` may be null (remove the due date); the other fields may not.
+    ``bucket`` and ``due`` may be null (remove the bucket or the due date); the
+    other fields may not.
     ``depends_on`` is the whole new list of dependencies, ``labels`` of labels,
     ``links`` of links. ``images`` are those pasted or dropped into ``body``.
     """
@@ -126,6 +129,7 @@ class EditBody(_Body):
     status: str | None = None
     kind: str | None = None
     assignee: str | None = None
+    bucket: str | None = None
     due: date | None = None
     depends_on: list[int] | None = None
     labels: list[str] | None = None
@@ -136,7 +140,7 @@ class EditBody(_Body):
 
     @model_validator(mode="after")
     def _refuse_nulls(self) -> Self:
-        """Refuse null for a field given, except ``due``."""
+        """Refuse null for a field given, except ``bucket`` and ``due``."""
         nulls = [name for name in _NOT_NULL_EDIT_FIELDS if name in self.model_fields_set and getattr(self, name) is None]
         if nulls:
             raise ValueError(f"null にできない項目です: {', '.join(nulls)}")
@@ -148,7 +152,8 @@ class EditBody(_Body):
         Returns
         -------
         TaskEdit
-            The fields given, with ``due: null`` as ``clear_due``. ``depends_on``,
+            The fields given, with ``bucket: null`` as ``clear_bucket`` and
+            ``due: null`` as ``clear_due``. ``depends_on``,
             ``labels``, and ``links`` are passed whole: ``edit_task`` resolves them
             against the file it reads under the lock, after checking the version.
             The images the body refers to are decoded.
@@ -163,6 +168,8 @@ class EditBody(_Body):
             status=self.status,
             kind=self.kind,
             assignee=self.assignee,
+            bucket=self.bucket,
+            clear_bucket="bucket" in self.model_fields_set and self.bucket is None,
             due=self.due,
             clear_due="due" in self.model_fields_set and self.due is None,
             depends_on=None if self.depends_on is None else tuple(self.depends_on),
@@ -217,6 +224,16 @@ class LabelRenameBody(_Body):
     """
 
     version: str
+    name: str
+    merge: bool = False
+
+
+class BucketRenameBody(_Body):
+    """``POST /api/buckets/{name}/rename``: the new name, and whether to merge into a bucket that has it.
+
+    No version is taken: the task files are read again under the lock.
+    """
+
     name: str
     merge: bool = False
 

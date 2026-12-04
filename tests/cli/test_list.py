@@ -25,9 +25,9 @@ def test_list_prints_the_queue_as_an_aligned_table(wq: Callable, three_tasks: No
 
     assert result.code == 0
     assert result.out == (
-        "#  ID  STATUS   KIND    ASSIGNEE  DUE         LABELS  TITLE\n"
-        "1  1   doing    manage  me        2026-11-24  -       リリースの判断\n"
-        "2  3   waiting  manage  佐藤      2026-11-27  -       API の設計をレビューする\n"
+        "#  ID  STATUS   KIND    ASSIGNEE  BUCKET  DUE         LABELS  TITLE\n"
+        "1  1   doing    manage  me        -       2026-11-24  -       リリースの判断\n"
+        "2  3   waiting  manage  佐藤      -       2026-11-27  -       API の設計をレビューする\n"
     )
 
 
@@ -45,6 +45,7 @@ def test_list_json_prints_the_shown_tasks(wq: Callable, three_tasks: None, now: 
                 "status": "doing",
                 "kind": "manage",
                 "assignee": "me",
+                "bucket": None,
                 "due": "2026-11-24",
                 "depends_on": [],
                 "labels": [],
@@ -58,6 +59,7 @@ def test_list_json_prints_the_shown_tasks(wq: Callable, three_tasks: None, now: 
                 "status": "waiting",
                 "kind": "manage",
                 "assignee": "佐藤",
+                "bucket": None,
                 "due": "2026-11-27",
                 "depends_on": [1],
                 "labels": [],
@@ -166,13 +168,13 @@ def test_list_prints_the_labels_of_the_narrowed_queue(wq: Callable, labeled_task
 
     assert result.code == 0
     assert result.out == (
-        "#  ID  STATUS   KIND       ASSIGNEE  DUE  LABELS  TITLE\n"
-        "2  2   waiting  manage     佐藤      -    バグ    API の設計\n"
-        "4  5   todo     implement  佐藤      -    -       ログを読む\n"
+        "#  ID  STATUS   KIND       ASSIGNEE  BUCKET  DUE  LABELS  TITLE\n"
+        "2  2   waiting  manage     佐藤      -       -    バグ    API の設計\n"
+        "4  5   todo     implement  佐藤      -       -    -       ログを読む\n"
     )
     assert wq("list", "--label", "急ぎ").out.splitlines()[1:] == [
-        "1  1   doing   manage     me        -    バグ, 急ぎ  リリースの判断",
-        "3  3   todo    implement  me        -    急ぎ        Api のテスト",
+        "1  1   doing   manage     me        -       -    バグ, 急ぎ  リリースの判断",
+        "3  3   todo    implement  me        -       -    急ぎ        Api のテスト",
     ]
 
 
@@ -208,6 +210,60 @@ def test_list_rejects_a_kind_status_or_state_out_of_its_values(wq: Callable, arg
 
 
 @pytest.fixture
+def bucket_tasks(wq: Callable) -> None:
+    """Create four open tasks (1 and 2 in 案件X, 3 without a bucket, 4 in 案件Y) and two closed (5 in 案件X, 6 without)."""
+    wq("add", "リリースの判断", "--kind", "manage", "--assignee", "佐藤", "--bucket", "案件X")
+    wq("add", "仕様を書く", "--kind", "implement", "--bucket", "案件X")
+    wq("add", "調べる", "--kind", "implement")
+    wq("add", "見積もる", "--kind", "manage", "--bucket", "案件Y")
+    wq("add", "終わった仕事", "--kind", "manage", "--bucket", "案件X")
+    wq("add", "やめた仕事", "--kind", "manage")
+    wq("close", "5")
+    wq("close", "6", "--as", "canceled")
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["--bucket", " 案件X "], [1, 2]),
+        (["--bucket", "None"], [3]),
+        (["--bucket", "none"], []),
+        (["--bucket", "案件X", "--assignee", "佐藤"], [1]),
+        (["--bucket", "案件Y", "--bucket", "案件X"], [1, 2]),
+        (["--state", "closed", "--bucket", "案件X"], [5]),
+        (["--state", "closed", "--bucket", "None"], [6]),
+        (["--state", "closed", "--bucket", "None", "--kind", "implement"], []),
+    ],
+    ids=["name", "no-bucket", "lowercase-none", "and", "last-one", "closed-name", "closed-no-bucket", "closed-and"],
+)
+def test_list_narrows_by_the_bucket(wq: Callable, bucket_tasks: None, args: list[str], expected: list[int]) -> None:
+    """``--bucket`` matches the name exactly, ``None`` the tasks without a bucket, open or closed, with the other conditions."""
+    result = wq("list", *args, "--json")
+
+    assert result.code == 0
+    assert [task["id"] for task in json.loads(result.out)["tasks"]] == expected
+
+
+def test_list_prints_the_bucket_after_the_assignee(wq: Callable, bucket_tasks: None) -> None:
+    """The table has the bucket, or ``-``, between the assignee and the due date."""
+    assert wq("list", "--kind", "implement").out == (
+        "#  ID  STATUS  KIND       ASSIGNEE  BUCKET  DUE  LABELS  TITLE\n"
+        "2  2   todo    implement  me        案件X   -    -       仕様を書く\n"
+        "3  3   todo    implement  me        -       -    -       調べる\n"
+    )
+    assert wq("list", "--state", "closed", "--bucket", "案件X").out.splitlines()[1:] == [
+        "-  5   done    manage  me        案件X   -    -       終わった仕事",
+    ]
+
+
+def test_list_rejects_an_empty_bucket(wq: Callable, bucket_tasks: None) -> None:
+    """A bucket that is empty after stripping is exit code 1."""
+    result = wq("list", "--bucket", " ")
+
+    assert (result.code, result.out, result.err) == (1, "", "バケットが空です\n")
+
+
+@pytest.fixture
 def closed_tasks(wq: Callable) -> None:
     """Create four tasks: 1 and 3 done, 2 canceled (labeled ``x``), and 4 left in the queue."""
     wq("add", "仕様を書く", "--kind", "implement", "--label", "x")
@@ -225,10 +281,10 @@ def test_list_closed_prints_the_closed_tasks_the_largest_id_first(wq: Callable, 
 
     assert result.code == 0
     assert result.out == (
-        "#  ID  STATUS    KIND       ASSIGNEE  DUE  LABELS  TITLE\n"
-        "-  3   done      implement  me        -    -       見積もる\n"
-        "-  2   canceled  manage     佐藤      -    x       旧 API の調査\n"
-        "-  1   done      implement  me        -    x       仕様を書く\n"
+        "#  ID  STATUS    KIND       ASSIGNEE  BUCKET  DUE  LABELS  TITLE\n"
+        "-  3   done      implement  me        -       -    -       見積もる\n"
+        "-  2   canceled  manage     佐藤      -       -    x       旧 API の調査\n"
+        "-  1   done      implement  me        -       -    x       仕様を書く\n"
     )
 
 

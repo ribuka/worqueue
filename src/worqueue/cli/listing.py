@@ -8,7 +8,7 @@ from worqueue.store.ops import checked_filter, list_closed, list_queue
 from worqueue.store.paths import data_dir
 from worqueue.store.task import CLOSED_STATUSES, KINDS, STATUSES, Task
 
-HEADER = ["#", "ID", "STATUS", "KIND", "ASSIGNEE", "DUE", "LABELS", "TITLE"]
+HEADER = ["#", "ID", "STATUS", "KIND", "ASSIGNEE", "BUCKET", "DUE", "LABELS", "TITLE"]
 EMPTY_MESSAGE = "キューは空です"
 NO_CLOSED_MESSAGE = "閉じたタスクはありません"
 NO_MATCH_MESSAGE = "条件に合うタスクはありません"
@@ -33,6 +33,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "--label", action="append", default=[], metavar="<名前>", help="このラベルをすべて持つタスク（繰り返し可）"
     )
     parser.add_argument("--assignee", metavar="<名前>", help="担当がこの名前のタスク")
+    parser.add_argument("--bucket", metavar="<名前>", help="バケットがこの名前のタスク（None ならバケットの無いタスク）")
     parser.add_argument("--kind", choices=KINDS, help="この種別のタスク")
     parser.add_argument("--status", choices=STATUSES, help="この状態のタスク")
     parser.add_argument("--search", metavar="<文字>", help="タイトルにこの文字を含むタスク（大文字・小文字を区別しない）")
@@ -54,7 +55,12 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.state is not None and status_state not in (None, args.state):
         parser.error(f"--state {args.state} と --status {args.status} は一緒に使えません")
     condition = checked_filter(
-        labels=tuple(args.label), assignee=args.assignee, kind=args.kind, status=args.status, search=args.search
+        labels=tuple(args.label),
+        assignee=args.assignee,
+        bucket=args.bucket,
+        kind=args.kind,
+        status=args.status,
+        search=args.search,
     )
     if (args.state or status_state) == "closed":
         tasks = list_closed(data_dir())
@@ -83,6 +89,7 @@ def _row(position: int | None, task: Task) -> list[str]:
         task.status,
         task.kind,
         task.assignee,
+        task.bucket or "-",
         task.due.isoformat() if task.due else "-",
         ", ".join(task.labels) or "-",
         task.title,

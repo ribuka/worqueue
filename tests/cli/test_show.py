@@ -12,11 +12,11 @@ Git = Callable[..., str]
 
 @pytest.fixture
 def tasks(wq: Callable) -> None:
-    """Create two dependencies, a task with a body, due date, both dependencies, and labels, and a bare task."""
+    """Create two dependencies, a task with a body, bucket, due date, both dependencies, and labels, and a bare task."""
     wq("add", "仕様を書く", "--kind", "implement")
     wq("add", "見積もる", "--kind", "implement")
-    wq("add", "API の設計をレビューする", "--kind", "manage", "--assignee", "佐藤", "--status", "waiting",
-       "--due", "2026-11-27", "--depends-on", "1", "--depends-on", "2", "--label", "バグ", "--label", "調査",
+    wq("add", "API の設計をレビューする", "--kind", "manage", "--assignee", "佐藤", "--bucket", "案件X",
+       "--status", "waiting", "--due", "2026-11-27", "--depends-on", "1", "--depends-on", "2", "--label", "バグ", "--label", "調査",
        "--body", "命名をそろえる。")  # fmt: skip
     wq("add", "空のタスク", "--kind", "implement")
 
@@ -32,6 +32,7 @@ def test_show_prints_the_fields_body_and_history(wq: Callable, tasks: None, now:
         "STATUS:     waiting\n"
         "KIND:       manage\n"
         "ASSIGNEE:   佐藤\n"
+        "BUCKET:     案件X\n"
         "DUE:        2026-11-27\n"
         "DEPENDS_ON: 1, 2\n"
         "LABELS:     バグ, 調査\n"
@@ -58,6 +59,7 @@ def test_show_prints_dashes_for_missing_values(wq: Callable, tasks: None, now: d
         "STATUS:     todo\n"
         "KIND:       implement\n"
         "ASSIGNEE:   me\n"
+        "BUCKET:     -\n"
         "DUE:        -\n"
         "DEPENDS_ON: -\n"
         "LABELS:     -\n"
@@ -106,6 +108,7 @@ def test_show_json_prints_the_task_with_its_markdown(wq: Callable, tasks: None, 
             "status": "waiting",
             "kind": "manage",
             "assignee": "佐藤",
+            "bucket": "案件X",
             "due": "2026-11-27",
             "depends_on": [1, 2],
             "labels": ["バグ", "調査"],

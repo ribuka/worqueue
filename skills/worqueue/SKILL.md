@@ -1,6 +1,6 @@
 ---
 name: worqueue
-description: Read and update the user's task queue in Worqueue (ワーキュー) with the `wq` CLI - show the queue and reorder suggestions, add, edit, reorder, log, and close tasks, and manage labels. Use when the user asks about their own tasks, priorities, or the work they handed to team members, e.g. "次なにやる？", "キューを見せて", "タスクに追加して", "これ佐藤さんに振った", "42 を完了にして", "並びを見直して".
+description: Read and update the user's task queue in Worqueue (ワーキュー) with the `wq` CLI - show the queue and reorder suggestions, add, edit, reorder, log, and close tasks, and manage labels and buckets. Use when the user asks about their own tasks, priorities, or the work they handed to team members, e.g. "次なにやる？", "キューを見せて", "タスクに追加して", "これ佐藤さんに振った", "42 を完了にして", "並びを見直して".
 ---
 
 # Worqueue
@@ -11,8 +11,11 @@ holds both their own work and the work they handed to team members.
 - The order of the queue is the priority. Worqueue never reorders by itself;
   `wq suggest` only points out tasks that may deserve a higher place.
 - Each task has a kind (`manage` or `implement`), an assignee (`me` is the
-  user; anything else is a team member's name), a status, an optional due date,
-  dependencies, labels, links, a body, and a history.
+  user; anything else is a team member's name), a status, an optional bucket,
+  an optional due date, dependencies, labels, links, a body, and a history.
+- A bucket is a group that splits tasks without overlap (by customer, project,
+  team, ...: the user decides). A task has at most one; labels are separate and
+  a task has any number of them.
 - Open statuses are `todo`, `doing`, `waiting` (waiting for someone's reply or
   another task). Closed statuses are `done` and `canceled`. Only open tasks are
   in the queue.
@@ -43,10 +46,11 @@ detail not written here.
 | --- | --- |
 | `wq list` | `{"tasks": [<task>...]}` in queue order |
 | `wq list --state closed` | closed tasks, newest ID first, `position` is `null` |
-| `wq list --label <name> --assignee <name> --kind <kind> --status <status> --search <text>` | filters, combined with AND; `--label` repeatable; `--search` matches the title, case-insensitive |
+| `wq list --label <name> --assignee <name> --bucket <name> --kind <kind> --status <status> --search <text>` | filters, combined with AND; `--label` repeatable; `--bucket None` matches tasks without a bucket; `--search` matches the title, case-insensitive |
 | `wq show <ID>` | `{"task": <task + "markdown">}`; `markdown` holds the body and the `## 履歴` (history) section as written |
 | `wq suggest` | `{"suggestions": [{"task": <task>, "reasons": [...]}]}` |
 | `wq label list` / `wq label show <name>` | labels with their task count, color, and links |
+| `wq bucket list` | `{"buckets": [{"name": <name>, "count": <tasks>}...]}`, closed tasks counted too, by name |
 
 A task in JSON:
 
@@ -58,6 +62,7 @@ A task in JSON:
   "status": "waiting",
   "kind": "manage",
   "assignee": "佐藤",
+  "bucket": "案件X",
   "due": "2026-11-27",
   "depends_on": [38],
   "labels": ["バグ", "調査"],
@@ -69,6 +74,7 @@ A task in JSON:
 - `position` is the 1-based place in the unfiltered queue, or `null` when the
   task is not in the queue. Filtering does not renumber it, so it is always the
   number `wq move --to` takes.
+- `bucket` is the bucket's name, or `null` for none.
 - Suggestion `reasons[].kind`: `due_soon` (`days_left`; negative when overdue),
   `unblocked` (all dependencies are closed), `stale` (a member's task with no
   history entry for `days` days, since `since`), `blocking` (`blocked_ids`:
@@ -86,9 +92,9 @@ A task in JSON:
 
 | Intent | Command |
 | --- | --- |
-| Add a task (goes to the end of the queue) | `wq add <title> --kind {manage,implement} [--assignee <name>] [--due YYYY-MM-DD] [--depends-on <ID>]... [--label <name>]... [--link <place> [<title>]]... [--status {todo,doing,waiting}] [--body <text>]` |
-| Add a task based on another one | `wq add [<title>] --from <ID> [...]` (copies the title, kind, assignee, due date, dependencies, labels, links, and body; a repeatable option replaces that field. The status is `--status`, default `todo`, not the source's; the ID, `created`, and the history are new) |
-| Change fields | `wq edit <ID> [--title] [--status {todo,doing,waiting}] [--kind] [--assignee] [--due \| --no-due] [--add-label/--remove-label/--clear-labels] [--add-depends-on/--remove-depends-on/--clear-depends-on] [--add-link/--remove-link/--clear-links] [--body] [--reason <why>]` |
+| Add a task (goes to the end of the queue) | `wq add <title> --kind {manage,implement} [--assignee <name>] [--bucket <name>] [--due YYYY-MM-DD] [--depends-on <ID>]... [--label <name>]... [--link <place> [<title>]]... [--status {todo,doing,waiting}] [--body <text>]` |
+| Add a task based on another one | `wq add [<title>] --from <ID> [...]` (copies the title, kind, assignee, bucket, due date, dependencies, labels, links, and body; a repeatable option replaces that field; `--no-bucket` and `--no-due` drop the bucket and the due date. The status is `--status`, default `todo`, not the source's; the ID, `created`, and the history are new) |
+| Change fields | `wq edit <ID> [--title] [--status {todo,doing,waiting}] [--kind] [--assignee] [--bucket <name> \| --no-bucket] [--due \| --no-due] [--add-label/--remove-label/--clear-labels] [--add-depends-on/--remove-depends-on/--clear-depends-on] [--add-link/--remove-link/--clear-links] [--body] [--reason <why>]` |
 | Reorder | `wq move <ID> (--to <N> \| --top \| --bottom \| --before <ID2> \| --after <ID2>) [--reason <why>]` |
 | Write progress or a decision to the history | `wq log <ID> <one line>` |
 | Close | `wq close <ID> [--as {done,canceled}] [--reason <why>]` (default `done`) |
@@ -96,11 +102,15 @@ A task in JSON:
 | Label links and color | `wq label edit <name> [--add-link ...] [--remove-link ...] [--color #rrggbb \| --no-color]` |
 | Rename or merge a label on every task | `wq label rename <old> <new> [--merge]` |
 | Remove a label from every task | `wq label delete <name> --yes` |
+| Rename or merge a bucket on every task | `wq bucket rename <old> <new> [--merge]` (`{"bucket": {"name", "count"}, "tasks": [<ID>...]}`) |
 
 - `--kind` is required for `wq add` (without `--from`). `manage` is managing
   work (deciding, reviewing, coordinating, following up on handed-off work);
   `implement` is hands-on work. The ratio between the two is shown to the user,
   so do not guess when it is unclear: ask.
+- A bucket name is free text, but not empty, not with `,` or a newline, and not
+  exactly `.`, `..`, or `None` (`None` means no bucket in filters). Reuse the
+  names already in `wq bucket list`.
 - `--assignee` defaults to `me`. Use the member's name as the user writes it
   (e.g. `佐藤`), and keep it consistent with the names already in the queue.
 - The add/remove options of `wq edit` change only what you name; you do not
@@ -134,8 +144,9 @@ A task in JSON:
   the user tells you about with `wq log`.
 - Turn relative dates ("金曜まで", "来週頭") into `YYYY-MM-DD` from today's
   date, and say which date you used.
-- `wq label delete` and `wq label rename --merge` change every task with that
-  label. Confirm with the user before running them.
+- `wq label delete`, `wq label rename --merge`, and `wq bucket rename --merge`
+  change every task with that label or bucket, and a merge cannot be split
+  again. Confirm with the user before running them.
 - After a write, report what changed in a short line (ID, title, and the
   change). When showing the queue, keep the queue order and include position,
   ID, status, assignee, due date, and title.

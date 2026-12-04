@@ -15,6 +15,8 @@ _EDIT_OPTIONS = (
     "status",
     "kind",
     "assignee",
+    "bucket",
+    "no_bucket",
     "due",
     "no_due",
     "add_depends_on",
@@ -44,6 +46,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--status", choices=OPEN_STATUSES, help="状態（閉じるのは wq close）")
     parser.add_argument("--kind", choices=KINDS, help="manage（管理）か implement（実装）")
     parser.add_argument("--assignee", metavar="<名前>", help="担当")
+    bucket = parser.add_mutually_exclusive_group()
+    bucket.add_argument("--bucket", metavar="<名前>", help="バケット")
+    bucket.add_argument("--no-bucket", action="store_true", help="バケットを外す")
     due = parser.add_mutually_exclusive_group()
     due.add_argument("--due", type=parse_date, metavar="<YYYY-MM-DD>", help="期限")
     due.add_argument("--no-due", action="store_true", help="期限を消す")
@@ -93,6 +98,8 @@ def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         status=args.status,
         kind=args.kind,
         assignee=args.assignee,
+        bucket=args.bucket,
+        clear_bucket=args.no_bucket,
         due=args.due,
         clear_due=args.no_due,
         add_depends_on=tuple(args.add_depends_on),

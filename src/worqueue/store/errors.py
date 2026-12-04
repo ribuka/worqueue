@@ -11,3 +11,7 @@ class StaleError(WorqueueError):
 
 class LabelExistsError(WorqueueError):
     """The new name of a label is already a label, and merging the two was not asked for."""
+
+
+class BucketExistsError(WorqueueError):
+    """The new name of a bucket is already a bucket, and merging the two was not asked for."""

@@ -27,6 +27,7 @@ def test_add_writes_the_task_queue_and_next_id_in_one_commit(
         "status: todo\n"
         "kind: manage\n"
         "assignee: 佐藤\n"
+        "bucket: null\n"
         "due: 2026-11-27\n"
         "depends_on: []\n"
         "labels: []\n"
@@ -63,6 +64,7 @@ def test_add_json_prints_the_task(wq: Callable, now: datetime) -> None:
             "status": "waiting",
             "kind": "manage",
             "assignee": "me",
+            "bucket": None,
             "due": None,
             "depends_on": [1],
             "labels": [],
@@ -178,9 +180,10 @@ def test_add_rejects_an_invalid_label_without_writing(wq: Callable, data: Path, 
 
 @pytest.fixture
 def source(wq: Callable) -> int:
-    """Return task 1: doing, with a due date, a dependency (2), labels, a link, and a body."""
+    """Return task 1: doing, with a bucket, a due date, a dependency (2), labels, a link, and a body."""
     wq(
-        "add", "月次の報告", "--kind", "manage", "--assignee", "佐藤", "--due", "2026-11-30", "--label", "定型",
+        "add", "月次の報告", "--kind", "manage", "--assignee", "佐藤", "--bucket", "案件X", "--due", "2026-11-30",
+        "--label", "定型",
         "--label", "報告", "--link", "https://example.com/a", "手順", "--body", "1. 集計する\n2. 送る",
     )  # fmt: skip
     wq("add", "集計の仕組み", "--kind", "implement")
@@ -196,12 +199,14 @@ def test_add_from_takes_over_every_field_but_the_status(wq: Callable, data: Path
 
     assert result.code == 0
     task = json.loads(result.out)["task"]
-    assert {key: task[key] for key in ("id", "title", "status", "kind", "assignee", "due", "depends_on", "labels")} == {
+    keys = ("id", "title", "status", "kind", "assignee", "bucket", "due", "depends_on", "labels")
+    assert {key: task[key] for key in keys} == {
         "id": 3,
         "title": "月次の報告",
         "status": "todo",
         "kind": "manage",
         "assignee": "佐藤",
+        "bucket": "案件X",
         "due": "2026-11-30",
         "depends_on": [2],
         "labels": ["定型", "報告"],
@@ -221,7 +226,40 @@ def test_add_from_replaces_the_fields_given(wq: Callable, source: int) -> None:
     assert result.code == 0
     task = json.loads(result.out)["task"]
     assert (task["title"], task["labels"], task["due"], task["assignee"]) == ("新しい", ["x"], None, "me")
-    assert (task["depends_on"], task["kind"]) == ([2], "manage")
+    assert (task["depends_on"], task["kind"], task["bucket"]) == ([2], "manage", "案件X")
+
+
+@pytest.mark.parametrize(
+    ("args", "bucket"), [(["--bucket", " 案件Y "], "案件Y"), (["--no-bucket"], None)], ids=["bucket", "no-bucket"]
+)
+def test_add_from_replaces_or_drops_the_bucket(wq: Callable, source: int, args: list[str], bucket: str | None) -> None:
+    """``--bucket`` replaces the source's bucket, and ``--no-bucket`` does not take it over."""
+    result = wq("add", "--from", str(source), *args, "--json")
+
+    assert (result.code, json.loads(result.out)["task"]["bucket"]) == (0, bucket)
+
+
+def test_add_bucket_writes_the_bucket_stripped(wq: Callable, data: Path) -> None:
+    """``wq add --bucket`` writes the name without surrounding whitespace; without it the bucket is null."""
+    with_bucket = wq("add", "a", "--kind", "manage", "--bucket", " 案件X ", "--json")
+    without = wq("add", "b", "--kind", "manage", "--json")
+
+    assert json.loads(with_bucket.out)["task"]["bucket"] == "案件X"
+    assert json.loads(without.out)["task"]["bucket"] is None
+    assert "\nassignee: me\nbucket: 案件X\ndue: null\n" in (data / "tasks" / "1.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("bucket", "message"),
+    [(" ", "バケットが空です"), ("a,b", "バケットに「,」は入れられません: a,b"), ("None", "バケットを「None」にはできません: None")],
+    ids=["empty", "comma", "none"],
+)
+def test_add_rejects_an_invalid_bucket_without_writing(wq: Callable, data: Path, bucket: str, message: str) -> None:
+    """A bucket ``check_bucket`` refuses is exit code 1, and nothing is written."""
+    result = wq("add", "a", "--kind", "manage", "--bucket", bucket)
+
+    assert (result.code, result.out, result.err) == (1, "", f"{message}\n")
+    assert not data.exists()
 
 
 @pytest.mark.parametrize(
@@ -231,11 +269,17 @@ def test_add_from_replaces_the_fields_given(wq: Callable, source: int) -> None:
         (["t"], "--kind を指定してください"),
         (["t", "--no-due", "--kind", "implement"], "--no-due は --from と一緒に使ってください"),
         (["--from", "1", "--due", "2026-12-01", "--no-due"], "not allowed with argument"),
+        (["t", "--no-bucket", "--kind", "implement"], "--no-bucket は --from と一緒に使ってください"),
+        (["--from", "1", "--bucket", "案件X", "--no-bucket"], "not allowed with argument"),
     ],
-    ids=["no-title", "no-kind", "no-due-without-from", "due-and-no-due"],
-)
+    ids=["no-title", "no-kind", "no-due-without-from", "due-and-no-due", "no-bucket-without-from",
+         "bucket-and-no-bucket"],
+)  # fmt: skip
 def test_add_from_misuse_is_a_usage_error(wq: Callable, data: Path, args: list[str], message: str) -> None:
-    """Without ``--from`` the title and kind are required and ``--no-due`` is refused; ``--due`` excludes ``--no-due``."""
+    """Without ``--from`` the title and kind are required and ``--no-bucket`` and ``--no-due`` are refused.
+
+    ``--bucket`` excludes ``--no-bucket``, and ``--due`` excludes ``--no-due``.
+    """
     result = wq("add", *args)
 
     assert result.code == 2
