@@ -131,8 +131,8 @@ def add_task(
         does not exist, an image the body refers to is invalid, data/ is malformed, git is
         unusable, the lock is not acquired, or the commit fails.
     """
-    title = _one_line("タイトル", new.title)
-    assignee = _one_line("担当", new.assignee)
+    title = one_line("タイトル", new.title)
+    assignee = one_line("担当", new.assignee)
     bucket = None if new.bucket is None else check_bucket(new.bucket)
     labels = checked_labels(new.labels)
     links = checked_links(new.links)
@@ -325,20 +325,38 @@ def checked_filter(
         raise WorqueueError(f"種別は {', '.join(KINDS)} のどれかにしてください: {kind}")
     if status is not None and status not in STATUSES:
         raise WorqueueError(f"状態は {', '.join(STATUSES)} のどれかにしてください: {status}")
-    bucket = None if bucket is None else _filled("バケット", bucket)
+    bucket = None if bucket is None else filled("バケット", bucket)
     return TaskFilter(
-        labels=tuple(_filled("ラベル", label) for label in labels),
-        assignee=None if assignee is None else _filled("担当", assignee),
+        labels=tuple(filled("ラベル", label) for label in labels),
+        assignee=None if assignee is None else filled("担当", assignee),
         bucket=None if bucket == NO_BUCKET else bucket,
         no_bucket=bucket == NO_BUCKET,
         kind=kind,
         status=status,
-        search=None if search is None else _filled("検索の文字", search),
+        search=None if search is None else filled("検索の文字", search),
     )
 
 
-def _filled(label: str, value: str) -> str:
-    """Return ``value`` stripped, or raise ``<label>が空です`` if nothing is left."""
+def filled(label: str, value: str) -> str:
+    """Return a value a person or an agent typed, stripped, or raise if nothing is left.
+
+    Parameters
+    ----------
+    label : str
+        What the value is, for the message.
+    value : str
+        The value as given.
+
+    Returns
+    -------
+    str
+        ``value`` without surrounding whitespace.
+
+    Raises
+    ------
+    WorqueueError
+        ``<label>が空です`` if the stripped value is empty.
+    """
     stripped = value.strip()
     if not stripped:
         raise WorqueueError(f"{label}が空です")
@@ -517,7 +535,7 @@ def log_task(
         malformed, git is unusable, the lock is not acquired, or the commit fails.
         ``StaleError`` (a subclass) if a file of ``expected`` changed.
     """
-    content = _one_line("内容", content)
+    content = one_line("内容", content)
 
     def prepare() -> tuple[tuple[Task, int | None], Change]:
         task = _with_history(_existing_task(data, task_id), now, content)
@@ -577,7 +595,7 @@ def close_task(
     """
     if status not in CLOSED_STATUSES:
         raise WorqueueError(f"閉じる状態は {', '.join(CLOSED_STATUSES)} のどれかにしてください: {status}")
-    reason = None if reason is None else _one_line("理由", reason)
+    reason = None if reason is None else one_line("理由", reason)
     entry = _CLOSE_ENTRIES[status]
 
     def prepare() -> tuple[Task, Change]:
@@ -663,7 +681,7 @@ def move_task(
         git is unusable, the lock is not acquired, or the commit fails.
         ``StaleError`` (a subclass) if a file of ``expected`` changed.
     """
-    reason = None if reason is None else _one_line("理由", reason)
+    reason = None if reason is None else one_line("理由", reason)
 
     def prepare() -> tuple[tuple[Task, int, int], Change | None]:
         task = _existing_task(data, task_id)
@@ -1078,7 +1096,7 @@ def _field_text(value: object, none_text: str) -> str:
 
 def _optional_one_line(label: str, value: str | None) -> str | None:
     """Return None for None, else ``value`` checked as ``_one_line`` does."""
-    return None if value is None else _one_line(label, value)
+    return None if value is None else one_line(label, value)
 
 
 def _existing_task(data: Path, task_id: int) -> Task:
@@ -1108,8 +1126,26 @@ def _creation(based_on: int | None) -> str:
     return "作成" if based_on is None else f"作成（{based_on} をもとに）"
 
 
-def _one_line(label: str, value: str) -> str:
-    """Return ``value`` stripped, or raise if it is empty or spans lines."""
+def one_line(label: str, value: str) -> str:
+    """Return a one-line value (a title, a reason), stripped, or raise if it is empty or spans lines.
+
+    Parameters
+    ----------
+    label : str
+        What the value is, for the messages.
+    value : str
+        The value as given.
+
+    Returns
+    -------
+    str
+        ``value`` without surrounding whitespace.
+
+    Raises
+    ------
+    WorqueueError
+        ``<label>が空です`` or ``<label>に改行は入れられません``.
+    """
     stripped = value.strip()
     if not stripped:
         raise WorqueueError(f"{label}が空です")
