@@ -47,6 +47,21 @@ export function bucketsOf(tasks) {
   return tasks.some((task) => task.bucket === null) ? [...names, NO_BUCKET] : names;
 }
 
+// The assignee of my own tasks, and how the page names it.
+const ME = "me";
+const ME_TEXT = "自分";
+
+// Returns the assignees of the tasks: me first, then the others in the order of sort() (that of the filter bar).
+export function assigneesOf(tasks) {
+  const names = [...new Set(tasks.map((task) => task.assignee))].sort();
+  return names.includes(ME) ? [ME, ...names.filter((name) => name !== ME)] : names;
+}
+
+// Returns how the page names an assignee: 自分 for me, a member by their name.
+export function assigneeText(name) {
+  return name === ME ? ME_TEXT : name;
+}
+
 // Returns a value trimmed, or null when it is missing or blank (the server refuses a blank one).
 function filled(value) {
   const text = (value ?? "").trim();
