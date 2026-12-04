@@ -942,7 +942,7 @@ details.task-menu > .menu-body {
   color: GrayText;
 }
 
-/* The body field: its name, with the table button on the right, above the field (as a label of .fields). */
+/* The body field: its name and the format bar above the field (as a label of .fields). */
 .body-field {
   display: flex;
   flex-direction: column;
@@ -1052,14 +1052,150 @@ details.task-menu > .menu-body {
   cursor: pointer;
 }
 
-.body-field-head {
+/* The format bar above the body's editor (formatbar.js): one row of 22px buttons (icon-buttons padded 2px, as the
+   table's), 2px apart, its groups split by vertical lines. Its menus open below their buttons; those near its right
+   end open to the left, so that none passes the panel's side. */
+.format-bar {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 2px;
+  color: var(--muted);
 }
 
-.body-field-head > .icon-button {
+.format-bar .icon-button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
   padding: 2px;
+}
+
+.format-bar details.menu > summary {
+  border-color: transparent;
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.format-bar details.menu > summary:hover,
+.format-bar details.menu[open] > summary {
+  border-color: var(--border);
+  color: CanvasText;
+}
+
+.format-bar details.menu > summary::after {
+  content: none;
+}
+
+.format-bar .menu-body {
+  min-width: 120px;
+  font-size: 13px;
+}
+
+.format-bar .format-menu-end > .menu-body {
+  left: auto;
+  right: 0;
+}
+
+.format-separator {
+  align-self: stretch;
+  width: 1px;
+  margin: 3px 3px;
+  background: var(--border);
+}
+
+/* B, I, U and S: the letter drawn in its format. */
+.format-letter {
+  width: 16px;
+  font: 14px/16px Georgia, "Times New Roman", serif;
+  text-align: center;
+}
+
+.format-bold {
+  font-weight: bold;
+}
+
+.format-italic {
+  font-style: italic;
+}
+
+.format-underline {
+  text-decoration-line: underline;
+}
+
+.format-strike {
+  text-decoration-line: line-through;
+}
+
+/* The band under the A of the text's color (赤 2), and the fill behind the A of the background's color. */
+.format-band {
+  fill: light-dark(#cc3336, #f47b74);
+}
+
+.format-fill {
+  fill: currentColor;
+  fill-opacity: 0.2;
+}
+
+.format-bar circle {
+  fill: currentColor;
+}
+
+/* A color menu: the palette's 11 columns of 18px swatches, 色なし below. */
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(11, 18px);
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgb(127 127 127 / 35%);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.color-swatch:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The link's menu: its URL and 挿入 in a row. */
+.format-bar .link-input {
+  display: flex;
+  gap: 4px;
+  min-width: 260px;
+}
+
+.link-input > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-separator {
+  margin: 4px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.menu-heading {
+  margin: 4px 8px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The body editor's font size chosen in the ⋯ menu (小 is the panel's 12px); the live preview's sizes follow it. */
+.body-editor[data-font-size="medium"] {
+  font-size: 14px;
+}
+
+.body-editor[data-font-size="large"] {
+  font-size: 16px;
 }
 
 /* The table dialog (tabledialog.js): the grid of the cells, with the handles of the columns above it and of the rows

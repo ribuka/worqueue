@@ -29,10 +29,11 @@ const bodyLanguage = new Language(
 // - value: its text; setValue(text) puts another text, forgetting what undo would take back, with no `input` event
 //   (the form is being filled, which changes nothing unsaved);
 // - selection: {from, to}, counted in characters as a textarea's selectionStart and selectionEnd;
-// - replace(from, to, text, selection): replaces those characters by `text` in one edit that undo takes back, then
-//   selects `selection` ({from, to}), by default puts the cursor after `text`;
+// - replace(from, to, text, selection): replaces those characters by `text` in one edit that undo takes back alone
+//   (not joined with the typing before it), then selects `selection` ({from, to}), by default puts the cursor after
+//   `text`;
 // - focus(); view: its EditorView; addExtension(extension): adds a CodeMirror extension (e.g. handlers of DOM
-//   events), kept by setValue.
+//   events, the format bar's keys), kept by setValue, before the editor's own (its keys win over the default keys).
 // Each edit that changes the text sends an `input` event from `host` (the form draws its unsaved changes). Tab is not
 // taken: it moves to the next field, as from a textarea.
 export function createBodyEditor(host, { label }) {
@@ -41,6 +42,7 @@ export function createBodyEditor(host, { label }) {
     if (update.docChanged) host.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const extensions = () => [
+    ...added,
     history(),
     keymap.of([...defaultKeymap, ...historyKeymap]),
     new LanguageSupport(bodyLanguage),
@@ -48,7 +50,6 @@ export function createBodyEditor(host, { label }) {
     EditorView.contentAttributes.of({ "aria-labelledby": label, "aria-multiline": "true" }),
     livePreview,
     sendInput,
-    ...added,
   ];
   const view = new EditorView({ parent: host, state: EditorState.create({ extensions: extensions() }) });
 
@@ -69,6 +70,8 @@ export function createBodyEditor(host, { label }) {
         changes: { from, to, insert: text },
         selection: { anchor: selection.from, head: selection.to },
         scrollIntoView: true,
+        // Not `input.type`: the history joins only typing and deleting with the edit before.
+        userEvent: "input.replace",
       });
     },
     focus() {
@@ -76,7 +79,8 @@ export function createBodyEditor(host, { label }) {
     },
     addExtension(extension) {
       added.push(extension);
-      view.dispatch({ effects: StateEffect.appendConfig.of(extension) });
+      // The state's fields (the text, the selection, the history) are kept: the new configuration still has them.
+      view.dispatch({ effects: StateEffect.reconfigure.of(extensions()) });
     },
   };
 }

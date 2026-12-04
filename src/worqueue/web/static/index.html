@@ -244,14 +244,67 @@
           <button id="add-link" type="button">リンクを追加</button>
         </div>
         <div class="wide body-field">
-          <div class="body-field-head">
-            <span id="edit-body-label">本文</span>
+          <span id="edit-body-label">本文</span>
+          <div id="format-bar" class="format-bar" role="toolbar" aria-label="書式">
+            <details id="format-heading" class="menu format-menu">
+              <summary class="icon-button" aria-label="見出し" title="見出し"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3v9M8.5 3v9M2.5 7.5h6"/><path d="M11 7.5l1.75 1.75L14.5 7.5"/></svg></summary>
+              <div class="menu-body">
+                <button type="button" class="menu-item" data-heading="1">見出し 1</button>
+                <button type="button" class="menu-item" data-heading="2">見出し 2</button>
+                <button type="button" class="menu-item" data-heading="3">見出し 3</button>
+                <button type="button" class="menu-item" data-heading="0">標準</button>
+              </div>
+            </details>
+            <button type="button" class="icon-button" data-format="bold" aria-label="太字" title="太字（Ctrl+B）"><span class="format-letter format-bold" aria-hidden="true">B</span></button>
+            <button type="button" class="icon-button" data-format="italic" aria-label="斜体" title="斜体（Ctrl+I）"><span class="format-letter format-italic" aria-hidden="true">I</span></button>
+            <button type="button" class="icon-button" data-format="underline" aria-label="下線" title="下線（Ctrl+U）"><span class="format-letter format-underline" aria-hidden="true">U</span></button>
+            <button type="button" class="icon-button" data-format="strike" aria-label="取り消し線" title="取り消し線"><span class="format-letter format-strike" aria-hidden="true">S</span></button>
+            <details id="format-color" class="menu format-menu">
+              <summary class="icon-button" aria-label="文字色" title="文字色"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11 8 2.5l3.5 8.5M5.75 8h4.5"/><rect class="format-band" x="2" y="12.5" width="12" height="2.5" rx="0.5" stroke="none"/></svg></summary>
+              <div class="menu-body">
+                <div class="color-grid"></div>
+                <button type="button" class="menu-item" data-color="">色なし</button>
+              </div>
+            </details>
+            <details id="format-background" class="menu format-menu">
+              <summary class="icon-button" aria-label="背景色" title="背景色"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="format-fill" x="1.5" y="1.5" width="13" height="13" rx="2" stroke="none"/><path d="M4.5 12.5 8 4l3.5 8.5M5.75 9.5h4.5"/></svg></summary>
+              <div class="menu-body">
+                <div class="color-grid"></div>
+                <button type="button" class="menu-item" data-color="">色なし</button>
+              </div>
+            </details>
+            <span class="format-separator" role="separator" aria-orientation="vertical"></span>
+            <button type="button" class="icon-button" data-format="bullet" aria-label="箇条書き" title="箇条書き"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h8M6 8h8M6 12h8"/><circle cx="2.75" cy="4" r="0.6"/><circle cx="2.75" cy="8" r="0.6"/><circle cx="2.75" cy="12" r="0.6"/></svg></button>
+            <button type="button" class="icon-button" data-format="number" aria-label="番号付き" title="番号付き"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5h7M7 11.5h7"/><path d="M2.5 3 3.5 2.5v4"/><path d="M2 9.5a1 1 0 0 1 2 .25L2 13.5h2.25"/></svg></button>
+            <button type="button" class="icon-button" data-format="task" aria-label="チェックリスト" title="チェックリスト"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2" width="4.5" height="4.5" rx="1"/><path d="m2.9 4.3.9.9 1.4-1.6"/><rect x="1.75" y="9.5" width="4.5" height="4.5" rx="1"/><path d="M8.5 4.25h5.5M8.5 11.75h5.5"/></svg></button>
+            <button type="button" class="icon-button" data-format="outdent" aria-label="字上げ" title="字上げ（Shift+Tab）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12M7.5 6.5H14M7.5 10H14M2 13.5h12"/><path d="M5 6 2.5 8.25 5 10.5"/></svg></button>
+            <button type="button" class="icon-button" data-format="indent" aria-label="字下げ" title="字下げ（Tab）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12M7.5 6.5H14M7.5 10H14M2 13.5h12"/><path d="M2.5 6 5 8.25 2.5 10.5"/></svg></button>
+            <span class="format-separator" role="separator" aria-orientation="vertical"></span>
+            <details id="format-link" class="menu format-menu format-menu-end">
+              <summary class="icon-button" aria-label="リンク" title="リンク（Ctrl+K）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.75.75"/><path d="M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.75-.75"/></svg></summary>
+              <div class="menu-body link-input">
+                <input placeholder="URL" aria-label="リンクの URL" autocomplete="off">
+                <button type="button">挿入</button>
+              </div>
+            </details>
             <button id="edit-table" type="button" class="icon-button" aria-label="表を挿入・編集" title="表を挿入・編集">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="2" y="2.5" width="12" height="11" rx="1.5"/>
                 <path d="M2 6.5h12M6 6.5v7M10 6.5v7"/>
               </svg>
             </button>
+            <details id="format-more" class="menu format-menu format-menu-end">
+              <summary class="icon-button" aria-label="その他の書式" title="その他の書式"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="8" r="0.6"/><circle cx="8" cy="8" r="0.6"/><circle cx="12.5" cy="8" r="0.6"/></svg></summary>
+              <div class="menu-body">
+                <button type="button" class="menu-item" data-format="quote">引用</button>
+                <button type="button" class="menu-item" data-format="code">コード</button>
+                <hr class="menu-separator">
+                <p class="menu-heading">文字の大きさ</p>
+                <button type="button" class="menu-item" data-font-size="small" aria-pressed="true">小</button>
+                <button type="button" class="menu-item" data-font-size="medium" aria-pressed="false">中</button>
+                <button type="button" class="menu-item" data-font-size="large" aria-pressed="false">大</button>
+              </div>
+            </details>
           </div>
           <div id="edit-body" class="body-editor"></div>
         </div>
