@@ -1,10 +1,12 @@
 """E2E tests of the detail panel when the view changes: it closes, after asking when something typed is unsaved."""
 
+import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, Route, expect
+from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.ops import NewTask, add_task
 
@@ -219,21 +221,16 @@ def test_an_entry_of_the_history_and_a_draft_ask_first(page: Page, server: str, 
     expect(page.locator("#count")).to_have_text("2 件")
 
 
-def test_a_panel_read_answered_after_the_view_changed_does_not_open(page: Page, server: str, tasks: None) -> None:
+def test_a_panel_read_answered_after_the_view_changed_does_not_open(
+    page: Page, server: str, tasks: None, hold_reads: Callable
+) -> None:
     """The answer of an open still being read when the view changes is dropped: the panel stays closed."""
-    held: list[Route] = []
     page.goto(server)
-    page.route("**/api/tasks/1", lambda route: held.append(route))
 
-    row(page, 1).locator(".issue-title").click()
-    for _ in range(100):
-        if held:
-            break
-        page.wait_for_timeout(50)
-    assert held, "the panel was not read"
+    held = hold_reads(re.compile(r"/api/tasks/1$"), row(page, 1).locator(".issue-title").click)
     page.click("#view-board")
     expect(page.locator("#board")).to_be_visible()
-    held[0].continue_()
+    held.release()
     page.wait_for_load_state("networkidle")
 
     expect(page.locator("#detail")).to_be_hidden()

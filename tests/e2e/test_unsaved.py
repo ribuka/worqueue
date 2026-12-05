@@ -3,12 +3,13 @@
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
 
+import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Dialog, Locator, Page, Route, expect
+from playwright.sync_api import Dialog, Locator, Page, expect
 
 from worqueue.store.ops import NewTask, add_task
 from worqueue.store.task import read_task
@@ -233,29 +234,21 @@ def test_a_write_outside_the_panel_keeps_what_is_typed(page: Page, server: str, 
     assert read_task(data, 1).title == "変えたタイトル"
 
 
-def test_what_is_typed_while_the_panel_is_read_again_is_kept(page: Page, server: str, data: Path, tasks: None) -> None:
+def test_what_is_typed_while_the_panel_is_read_again_is_kept(
+    page: Page, server: str, data: Path, tasks: None, hold_reads: Callable
+) -> None:
     """Typing before the read after a write from outside is answered keeps what is typed and its version."""
     open_editing(page, server, 1)
     page.click("#history-section > summary")
-    held: list[Route] = []
 
-    def hold_first(route: Route) -> None:
-        if held:
-            route.continue_()
-        else:
-            held.append(route)
-
-    page.route("**/api/tasks/1", hold_first)
-
-    row(page, 3).drag_to(row(page, 2), target_position={"x": 20, "y": 2})
-    for _ in range(100):
-        if held:
-            break
-        page.wait_for_timeout(50)
-    assert held, "the panel was not read again"
+    held = hold_reads(
+        re.compile(r"/api/tasks/1$"),
+        lambda: row(page, 3).drag_to(row(page, 2), target_position={"x": 20, "y": 2}),
+        at_most=1,
+    )
     page.fill("#edit-title", "変えたタイトル")
     page.fill("#log-content", "メモ")
-    held[0].continue_()
+    held.release()
     page.wait_for_load_state("networkidle")
 
     expect(page.locator("#edit-title")).to_have_value("変えたタイトル")

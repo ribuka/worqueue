@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
-from playwright.sync_api import Locator, Page, Position, Route, expect
+from playwright.sync_api import Locator, Page, Position, expect
 
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.queue import read_queue
@@ -126,13 +126,13 @@ QUEUE_READS = re.compile(r"/api/queue$")
 
 @pytest.mark.usefixtures("four")
 def test_a_second_label_checked_while_the_page_loads_keeps_the_first(
-    page: Page, server: str, hold_reads: Callable[[re.Pattern[str], Callable[[], None]], Callable[[], None]]
+    page: Page, server: str, hold_reads: Callable
 ) -> None:
     """Checking 画面 before the queue read for バグ answers keeps both labels in the hash and narrows to both."""
     open_page(page, server)
-    release = hold_reads(QUEUE_READS, lambda: check_label(page, "バグ"))
+    held = hold_reads(QUEUE_READS, lambda: check_label(page, "バグ"))
     check_label(page, "画面")
-    release()
+    held.release()
 
     expect(page).to_have_url(server + "#?label=%E3%83%90%E3%82%B0&label=%E7%94%BB%E9%9D%A2")
     expect_rows(page, [1])
@@ -478,7 +478,7 @@ def test_the_board_filters_its_columns_and_reads_the_closed_tasks_filtered(
 
 
 def test_a_read_for_an_earlier_filter_answered_late_is_not_drawn(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, hold_reads: Callable
 ) -> None:
     """When the filter changes while the closed tasks are read, a late answer for the earlier filter is dropped."""
     make(data, now, "A のタスク", labels=("A",))
@@ -486,19 +486,13 @@ def test_a_read_for_an_earlier_filter_answered_late_is_not_drawn(
     for task_id in (1, 2):
         close_task(data, task_id, "done", None, now)
     open_page(page, f"{server}#kanban")
-    held: list[Route] = []
-    page.route(re.compile(r"/api/closed\?label=A&page=1$"), lambda route: held.append(route))
+    reads_of_a = re.compile(r"/api/closed\?label=A&page=1$")
 
-    page.evaluate("location.hash = '#kanban?label=A'")
-    for _ in range(100):
-        if held:
-            break
-        page.wait_for_timeout(50)
-    assert held, "the read for label A was not held"
+    held = hold_reads(reads_of_a, lambda: page.evaluate("location.hash = '#kanban?label=A'"))
     page.evaluate("location.hash = '#kanban?label=B'")
     expect_cards(page, "closed", [2])
-    with page.expect_response(re.compile(r"/api/closed\?label=A&page=1$")):
-        held[0].continue_()
+    with page.expect_response(reads_of_a):
+        held.release()
     page.wait_for_timeout(300)  # lets the page handle the late answer
 
     expect_cards(page, "closed", [2])

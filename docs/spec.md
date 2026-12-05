@@ -2678,6 +2678,10 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
     - 合成のドラッグでも、画面の端から約 20px の帯ではブラウザ自身のスクロールが起きる（2026-12-01 確認）。`tests/e2e/test_drag_scroll.py` は、自前のスクロールを確かめるため、ポインタをその帯の外に置く。
   - クリップボード：`page.context.grant_permissions(["clipboard-read", "clipboard-write"])` の後なら、ヘッドレスの Chrome でも、`navigator.clipboard.write` で書いた `image/png` を `navigator.clipboard.read` で同じ型・大きさで読み戻せる（2026-12-04 確認。Issue #105）。読み戻しはブラウザの中だけで、OS のクリップボードを通した別のアプリへの貼り付けは通らない。
     - ヘッドレスの Chrome のクリップボードはブラウザのプロセスごとで、OS のクリップボードに書かれない（2026-12-04、`navigator.clipboard.writeText` の後に PowerShell の `Get-Clipboard` に出ないことを確認。Issue #116）。同じブラウザ（pytest-xdist の同じワーカー）の後のテストには残る：テストはクリップボードを読む前に自分で書く（並列のワーカーどうしでは混ざらない）。
+  - ページの読み込みを止めるテストは、どれも `tests/e2e/conftest.py` の fixture `hold_reads` を使う（2026-12-05 決定。Issue #153）。テストごとに `page.route` と止まるまで待つループを書かない。
+    - 形：`hold_reads(url, action, count=1, at_most=None)`。URL の正規表現の読み込みを止めてから `action` を走らせ、`count` 本が止まるまで待ち（5 秒で失敗）、`HeldReads` を返す。`at_most` を渡すと、最初の `at_most` 本だけを止め、後の読み込みは通す。
+    - `HeldReads.release()` は止めた読み込みと後のすべてを通す。`HeldReads.routes` は止めた要求（送られた順）で、1 本ずつ答える（`fulfill`・`fetch`）テストが使う。
+    - 理由：2 本の読み込みを違う順で答えるテストや、最初の 1 本だけを止めるテストが、それぞれ手書きの `page.route` と待つループを持っていた。書き込みを止める補助（`test_save_feedback.py` の `hold` など）はこの対象の外。
   - テストがデータを用意するための書き込み（テストのスレッドから呼ぶ store の操作）は git を起動しない（2026-12-04 決定、Issue #102）。画面からの書き込み（サーバーのスレッド）がコミットするのは、`git` fixture を求めるテストとマーカー `real_git` を付けたテストだけ（e2e 以外のテストと同じ決まり。2026-12-05 決定、Issue #151。下の「書き込みの後の確かめ」）。
     - やり方：`tests/e2e/conftest.py` の autouse の fixture `git_in_store_writes` が、`tests/conftest.py` の同じ名前の fixture（書き込みが git を走らせるかを返す）を受け取って広げる。走らせないテストでは何もしない（どのスレッドの書き込みも git を走らせない）。走らせるテストでは、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
     - そのため、テストのスレッドからの書き込みだけなら `data/.git` はできない。`git` fixture を求めるテストでは、画面から最初に書き込んだときにサーバーが `git init` し、その操作のファイルだけをコミットする。用意したファイルは未追跡のまま残る。e2e では履歴のあるリポジトリへの書き込みを通らなくなるが、コミットの正しさは `tests/store`・`tests/cli` で確かめているので受け入れる。

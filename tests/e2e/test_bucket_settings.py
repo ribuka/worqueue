@@ -1,12 +1,14 @@
 """E2E tests of the buckets in the settings view: their table, renaming, and merging into a bucket after asking."""
 
 import json
+import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
-from playwright.sync_api import Locator, Page, Request, Route, expect
+from playwright.sync_api import Locator, Page, Request, expect
 
 from worqueue.store.bucket_ops import BucketEdit, edit_bucket
 from worqueue.store.buckets import read_buckets
@@ -194,18 +196,16 @@ def test_a_rename_reads_the_list_and_the_sidebar_again(page: Page, server: str) 
 
 
 @pytest.mark.usefixtures("buckets")
-def test_only_the_latest_read_of_the_buckets_is_drawn(page: Page, server: str) -> None:
+def test_only_the_latest_read_of_the_buckets_is_drawn(page: Page, server: str, hold_reads: Callable) -> None:
     """A read started when the settings were opened, answered after a later one, is dropped."""
-    held: list[Route] = []
     page.goto(server)
     page.wait_for_load_state("networkidle")  # the page's own read of the buckets, for the filter bar's links
-    page.route("**/api/buckets", lambda route: held.append(route))
-    page.goto(f"{server}#settings")
-    page.goto(f"{server}#settings?edit=x")
-    for _ in range(100):
-        if len(held) == 2:
-            break
-        page.wait_for_timeout(50)
+
+    def open_settings_twice() -> None:
+        page.goto(f"{server}#settings")
+        page.goto(f"{server}#settings?edit=x")
+
+    held = hold_reads(re.compile(r"/api/buckets$"), open_settings_twice, count=2).routes
     assert len(held) == 2
 
     held[1].fulfill(content_type="application/json", body=buckets_answer("新しい"))

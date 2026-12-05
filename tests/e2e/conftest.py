@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Container, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -269,20 +270,40 @@ def timed(app: ASGIApp) -> ASGIApp:
     return run
 
 
-@pytest.fixture
-def hold_reads(page: Page) -> Callable[[re.Pattern[str], Callable[[], None]], Callable[[], None]]:
-    """Return the function that holds the page's reads of the URLs given from before the action given runs.
+@dataclass(frozen=True)
+class HeldReads:
+    """The reads ``hold_reads`` held.
 
-    It runs the action, waits until a read is held (failing after 5 seconds), and returns the function that lets the
-    held reads go, and every later one.
+    Attributes
+    ----------
+    routes : list[Route]
+        The held reads, in the order the page sent them. A test may answer each itself (``continue_``, ``fulfill``)
+        instead of calling ``release``.
+    release : Callable[[], None]
+        Lets the held reads go on, and every later one.
     """
 
-    def hold(url: re.Pattern[str], action: Callable[[], None]) -> Callable[[], None]:
+    routes: list[Route]
+    release: Callable[[], None]
+
+
+@pytest.fixture
+def hold_reads(page: Page) -> Callable[..., HeldReads]:
+    """Return the function that holds the page's reads of the URLs given from before the action given runs.
+
+    The function takes the URLs (``re.Pattern[str]``) and the action, and optionally ``count`` (how many reads to wait
+    for, 1 by default) and ``at_most`` (how many reads to hold; the later ones go on, as if released; all by default).
+    It runs the action, waits until ``count`` reads are held (failing after 5 seconds), and returns the ``HeldReads``.
+    """
+
+    def hold(
+        url: re.Pattern[str], action: Callable[[], None], count: int = 1, at_most: int | None = None
+    ) -> HeldReads:
         held: list[Route] = []
         holding = True
 
         def handle(route: Route) -> None:
-            if holding:
+            if holding and (at_most is None or len(held) < at_most):
                 held.append(route)
             else:
                 route.continue_()
@@ -296,10 +317,10 @@ def hold_reads(page: Page) -> Callable[[re.Pattern[str], Callable[[], None]], Ca
         page.route(url, handle)
         action()
         for _ in range(HOLD_TIMEOUT_MS // EXPECT_POLL_MS):
-            if held:
-                return release
+            if len(held) >= count:
+                return HeldReads(held, release)
             page.wait_for_timeout(EXPECT_POLL_MS)
-        raise AssertionError(f"no read of {url.pattern} was held")
+        raise AssertionError(f"{len(held)} of {count} reads of {url.pattern} were held")
 
     return hold
 
