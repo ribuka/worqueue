@@ -11,7 +11,7 @@
 // opened in the image viewer when clicked. A table of the body is edited in the table dialog (bodytables.js): into the
 // body field, or saved at once when shown. Its bucket options, labels, and dependencies are fields of editfields.js.
 
-import { addTask, closeTask, editTask, getLabels, getTask, logTask, openLabelLink, openLink } from "./api.js";
+import { addTask, closeTask, editTask, getTask, logTask, openLink } from "./api.js";
 import { createBodyField } from "./bodyfield.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createBusy } from "./busy.js";
@@ -19,7 +19,7 @@ import { dependencyText } from "./dependencies.js";
 import { createBucketOptions, createDependencyField, createLabelField } from "./editfields.js";
 import { NO_BUCKET } from "./filter.js";
 import { showImagesOnClick } from "./images.js";
-import { createLabelPanel } from "./labelpanel.js";
+import { createLinkPanel } from "./linkpanel.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { archivedMark } from "./notes.js";
 import { createPanelFold } from "./panelfold.js";
@@ -142,16 +142,7 @@ export function createDetail(run, showError) {
     tableButton,
   } = createBodyField({ host: field("edit-body"), bar: field("format-bar"), label: "edit-body-label", showError });
   const bucketOptions = createBucketOptions(field("bucket-options"), showError);
-  // Opening a label's link writes nothing, so the page is not read again (that would close the label panel).
-  const labelPanel = createLabelPanel({
-    load: getLabels,
-    onOpen: (name, version, index, action) =>
-      openLabelLink(name, version, index, action).then(
-        () => showError(null),
-        (error) => showError(error.message),
-      ),
-    onError: (error) => showError(error.message),
-  });
+  const labelPanel = createLinkPanel("label", showError);
 
   // Shows the task in the panel to read, keeping nothing typed before, at the panel's top unless it is the task shown;
   // does nothing if another task was opened, or the panel closed, while it was being read, or if `keep()` is true once
@@ -237,6 +228,14 @@ export function createDetail(run, showError) {
     field("edit-title").focus();
   }
 
+  // Returns the labels `names` of the reading mode: each chip opens the label's panel (see createLinkPanel).
+  function labelMenus(names) {
+    const span = document.createElement("span");
+    span.className = "labels";
+    span.append(...names.map(labelPanel.menu));
+    return span;
+  }
+
   // Shows the fields of the task in the reading mode, its dependencies ([{id, title}]) with their titles.
   function showFields(values, dependsOn) {
     const status = field("detail-status");
@@ -248,7 +247,7 @@ export function createDetail(run, showError) {
     field("detail-due").textContent = values.due ?? "なし";
     field("detail-depends-on").textContent =
       dependsOn.length === 0 ? "なし" : dependsOn.map(dependencyText).join(", ");
-    field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelPanel.chips(values.labels));
+    field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelMenus(values.labels));
     showLinks(field("detail-links"), values.links, (index, action) =>
       run(() => openLink(current.id, current.version, index, action)),
     );

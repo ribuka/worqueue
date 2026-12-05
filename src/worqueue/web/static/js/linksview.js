@@ -96,7 +96,7 @@ export function createLinksView(root, handlers) {
     article.dataset.name = label.name;
     const head = element("div", "links-head");
     const edit = element("a", "links-label-edit", "このラベルを編集");
-    edit.href = settingsHash(label.name);
+    edit.href = settingsHash({ kind: "label", name: label.name });
     edit.addEventListener("click", (event) => {
       event.preventDefault();
       handlers.onEditLabel(label.name);

@@ -8,9 +8,9 @@ import { notesOfHash, settingsHash } from "./filter.js";
 import { labelChip, withLabelColors } from "./labels.js";
 import { showLinks } from "./links.js";
 
-// Wires the settings inside `root` and returns {show(edit), reload()}: show reads GET /api/labels and GET /api/buckets
-// and draws the tables, with the editor of the label `edit` open (none for null or a name it does not have); reload
-// reads them again keeping the editor. `run(action)` runs a write and refreshes the page (reload included);
+// Wires the settings inside `root` and returns {show(editor), reload()}: show reads GET /api/labels and GET
+// /api/buckets and draws the tables, with `editor` ({kind, name} as parseHash gives it) open (none for null or a name
+// it does not have); reload reads them again keeping the editor. `run(action)` runs a write and refreshes the page (reload included);
 // `showError(message)` shows an error.
 export function createSettings(root, { run, showError }) {
   const rows = root.querySelector("#label-table tbody");
@@ -22,8 +22,8 @@ export function createSettings(root, { run, showError }) {
   // Counts the reads: only the latest one is drawn.
   let reads = 0;
 
-  async function show(edit) {
-    editing = edit;
+  async function show(editor) {
+    editing = editor;
     const mine = ++reads;
     const [answer, bucketAnswer] = await Promise.all([withLabelColors(getLabels()), getBuckets()]);
     if (mine !== reads) return;
@@ -34,7 +34,7 @@ export function createSettings(root, { run, showError }) {
 
   function draw() {
     empty.hidden = labels.length > 0;
-    const label = labels.find((l) => l.name === editing);
+    const label = editing?.kind === "label" ? labels.find((l) => l.name === editing.name) : undefined;
     rows.replaceChildren(
       ...labels.flatMap((l) => (l === label ? [labelRow(l, true), editorRow(l)] : [labelRow(l, false)])),
     );
@@ -52,7 +52,7 @@ export function createSettings(root, { run, showError }) {
     const row = document.createElement("tr");
     row.dataset.name = label.name;
     const toggle = button("btn label-edit", open ? "閉じる" : "編集", () => {
-      location.hash = settingsHash(open ? null : label.name);
+      location.hash = settingsHash(open ? null : { kind: "label", name: label.name });
     });
     toggle.setAttribute("aria-expanded", String(open));
     const counts = countsCell(label.count, label.note_count, notesOfHash("label", label.name));
@@ -70,7 +70,9 @@ export function createSettings(root, { run, showError }) {
       heading("色"),
       colorFields(label),
       heading("リンク"),
-      ...linkFields(label),
+      ...linkFields("label", label.links, (index, action) => openLink(label.name, index, action), (links) =>
+        run(() => editLabel(label.name, version, { links })),
+      ),
       button("btn label-delete danger", "削除", () => remove(label)),
     );
     const row = document.createElement("tr");
@@ -111,7 +113,7 @@ export function createSettings(root, { run, showError }) {
     }
     await run(async () => {
       await renameLabel(label.name, version, typed, merge);
-      location.hash = settingsHash(typed);
+      location.hash = settingsHash({ kind: "label", name: typed });
     });
   }
 
@@ -125,20 +127,6 @@ export function createSettings(root, { run, showError }) {
     const auto = button("btn label-color-auto", "自動に戻す", () => run(() => editLabel(label.name, version, { color: null })));
     auto.disabled = label.color === null;
     return fields("label-color-field", color, auto);
-  }
-
-  // Returns the list of a label's links, each to open and 外す, and the fields that add one.
-  function linkFields(label) {
-    const list = document.createElement("ul");
-    list.className = "links";
-    const save = (links) => run(() => editLabel(label.name, version, { links }));
-    showLinks(
-      list,
-      label.links,
-      (index, action) => openLink(label.name, index, action),
-      (index) => save(label.links.filter((_, i) => i !== index)),
-    );
-    return [list, addFields((link) => save(withLink(label.links, link)))];
   }
 
   // Deletes a label after asking, naming how many tasks have it. On success, the hash closes the editor.
@@ -222,6 +210,15 @@ function createBucketTable(root, run) {
   return { render };
 }
 
+// Returns the list of the links `links` of a label or a bucket, each to open (by `onOpen(index, action)`) and 外す, and
+// the fields that add one (of the classes `<kind>-link-*`); `save(links)` writes the whole links after 外す or 追加.
+function linkFields(kind, links, onOpen, save) {
+  const list = document.createElement("ul");
+  list.className = "links";
+  showLinks(list, links, onOpen, (index) => save(links.filter((_, i) => i !== index)));
+  return [list, addFields(kind, (link) => save(withLink(links, link)))];
+}
+
 // Returns `links` with `link` added at the end, or, when its location is already there, in place of that link (its
 // name replaced), as `wq label edit --add-link` does.
 function withLink(links, link) {
@@ -230,19 +227,20 @@ function withLink(links, link) {
     : [...links, link];
 }
 
-// Returns the fields that add a link: its location, its name, and 追加 (or Enter in either field), which calls
-// `onAdd({url, title})` with the values stripped (an empty name as null; the server checks the location).
-function addFields(onAdd) {
-  const url = input("label-link-url", "場所（URL か絶対パス）");
-  const title = input("label-link-title", "表示名（任意）");
+// Returns the fields that add a link (of the classes `<kind>-link-*`): its location, its name, and 追加 (or Enter in
+// either field), which calls `onAdd({url, title})` with the values stripped (an empty name as null; the server checks
+// the location).
+function addFields(kind, onAdd) {
+  const url = input(`${kind}-link-url`, "場所（URL か絶対パス）");
+  const title = input(`${kind}-link-title`, "表示名（任意）");
   const submit = () => onAdd({ url: url.value.trim(), title: title.value.trim() || null });
-  const add = button("btn label-link-submit", "追加", submit);
+  const add = button(`btn ${kind}-link-submit`, "追加", submit);
   for (const field of [url, title]) {
     field.addEventListener("keydown", (event) => {
       if (event.key === "Enter") submit();
     });
   }
-  return fields("label-link-add", url, title, add);
+  return fields(`${kind}-link-add`, url, title, add);
 }
 
 // Returns "#rrggbb" for a computed color "rgb(r, g, b)".

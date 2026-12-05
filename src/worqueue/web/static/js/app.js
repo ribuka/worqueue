@@ -60,8 +60,8 @@ const errorBar = document.getElementById("error");
 const BOARD_CLOSED_SHOWN = 20;
 let view = "list";
 let filter = NO_FILTER;
-// The label whose editor the settings have open (see parseHash).
-let edit = null;
+// The editor the settings have open (see parseHash).
+let editor = null;
 // The notes' filter and the note open in the hash of the notes (see parseHash).
 let noteFilter = NO_NOTE_FILTER;
 let note = null;
@@ -457,7 +457,7 @@ function writeDrop(id, action, drawn) {
 // labels each time. On the notes, the note the hash names is opened in its panel unless shown (asked before: see
 // onHashChange).
 function showView() {
-  ({ view, filter, edit, noteFilter, note } = parseHash(location.hash));
+  ({ view, filter, editor, noteFilter, note } = parseHash(location.hash));
   for (const [name, button] of Object.entries(VIEWS)) {
     document.getElementById(name).hidden = view !== name;
     document.getElementById(button).setAttribute("aria-pressed", String(view === name));
@@ -476,7 +476,7 @@ function showView() {
   drawSidebar();
   drawLinks();
   loadView().catch((error) => showError(error.message));
-  if (view === "settings") settings.show(edit).catch((error) => showError(error.message));
+  if (view === "settings") settings.show(editor).catch((error) => showError(error.message));
   shownUrl = location.href;
   if (view === "notes" && note !== null && note !== noteDetail.shown()) {
     noteDetail.show(note).catch((error) => showError(error.message));
@@ -567,7 +567,7 @@ const graph = createGraph(document.getElementById("graph"), { onOpen: openDetail
 const linksView = createLinksView(document.getElementById("links"), {
   onOpen: openDetail,
   onLabel: filterByLabel,
-  onEditLabel: (name) => pressView("settings", () => settingsHash(name)),
+  onEditLabel: (name) => pressView("settings", () => settingsHash({ kind: "label", name })),
   onOpenTaskLink: openTaskLinkOf,
   onOpenLabelLink: openLink,
   onPage: (page) => go({ filter: { ...filter, page: page > 1 ? page : null } }),
@@ -580,7 +580,7 @@ const sidebar = createSidebar(document.getElementById("sidebar"), {
   onBucket: (name) => pressCondition((current) => toggleBucket(current, name)),
   onAssignee: (name) => pressCondition((current) => toggleAssignee(current, name)),
   onLabel: (name) => pressCondition((current) => toggleLabel(current, name)),
-  onEditLabel: (name) => pressView("settings", () => settingsHash(name)),
+  onEditLabel: (name) => pressView("settings", () => settingsHash({ kind: "label", name })),
 });
 document.getElementById("add-button").addEventListener("click", openNewDraft);
 document.getElementById("detail-expand").addEventListener("click", () => {
