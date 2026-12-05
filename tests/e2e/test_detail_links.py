@@ -12,8 +12,6 @@ from worqueue.store.task import Link, read_task
 
 pytestmark = pytest.mark.e2e
 
-Git = Callable[..., str]
-
 
 def open_task(page: Page, server: str, task_id: int) -> None:
     """Open the page and the task's row in the detail panel."""
@@ -148,9 +146,7 @@ def test_opening_a_program_shows_the_error(
     assert opened == []
 
 
-def test_links_are_added_renamed_and_removed_in_the_edit_form(
-    page: Page, server: str, data: Path, now: datetime, git: Git
-) -> None:
+def test_links_are_added_renamed_and_removed_in_the_edit_form(page: Page, server: str, data: Path, now: datetime) -> None:
     """リンクを追加 adds a row; a row's name can change; 削除 takes it out; each 保存 writes the links."""
     add_task(data, NewTask(title="a", kind="implement"), now)
     open_task(page, server, 1)

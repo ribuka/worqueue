@@ -46,13 +46,16 @@ def open_board(page: Page, server: str) -> None:
 
 
 def test_dropping_on_the_upper_half_of_a_card_puts_the_task_before_it(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, wait_for_write: Callable[[str, Callable[[], None]], None]
 ) -> None:
     """Within a column, a card dropped on another card's upper half goes just before it in the queue."""
     add(data, now, "todo", "todo", "todo")
     open_board(page, server)
 
-    card(page, "todo", 3).drag_to(card(page, "todo", 1), target_position={"x": 10, "y": 3})
+    wait_for_write(
+        "/api/tasks/3/move",
+        lambda: card(page, "todo", 3).drag_to(card(page, "todo", 1), target_position={"x": 10, "y": 3}),
+    )
 
     expect(column(page, "todo").locator(".card").first).to_have_attribute("data-id", "3")
     assert ids_in(page, "todo") == [3, 1, 2]

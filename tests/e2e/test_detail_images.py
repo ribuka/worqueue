@@ -175,13 +175,18 @@ def test_a_paste_without_images_is_left_to_the_editor(
 
 
 def test_a_saved_image_opens_in_a_new_tab_with_ctrl(
-    page: Page, server: str, task: None, png: dict, expect_body: Callable[[str], None]
+    page: Page,
+    server: str,
+    task: None,
+    png: dict,
+    expect_body: Callable[[str], None],
+    wait_for_write: Callable[[str, Callable[[], None]], None],
 ) -> None:
     """Ctrl+clicking an image of the body shown to read opens its ``/api/images/`` URL in a new page, not the viewer."""
     open_editing(page, server)
     dispatch(page, "paste", [png])
     expect_body("![](pending-image:1)")
-    page.click("#edit-save")
+    wait_for_write("/api/tasks/1", lambda: page.click("#edit-save"))
     expect_saved_image(page)
     image = page.locator("#detail-body img")
     src = image.evaluate("(element) => element.src")

@@ -221,8 +221,8 @@ def test_archive_and_unarchive_write_at_once(
 def test_delete_asks_and_removes_the_file(page: Page, server: str, data: Path) -> None:
     """削除 asks with the note's title; やめる keeps it, 削除する removes its file and closes the panel.
 
-    The note is created through the server, which commits it: the server's delete records the file's removal in git,
-    which refuses a file it does not track (the store's writes of the test commit nothing).
+    The note is created through the server, so that the test still passes if it runs git (by requesting ``git``): the
+    server's delete then records the file's removal in git, which refuses a file the test's writes did not commit.
     """
     page.request.post(f"{server}api/notes", data={"title": "定例"})
     open_note(page, server)
