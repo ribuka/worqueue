@@ -70,7 +70,7 @@ export function showLinks(list, links, onOpen, onRemove = null) {
   list.replaceChildren(
     ...links.map((link, index) => {
       const item = linkItem(link, () => onOpen(index, "open"), () => onOpen(index, "folder"));
-      if (onRemove !== null) item.append(button("link-remove", "外す", () => onRemove(index)));
+      if (onRemove !== null) item.append(button("btn link-remove", "外す", () => onRemove(index)));
       return item;
     }),
   );
@@ -218,7 +218,7 @@ export function createLinkRows(list, addButton, onRemove) {
       row.remove();
       onRemove();
     };
-    row.append(url, title, button("link-remove", "削除", remove));
+    row.append(url, title, button("btn link-remove", "削除", remove));
     list.append(row);
     return url;
   }

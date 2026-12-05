@@ -140,7 +140,7 @@ def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: st
     expect(page.locator("#confirm-back")).to_have_text("やめる")
     expect(page.locator("#confirm-back")).to_be_focused()
     expect(page.locator("#confirm-proceed")).to_have_text("まとめる")
-    expect(page.locator("#confirm-proceed")).to_have_class("danger")
+    expect(page.locator("#confirm-proceed")).to_contain_class("danger")
     page.click("#confirm-back")
     expect(dialog).to_be_hidden()
     page.wait_for_timeout(300)  # a rename would have been sent by now

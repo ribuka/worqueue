@@ -12,14 +12,14 @@
   <header class="bar">
     <h1>Worqueue</h1>
     <nav class="views" aria-label="見方">
-      <button id="view-list" type="button" aria-pressed="true">一覧</button>
-      <button id="view-board" type="button" aria-pressed="false">かんばん</button>
-      <button id="view-graph" type="button" aria-pressed="false">図</button>
-      <button id="view-links" type="button" aria-pressed="false">リンク</button>
-      <button id="view-notes" type="button" aria-pressed="false">メモ</button>
+      <button id="view-list" type="button" class="btn" aria-pressed="true">一覧</button>
+      <button id="view-board" type="button" class="btn" aria-pressed="false">かんばん</button>
+      <button id="view-graph" type="button" class="btn" aria-pressed="false">図</button>
+      <button id="view-links" type="button" class="btn" aria-pressed="false">リンク</button>
+      <button id="view-notes" type="button" class="btn" aria-pressed="false">メモ</button>
     </nav>
     <span id="count" class="muted"></span>
-    <button id="add-button" type="button" class="primary">追加</button>
+    <button id="add-button" type="button" class="btn primary">追加</button>
     <button id="settings-button" type="button" class="icon-button" aria-label="設定" title="設定">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M6.9 1.5h2.2l.4 1.9 1.2.7 1.8-.6 1.1 1.9-1.4 1.3v1.4l1.4 1.3-1.1 1.9-1.8-.6-1.2.7-.4 1.9H6.9l-.4-1.9-1.2-.7-1.8.6-1.1-1.9 1.4-1.3V7.3L1.4 6l1.1-1.9 1.8.6 1.2-.7z"/>
@@ -122,25 +122,25 @@
       <ul id="queue" class="issues"></ul>
       <p id="queue-empty" class="muted" hidden>キューは空です</p>
       <nav id="closed-pager" class="pager" aria-label="閉じたタスクのページ" hidden>
-        <button id="closed-prev" class="pager-prev" type="button">前へ</button>
+        <button id="closed-prev" class="btn pager-prev" type="button">前へ</button>
         <span id="closed-range" class="pager-range"></span>
-        <button id="closed-next" class="pager-next" type="button">次へ</button>
+        <button id="closed-next" class="btn pager-next" type="button">次へ</button>
       </nav>
     </section>
 
     <section id="board" class="board" hidden>
       <div class="board-options">
         <div id="board-columns-choice" class="segmented" role="group" aria-label="列">
-          列:
-          <button type="button" data-columns="status" aria-pressed="true">状態</button>
-          <button type="button" data-columns="bucket" aria-pressed="false">バケット</button>
-          <button type="button" data-columns="assignee" aria-pressed="false">担当</button>
+          <span class="segmented-name">列:</span>
+          <button type="button" class="btn" data-columns="status" aria-pressed="true">状態</button>
+          <button type="button" class="btn" data-columns="bucket" aria-pressed="false">バケット</button>
+          <button type="button" class="btn" data-columns="assignee" aria-pressed="false">担当</button>
         </div>
         <div id="board-rows-choice" class="segmented" role="group" aria-label="行">
-          行:
-          <button type="button" data-rows="none" aria-pressed="true">なし</button>
-          <button type="button" data-rows="bucket" aria-pressed="false">バケット</button>
-          <button type="button" data-rows="assignee" aria-pressed="false">担当</button>
+          <span class="segmented-name">行:</span>
+          <button type="button" class="btn" data-rows="none" aria-pressed="true">なし</button>
+          <button type="button" class="btn" data-rows="bucket" aria-pressed="false">バケット</button>
+          <button type="button" class="btn" data-rows="assignee" aria-pressed="false">担当</button>
         </div>
       </div>
       <div class="board-columns" data-columns="status">
@@ -190,11 +190,11 @@
           <div class="links-items"></div>
           <p class="links-empty muted" hidden></p>
           <nav class="pager" aria-label="閉じたタスクのページ" hidden>
-            <button class="pager-prev" type="button">前へ</button>
+            <button class="btn pager-prev" type="button">前へ</button>
             <span class="pager-range"></span>
-            <button class="pager-next" type="button">次へ</button>
+            <button class="btn pager-next" type="button">次へ</button>
           </nav>
-          <button type="button" class="links-closed-more" hidden></button>
+          <button type="button" class="btn links-closed-more" hidden></button>
         </details>
       </details>
     </section>
@@ -296,7 +296,7 @@
         <div class="wide link-field">
           <span>リンク</span>
           <ul id="edit-links" class="link-rows"></ul>
-          <button id="add-link" type="button">リンクを追加</button>
+          <button id="add-link" type="button" class="btn">リンクを追加</button>
         </div>
         <div class="wide body-field">
           <span id="edit-body-label">本文</span>
@@ -305,8 +305,8 @@
         </div>
         <label id="edit-reason-field" class="wide">理由（任意） <input id="edit-reason"></label>
         <div class="wide form-actions">
-          <button id="edit-save" type="submit">保存</button>
-          <button id="edit-cancel" type="button">キャンセル</button>
+          <button id="edit-save" type="submit" class="btn">保存</button>
+          <button id="edit-cancel" type="button" class="btn">キャンセル</button>
         </div>
       </form>
 
@@ -316,16 +316,16 @@
           <div id="history" class="markdown"></div>
           <form id="log-form" class="inline">
             <input id="log-content" placeholder="履歴に追記する内容" required>
-            <button id="log-submit" type="submit">追記</button>
+            <button id="log-submit" type="submit" class="btn">追記</button>
           </form>
         </details>
 
         <form id="close-form" class="inline">
           <input id="close-reason" placeholder="理由（任意）" aria-label="理由（任意）">
-          <button id="close-done" type="submit">完了にする</button>
-          <button id="close-cancel" type="submit">中止にする</button>
+          <button id="close-done" type="submit" class="btn">完了にする</button>
+          <button id="close-cancel" type="submit" class="btn">中止にする</button>
         </form>
-        <button id="reopen" type="button" hidden>開き直す</button>
+        <button id="reopen" type="button" class="btn" hidden>開き直す</button>
       </div>
     </aside>
 
@@ -361,9 +361,9 @@
           <dt>リンク</dt><dd><ul id="note-links" class="links"></ul></dd>
         </dl>
         <div class="form-actions note-actions">
-          <button id="note-make-task" type="button">タスクを作る</button>
-          <button id="note-archive" type="button">アーカイブ</button>
-          <button id="note-delete" type="button">削除</button>
+          <button id="note-make-task" type="button" class="btn">タスクを作る</button>
+          <button id="note-archive" type="button" class="btn">アーカイブ</button>
+          <button id="note-delete" type="button" class="btn">削除</button>
         </div>
         <div id="note-body" class="markdown"></div>
       </div>
@@ -377,7 +377,7 @@
           <div class="chip-row">
             <div class="person-input">
               <input id="note-edit-person" list="note-people-options" placeholder="名前を入れて Enter" aria-label="人を足す" autocomplete="off">
-              <button id="note-add-person" type="button">追加</button>
+              <button id="note-add-person" type="button" class="btn">追加</button>
             </div>
             <span id="note-edit-people" class="chip-scroll"></span>
           </div>
@@ -413,7 +413,7 @@
         <div class="wide link-field">
           <span>リンク</span>
           <ul id="note-edit-links" class="link-rows"></ul>
-          <button id="note-add-link" type="button">リンクを追加</button>
+          <button id="note-add-link" type="button" class="btn">リンクを追加</button>
         </div>
         <div class="wide body-field">
           <span id="note-edit-body-label">本文</span>
@@ -421,8 +421,8 @@
           <div id="note-edit-body" class="body-editor"></div>
         </div>
         <div class="wide form-actions">
-          <button id="note-save" type="submit">保存</button>
-          <button id="note-cancel" type="button">キャンセル</button>
+          <button id="note-save" type="submit" class="btn">保存</button>
+          <button id="note-cancel" type="button" class="btn">キャンセル</button>
         </div>
       </form>
     </aside>
@@ -470,7 +470,7 @@
       <summary class="icon-button" aria-label="リンク" title="リンク（Ctrl+K）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.75.75"/><path d="M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.75-.75"/></svg></summary>
       <div class="menu-body link-input">
         <input placeholder="URL" aria-label="リンクの URL" autocomplete="off">
-        <button type="button">挿入</button>
+        <button type="button" class="btn">挿入</button>
       </div>
     </details>
     <button type="button" class="icon-button format-table" aria-label="表を挿入・編集" title="表を挿入・編集">
@@ -497,8 +497,8 @@
     <h2 id="table-dialog-title">表の編集</h2>
     <div id="table-grid"></div>
     <div class="form-actions">
-      <button id="table-ok" type="button" class="primary">OK</button>
-      <button id="table-cancel" type="button">キャンセル</button>
+      <button id="table-ok" type="button" class="btn primary">OK</button>
+      <button id="table-cancel" type="button" class="btn">キャンセル</button>
     </div>
   </dialog>
 
@@ -507,8 +507,8 @@
       <h2 id="confirm-title"></h2>
       <p id="confirm-message"></p>
       <div class="form-actions">
-        <button id="confirm-back" value="back" autofocus></button>
-        <button id="confirm-proceed" value="proceed" class="danger"></button>
+        <button id="confirm-back" value="back" class="btn" autofocus></button>
+        <button id="confirm-proceed" value="proceed" class="btn danger"></button>
       </div>
     </form>
   </dialog>
