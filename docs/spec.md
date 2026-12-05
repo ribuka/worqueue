@@ -2547,7 +2547,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
 - `runs-on: windows-latest` だけで走らせる。ユーザーは Windows で使い、テストは Windows のファイルロックと git for Windows の動きを前提にしているため。ubuntu でだけ壊れる変更は見落とすが、ユーザーの使い方では問題にならないので受け入れる。
 - 手順：どちらのジョブも `actions/checkout` → `astral-sh/setup-uv`（`enable-cache: true`）→ `uv sync --locked` で準備し、その後に次を走らせる。`timeout-minutes: 15`、`permissions: contents: read`。
   - `test`：`uv run -m ruff check .` → `uv run -m ty check` → `uv run -m pytest --tb=short -q -n auto`
-  - `e2e`：`uv run -m pytest -m e2e --tb=short -q -n auto`
+  - `e2e`：`uv run -m pytest -m e2e --tb=short -q -n auto --tracing retain-on-failure` → 落ちたときだけ `actions/upload-artifact@v7` で `test-results/` を上げる（名前は `e2e-test-results-<github.run_attempt>`。再実行の回ごとに分けるため）。下の「E2E が落ちたときの記録」。
   - pytest は pytest-xdist（dev の依存、版を固定）の `-n auto` で、ランナーのコア数だけのプロセスに分けて並列に走らせる（2026-12-01 決定、Issue #72）。テストはどれも `tmp_path` の下にデータを作り、e2e のサーバーは空いているポートで立つので、互いに独立しているため。`--dist` は既定（`load`）のまま。
     - `-n auto` は `pyproject.toml` の `addopts` には入れず、全テストを走らせる手順（`ci.yml`・`AGENTS.md`・`.agents/docs/pytest.md`）にだけ付ける。`addopts` に入れると 1 ファイルだけ走らせるときもワーカーを立て、`tests/store/test_ids.py` が 0.09 秒から 1.9 秒になったため（手元の 12 コア、pytest が出す時間、2 回目以降の 3 回とも同じ）。
     - 手元（12 コア）では、e2e 以外（829 件）が 3 分 09 秒から 40〜48 秒、e2e（139 件）が 3 分 33 秒から 51 秒になった。
@@ -2579,6 +2579,16 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
     - 理由：`add_task` 1 回で git を 4 回（`git --version`・`git var`・`git add`・`git commit`）起動し、60 件の用意に 23 秒かかっていた。e2e 全体（手元、6 ワーカー）では、テストのスレッドの git が 4,743 回・計 403 秒で、ワーカー時間の約 4 割だった（サーバーの git は 309 回・26 秒）。
     - 手元（12 コア、`uv run -m pytest -m e2e --tb=short -q -n auto` を各 3 回）：変更前は 110.6 秒・106.0 秒・102.8 秒（中央値 106.0 秒）、変更後は 54.0 秒・54.9 秒・53.2 秒（中央値 54.0 秒）。
     - CI の `e2e` ジョブ：変更前は `235 passed in 379.38s`（ジョブ 6 分 43 秒。PR #101 の `1f7e9fd` の実行 `47232186813`）、変更後は `237 passed in 165.65s`（ジョブ 3 分 9 秒。PR #103 の `4958e47` の実行 `47239940804`）。
+  - E2E が落ちたときの記録（2026-12-05 決定。Issue #140）：CI でまれに落ちる E2E を、後から根拠つきで調べられるようにする。
+    - Playwright の trace：CI の `e2e` は `--tracing retain-on-failure`（pytest-playwright）で走らせ、落ちたテストの trace（操作・画面・ネットワーク）を `test-results/<テスト>/trace.zip` に残す。手元の既定の手順には付けない（通ったテストの記録も一度は取るので、その分遅くなるため）。`test-results/` は `.gitignore` に入れる。
+    - サーバーの応答時間：`tests/e2e/conftest.py` の `timed` が、E2E のサーバーの API の要求ごとに、始まった時刻（UTC）・メソッド・パス・状態・応答までの時間をロガー `e2e.server` の INFO に出す。pytest が落ちたテストの `Captured log call` に出すので、ジョブのログに残る。静的ファイルは出さない（trace にある）。trace だけでは、サーバーが遅いのか、ページが要求を出していないのかを分けにくいため。
+    - 2026-12-05、わざと落とすテストを一時的に載せた回（PR #145 の `9dcf219` の実行 `47483246285`）で、10 個のジョブのどれにも、落ちたテストの `trace.zip` が artifact で上がり、`Captured log call` に要求の行が出た。
+  - PR #135 の CI（実行 `47457653624` の 1 回目）で落ちた E2E 3 件の調査（2026-12-05。Issue #140）：
+    - e2e を 10 回（同じ head で `e2e` を 10 並列のジョブにした 1 回の実行 `47483246285`）走らせ、`test_note_detail.py::test_the_hash_opens_the_note_and_a_missing_one_shows_an_error` が 5 回落ちた。ほかの 2 件（`test_a_draft_with_an_empty_title_is_created_with_the_time`、`test_queue_page.py::test_a_late_read_of_another_task_does_not_replace_the_open_one`）は 10 回とも落ちなかった。
+    - 原因（テストの競争。画面の不具合ではない）：テストは `#notes?note=1` を開いた後、`page.goto` で `#notes?note=9` に移ってから `page.reload()` していた。ハッシュだけの移動なので、メモ 1 を見せていたページが `hashchange` でメモ 9 を読み、無いのでパネルを閉じ、閉じたことでハッシュから `note` を外す（`followShownNote`。上の「Web UI のメモ」の通り）。これが `reload` より先に終わると、`reload` は `#notes` を読み直し、メモ 9 を読まないのでエラーが出ない。
+      - 根拠：落ちた回のサーバーのログで、`GET /api/notes/9` は reload の前の 1 回（400、5 ms）だけで、reload の後の読み込みに無い。trace では、`goto` が 245297 ms、`GET /api/notes/9` が 245306 ms に始まって 5 ms で返り、`reload` が 245314 ms に呼ばれた。手元で、reload の前にエラーが出るのを待つと、reload の前の URL は `#notes` で、毎回落ちた。
+    - 直し方：テストを `about:blank` を経て `#notes?note=9` を新しいページとして開く形にした（`reload` との競争が無い）。手元で、直す前は 19 回中 5 回落ち、直した後は 10 回とも通った。
+    - 新しいページで `#notes?note=9` を開いたときは、ハッシュの `note=9` は残る（パネルがまだ何も見せていないので、見せるメモが変わらず、`followShownNote` が呼ばれない。2026-12-05 確認）。
 - 型検査は ty（`uv run -m ty check`。2026-11-25 決定）。設定は足さず、既定（`src/` と `tests/` のすべて、`pyproject.toml` の `requires-python`）で検査する。
   - 理由：型ヒントはすべての関数に付ける決まり（`.agents/docs/python.md`）なので、その誤りを PR ごとに見つける。ruff と同じ Astral の道具で、`uv run -m` でそろえて走らせられる。
   - ty の版は dev の依存で固定する（`ty==<版>`、`uv.lock` に入る）。ty はまだ 0.0.x のベータで、版が上がるたびに新しい検査が増えて CI が落ちうるため。版は、指摘を直す手間と一緒に、手で上げる。uv の版を固定しないのと違うのは、uv の更新ではこのリポジトリのコードへの指摘が増えないため。
