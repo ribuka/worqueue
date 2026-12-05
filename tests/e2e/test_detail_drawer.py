@@ -94,7 +94,7 @@ def test_the_graph_makes_room_for_the_panel(page: Page, server: str, data: Path,
     """In the graph, the graph ends at the panel's left: the panel covers none of it."""
     add(data, now, "図のタスク")
     page.goto(f"{server}#graph")
-    page.locator('#graph .graph-node[data-id="1"]').click()
+    page.locator('#graph .graph-isolated-task[data-id="1"]').click()
     expect(page.locator("#detail-title")).to_contain_text("図のタスク")
 
     assert box(page.locator("#graph"))["right"] <= box(page.locator("#detail"))["left"]

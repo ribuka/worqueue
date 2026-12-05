@@ -112,7 +112,7 @@ def test_the_filter_bar_shows_the_links_of_its_only_label(
     page.goto(f"{server}#kanban?label=バグ")
     expect(bar).to_be_visible()
 
-    shown = {"#?label=バグ&label=調査": "#queue li", "#?label=調査": "#queue li", "#": "#queue li", "#graph?label=バグ": "#graph .graph-node"}  # fmt: skip
+    shown = {"#?label=バグ&label=調査": "#queue li", "#?label=調査": "#queue li", "#": "#queue li", "#graph?label=バグ": "#graph .graph-isolated-task"}  # fmt: skip
     for hash_, drawn in shown.items():
         page.goto(f"{server}{hash_}")
         expect(page.locator(drawn).first).to_be_visible()
