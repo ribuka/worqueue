@@ -27,6 +27,13 @@ jobs:
       - run: uv run -m pytest --tb=short -q -n auto
 
   e2e:
+    # The E2E tests are split into shards run as parallel jobs (pytest's --shard of tests/conftest.py). The name keeps
+    # the form `<job> (<i>/<n>)`. One failed shard lets the others finish, keeping their failures and traces.
+    name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -36,10 +43,10 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       # A failed test keeps its Playwright trace under test-results/, uploaded only when the job fails.
-      - run: uv run -m pytest -m e2e --tb=short -q -n auto --tracing retain-on-failure
+      - run: uv run -m pytest -m e2e --shard ${{ matrix.shard }}/${{ strategy.job-total }} --tb=short -q -n auto --tracing retain-on-failure
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-test-results-${{ github.run_attempt }}
+          name: e2e-test-results-${{ github.run_attempt }}-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore
