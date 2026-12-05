@@ -1,7 +1,8 @@
 // The live preview of the body field (bodyeditor.js): on each line without the cursor or a selection, the marks of
 // Markdown and the formats' tags are hidden and their text shown in its format (bold, italic, strikethrough, code,
-// headings, underline, the palette's colors), a task list item's mark is a checkbox, and links and code blocks are
-// drawn as the body shown to read draws them. A line with the cursor or a selection (while the editor has the focus)
+// headings of both the ATX and the setext forms, h1 and h2 ruled under as the body shown to read rules them,
+// underline, the palette's colors), a task list item's mark is a checkbox, and links and code blocks are drawn as the
+// body shown to read draws them. A line with the cursor or a selection (while the editor has the focus)
 // shows its text as it is, with nothing on it: an IME composes there, out of any decoration. Only how the text is
 // shown changes, never the text. Tables, images, quotes and other HTML stay text.
 
@@ -31,6 +32,9 @@ const link = Decoration.mark({ class: "cm-md-link" });
 const linkMark = Decoration.mark({ class: "cm-md-link-mark" });
 const codeBlock = Decoration.line({ class: "cm-md-code-block" });
 const headings = [1, 2, 3, 4, 5, 6].map((level) => Decoration.line({ class: `cm-md-h${level}` }));
+// The rule under an h1 or an h2, apart from its size: a setext heading of several lines has its size on each of its
+// lines and its rule under its last one only.
+const headingRule = Decoration.line({ class: "cm-md-heading-rule" });
 // The format of each element of a format's tag: <b> as ** shows, <i> as *, <s> as ~~.
 const ELEMENTS = { u: Decoration.mark({ class: "cm-md-underline" }), b: strong, i: emphasis, s: strike };
 
@@ -123,17 +127,43 @@ function addDelimited(node, deco, markName, items) {
   }
 }
 
-// Adds an ATX heading of `level`: its line's size, its marks (#, and a closing sequence) hidden with the spaces
-// between them and its text.
+// Adds an ATX heading of `level`: its line's size (and the rule under it for an h1 or an h2), its marks (#, and a
+// closing sequence) hidden with the spaces between them and its text.
 function addHeading(node, level, state, items) {
   const line = state.doc.lineAt(node.from);
   items.push({ kind: "line", from: line.from, to: line.from, deco: headings[level - 1] });
+  if (level <= 2) items.push({ kind: "line", from: line.from, to: line.from, deco: headingRule });
   for (const mark of childrenNamed(node, "HeaderMark")) {
     let { from, to } = mark;
     if (from === node.from) while (to < line.to && /[ \t]/.test(state.sliceDoc(to, to + 1))) to++;
     else while (from > line.from && /[ \t]/.test(state.sliceDoc(from - 1, from))) from--;
     items.push({ kind: "replace", from, to, deco: hidden });
   }
+}
+
+// Adds a setext heading of `level` (1 for `===`, 2 for `---`): each line of its text in its size, the rule under its
+// last one, and its underline's line (its mark, HeaderMark) hidden from the line's start to its end, left as an empty
+// line (a view plugin cannot replace a line break). The underline is hidden only while no line of the heading is
+// active, so that the mark making it a heading shows while it is edited, as an ATX heading's line shows its `#`.
+function addSetextHeading(node, level, state, items) {
+  const mark = childrenNamed(node, "HeaderMark")[0];
+  if (mark === undefined) return;
+  const { doc } = state;
+  const markLine = doc.lineAt(mark.from);
+  for (let n = doc.lineAt(node.from).number; n < markLine.number; n++) {
+    const { from } = doc.line(n);
+    items.push({ kind: "line", from, to: from, deco: headings[level - 1] });
+  }
+  const last = doc.line(markLine.number - 1);
+  items.push({ kind: "line", from: last.from, to: last.from, deco: headingRule });
+  items.push({
+    kind: "replace",
+    from: markLine.from,
+    to: markLine.to,
+    deco: hidden,
+    guardFrom: node.from,
+    guardTo: node.to,
+  });
 }
 
 // Adds a link: its text in the color of a link, its brackets and its destination muted.
@@ -159,6 +189,7 @@ function addCodeBlock(node, state, items) {
 // The nodes not looked into: shown as text.
 const LEFT_AS_TEXT = new Set(["Table", "Image"]);
 const HEADING = /^ATXHeading([1-6])$/;
+const SETEXT_HEADING = /^SetextHeading([12])$/;
 // The nodes of one inline text, in which the format's tags pair: a paragraph (a task list item's is a Task), a heading.
 const INLINE_TEXTS = /^(?:Paragraph|Task|ATXHeading[1-6]|SetextHeading[12])$/;
 
@@ -168,6 +199,8 @@ function visit(node, state, items) {
   if (LEFT_AS_TEXT.has(node.name)) return false;
   const heading = HEADING.exec(node.name);
   if (heading !== null) addHeading(node, Number(heading[1]), state, items);
+  const setext = SETEXT_HEADING.exec(node.name);
+  if (setext !== null) addSetextHeading(node, Number(setext[1]), state, items);
   if (INLINE_TEXTS.test(node.name)) addFormatTags(node.node, state, items);
   switch (node.name) {
     case "StrongEmphasis":
@@ -210,13 +243,16 @@ function activeLines(view) {
 }
 
 // Returns the ranges of the decoration `item` on the lines not in `active`: a mark split into its lines, a hidden
-// range or a widget only when none of its lines is active, a line's decoration when its line is not.
+// range or a widget only when none of its lines (or of the lines from its `guardFrom` to its `guardTo`, when it has
+// them) is active, a line's decoration when its line is not.
 function rangesOf(item, doc, active) {
   const first = doc.lineAt(item.from);
   if (item.kind === "line") return active.has(first.number) ? [] : [item.deco.range(item.from)];
   const last = doc.lineAt(item.to);
   if (item.kind === "replace") {
-    for (let n = first.number; n <= last.number; n++) if (active.has(n)) return [];
+    const guardFirst = doc.lineAt(item.guardFrom ?? item.from).number;
+    const guardLast = doc.lineAt(item.guardTo ?? item.to).number;
+    for (let n = guardFirst; n <= guardLast; n++) if (active.has(n)) return [];
     return item.from < item.to ? [item.deco.range(item.from, item.to)] : [];
   }
   const ranges = [];

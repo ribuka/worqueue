@@ -1328,6 +1328,12 @@ details.task-menu > .menu-body {
   color: var(--muted);
 }
 
+/* The rule under an h1 or an h2, as .markdown's. */
+.body-editor .cm-editor .cm-md-heading-rule {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+
 .body-editor .cm-md-checkbox {
   margin: 0 var(--space-1) 0 0;
   vertical-align: middle;

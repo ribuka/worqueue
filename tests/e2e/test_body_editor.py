@@ -202,6 +202,129 @@ def test_a_tag_alone_on_its_line_is_paired_in_its_paragraph(
     expect(line(page, 2)).to_have_text("")
 
 
+def font_size(style: Callable[[Locator, str], str], locator: Locator) -> float:
+    """Return the font size in px of the element of ``locator``."""
+    return float(style(locator, "fontSize").removesuffix("px"))
+
+
+def test_an_atx_h1_and_h2_are_ruled_under_as_the_body_shown_to_read(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    put_body_cursor: Callable[[int], None],
+    body_text: Callable[[], str],
+) -> None:
+    """Without the cursor, an h1 and an h2 have the rule under them that `.markdown` draws, an h3 none; with it, none."""
+    text = "# 一\n\n## 二\n\n### 三\n\n最後の行"
+    add_task(data, NewTask(title="見出し", kind="implement", body=text), now)
+    open_editing(page, server)
+    put_body_cursor(len(text))
+
+    expect(line(page, 2)).to_have_text("二")
+    for index, width in [(0, "1px"), (2, "1px"), (4, "0px")]:
+        expect(line(page, index)).to_have_css("border-bottom-width", width)
+
+    put_body_cursor(offset_of_line(text, 2) + 1)
+
+    expect(line(page, 2)).to_have_text("## 二")
+    expect(line(page, 2)).to_have_css("border-bottom-width", "0px")
+    assert body_text() == text
+
+
+SETEXT = "見出し1\n===\n\n見出し2\n---\n\n## 比べる\n\n最後の行"
+
+
+def test_a_setext_heading_shows_as_the_atx_heading_of_its_level_with_its_underline_hidden(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    put_body_cursor: Callable[[int], None],
+    body_text: Callable[[], str],
+    style: Callable[[Locator, str], str],
+) -> None:
+    """Without the cursor, `===` and `---` are hidden and their text is an h1 and an h2, sized and ruled as ATX's."""
+    add_task(data, NewTask(title="見出し", kind="implement", body=SETEXT), now)
+    open_editing(page, server)
+    put_body_cursor(len(SETEXT))
+
+    expect(line(page, 0)).to_have_text("見出し1")
+    expect(line(page, 1)).to_have_text("")
+    expect(line(page, 3)).to_have_text("見出し2")
+    expect(line(page, 4)).to_have_text("")
+    expect(line(page, 6)).to_have_text("比べる")
+    assert font_size(style, line(page, 3)) == font_size(style, line(page, 6))
+    assert font_size(style, line(page, 0)) > font_size(style, line(page, 6))
+    for index in (0, 3):
+        assert style(line(page, index), "fontWeight") == "600"
+        expect(line(page, index)).to_have_css("border-bottom-width", "1px")
+    assert body_text() == SETEXT
+
+
+def test_a_setext_headings_underline_shows_while_any_of_its_lines_has_the_cursor(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    put_body_cursor: Callable[[int], None],
+    style: Callable[[Locator, str], str],
+) -> None:
+    """With the cursor on its text, `---` shows; with the cursor on `---`, its text keeps the size of an h2."""
+    add_task(data, NewTask(title="見出し", kind="implement", body=SETEXT), now)
+    open_editing(page, server)
+
+    put_body_cursor(offset_of_line(SETEXT, 3) + 1)
+    expect(line(page, 3)).to_have_text("見出し2")
+    expect(line(page, 4)).to_have_text("---")
+
+    put_body_cursor(offset_of_line(SETEXT, 4) + 1)
+    expect(line(page, 4)).to_have_text("---")
+    expect(line(page, 3)).to_have_text("見出し2")
+    assert font_size(style, line(page, 3)) == font_size(style, line(page, 6))
+
+
+def test_a_setext_heading_of_two_lines_is_ruled_under_its_last_line_only(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    put_body_cursor: Callable[[int], None],
+    style: Callable[[Locator, str], str],
+) -> None:
+    """Each line of a setext heading's text has its size; the rule is under its last line only."""
+    text = "一行目\n二行目\n---\n\n最後の行"
+    add_task(data, NewTask(title="見出し", kind="implement", body=text), now)
+    open_editing(page, server)
+    put_body_cursor(len(text))
+
+    expect(line(page, 2)).to_have_text("")
+    assert font_size(style, line(page, 0)) == font_size(style, line(page, 1))
+    assert font_size(style, line(page, 0)) > font_size(style, line(page, 4))
+    expect(line(page, 0)).to_have_css("border-bottom-width", "0px")
+    expect(line(page, 1)).to_have_css("border-bottom-width", "1px")
+
+
+def test_a_rule_after_a_blank_line_stays_text(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    put_body_cursor: Callable[[int], None],
+    style: Callable[[Locator, str], str],
+) -> None:
+    """`---` after a blank line is a thematic break, not a heading: shown as written, in the paragraph's size."""
+    text = "段落\n\n---\n\n最後の行"
+    add_task(data, NewTask(title="区切り線", kind="implement", body=text), now)
+    open_editing(page, server)
+    put_body_cursor(len(text))
+
+    expect(line(page, 2)).to_have_text("---")
+    assert font_size(style, line(page, 0)) == font_size(style, line(page, 2))
+    for index in (0, 2):
+        expect(line(page, index)).to_have_css("border-bottom-width", "0px")
+
+
 def test_the_checkbox_of_a_task_list_item_toggles_its_mark(
     page: Page,
     server: str,

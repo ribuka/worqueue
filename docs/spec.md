@@ -777,7 +777,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   | `font-size` | `var(--text-*)`、相対の値（`%`・`em`・`calc(<n>em / 15)`。`.markdown code` の `85%`、本文のエディタの見出しの比など） |
   | `font-weight` | `var(--weight-regular)`・`var(--weight-bold)` |
   | `border-radius` | `0`・`50%`・`var(--radius-*)`（SVG の `rx` は対象外） |
-  | `margin*`・`padding*`・`gap`・`row-gap`・`column-gap` | `0`・`auto`・`var(--space-*)`、その `calc()`（負の値、`var(--detail-width)`、枠線の `1px` を含めてよい）、`em` の値（`.markdown` の中だけ） |
+  | `margin*`・`padding*`・`gap`・`row-gap`・`column-gap` | `0`・`auto`・`var(--space-*)`、その `calc()`（負の値、`var(--detail-width)`、枠線の `1px` を含めてよい）、`em` の値（`.markdown` の中と、本文のエディタのライブプレビュー `.body-editor .cm-editor .cm-md-*` だけ。後者は `.markdown` の見た目を写すため。h1・h2 の下線の `padding-bottom: 0.3em`。Issue #154） |
 
   - トークンに無い余白は近いトークンにした（`3px` は `--space-1`、`6px` は `--space-2`、`10px`・`13px`・`14px` は `--space-3`）。部品の大きさが数 px 変わるのは受け入れる。`2px`・`3px` の角は `--radius-sm`。
   - 行の高さは検査しないが、トークンで書く。チップの `line-height: 18px`（`.label`・`.dependency`・`.sidebar-badge`・`.person`）、アイコンの `0`・`1`、`.markdown pre` の `1.45`、`.markdown-alert-title` の `1` はそのまま。
@@ -1283,14 +1283,19 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 | `*a*`・`_a_` | 記号を隠し、斜体（`.cm-md-em`） |
 | `~~a~~` | 記号を隠し、取り消し線（`.cm-md-strike`） |
 | `` `a` `` | 記号を隠し、`.markdown code` と同じ背景・等幅（`.cm-md-code`） |
-| `# a`〜`###### a` | `#` と続く空白（閉じの `#` とその前の空白も）を隠し、行に `.cm-md-h<n>`。`.markdown` の見出しと同じ大きさの比（h1 20/15・h2 と h3 17/15・h4 15/15・h5 と h6 13/15 の `em`、h6 は `var(--muted)`）と `font-weight: var(--weight-bold)` |
+| `# a`〜`###### a` | `#` と続く空白（閉じの `#` とその前の空白も）を隠し、行に `.cm-md-h<n>`。`.markdown` の見出しと同じ大きさの比（h1 20/15・h2 と h3 17/15・h4 15/15・h5 と h6 13/15 の `em`、h6 は `var(--muted)`）と `font-weight: var(--weight-bold)`。h1・h2 の行は `.cm-md-heading-rule` も持つ（`.markdown` の h1・h2 と同じ下線：`padding-bottom: 0.3em`・`border-bottom: 1px solid var(--border)`。2026-12-05 決定。Issue #154） |
+| setext 形式（`a` の次の行に `===`・`---`。木の `SetextHeading1`・`SetextHeading2`） | 文字のどの行にも `.cm-md-h1`・`.cm-md-h2`（ATX の同じ段と同じ見た目）、文字の最後の行にだけ `.cm-md-heading-rule`（複数行の見出しの下線を 1 本にするため、大きさの class と分ける）。記号の行（`HeaderMark`）は、行の頭から終わりまで（前後の空白も）隠し、空の行として残す。記号を隠すのは、見出しのどの行（文字の行と記号の行）にもカーソルや選択が無いときだけ（2026-12-05 決定。Issue #154） |
 | `<u>`・`<b>`・`<i>`・`<s>` と色の `span`（上の「本文の書式（下線・色）」の形で、対になるもの） | タグを隠し、下線（`.cm-md-underline`）・太字・斜体・取り消し線・色（`style` に `<property>: light-dark(<light>, <dark>)`） |
 | タスクリストの `[ ]`・`[x]`・`[X]` | チェックボックスの部品（`input.cm-md-checkbox`）。押すと、その 3 文字を `[x]`・`[ ]` に置き換える編集（取り消せる。保存はしない。未保存の変更になる）。押してもカーソルは動かない（`mousedown` を止める） |
 | リンク `[a](url)` | 文字は `.markdown a` の色（`.cm-md-link`）。`[`・`](url)` は見えたまま（`.cm-md-link-mark`。`var(--muted)`） |
 | ```` ``` ````・`~~~` のコードブロックの行 | 等幅と `.markdown pre` の背景（行に `.cm-md-code-block`。記号は見えたまま） |
 
 - 書式のタグの対の決まりは、サーバー（`web/markdown.py`）と同じにする。木の `HTMLTag` のうち `FORMAT_TAG`（サーバーの `_FORMAT_TAG` と同じ形。`i` のフラグだけで `u` のフラグを付けないので、ASCII の文字だけで大文字・小文字を同じとみなす）に合うものを、1 つの段落（タスクリストの項目は `Task`）・見出しの中で左から対にする。閉じのタグは、いま一番内側で開いているタグと同じ要素のときだけ対にする。色は `palette.json` の `light` の値だけ（`js/palette.js` から読む）。対にならないもの・パレットに無い色は文字のまま見せる。画像の中のタグは見ない。
-- 見せないもの（文字のまま）：表（中の強調やタグも）、画像、アラート・引用の枠と `>`、区切り線、書式のタグでない HTML、箇条書きの記号。表は表のダイアログで直す。
+- setext 形式の見出し（2026-12-05 決定。Issue #154）
+  - 記号の行を消さず空の行として残す理由：行を消すには改行をまたぐ置き換えが要るが、`ViewPlugin` からは改行をまたぐ置き換えを渡せない（CodeMirror の決まり。改行をまたぐ置き換えとブロックの飾りは、関数でなく直接渡す必要がある）。見出しの下に空の行が 1 つ見え、閲覧モードより縦に 1 行ぶん長くなるが、見出しの下の余白に見えるので受け入れる。
+  - 見出しのどの行にカーソルがあっても記号を見せる理由：見出しの文字を直すときに `---` が見えないと、何が見出しにしているのか分からない（ATX でカーソルのある行に `## ` が見えるのと同じ考え）。項目は、カーソルを確かめる範囲（`guardFrom`・`guardTo`）を自分の範囲と別に持てる。文字の行の飾り（大きさ・下線）は、ほかの飾りと同じく行ごとに決める。
+  - 書式ツールバーの `見出し` の一覧（`js/formatting.js`）は、今どおり行の頭の `#` だけを見る。setext の文字の行で `見出し 1` を選ぶと `# ` が付いて ATX の見出しになり、下の `---` は区切り線になる（受け入れる）。
+- 見せないもの（文字のまま）：表（中の強調やタグも）、画像、アラート・引用の枠と `>`、区切り線（空行の後の `---` など。段落のすぐ下の `---` は setext の見出し）、書式のタグでない HTML、箇条書きの記号。表は表のダイアログで直す。
 - 隠すのは見た目だけで、文字（`value`）は変えない。
 - `js/palette.js`：`/static/palette.json` を JSON モジュールとして読み（`import palette from "../palette.json" with { type: "json" }`）、`COLUMNS`・`TEXT_COLORS`・`BACKGROUND_COLORS` を出す。
   - 理由：Issue #114 は top-level `await` の `fetch` としていたが、`await` するモジュールがあると、ページのモジュールの実行が `load` のイベントの後になる。E2E の `test_only_the_latest_read_of_the_buckets_is_drawn` が、`goto` の後のハッシュの変更より前にアプリが動いている前提で、1 回の読み込みしか起きずに時々落ちた（2026-12-04、Chrome で確認。その 1 件だけで 3 回中 1 回落ち、所要は 4.5〜9 秒。main では 5 回とも 1.7 秒前後で通り、JSON モジュールに変えると 6 回とも 1.7 秒前後で通った）。JSON モジュールならモジュールの読み込みに含まれ、アプリの始まりは前と同じ時点になる。
