@@ -2283,9 +2283,10 @@ details.task-menu > .menu-body {
   background: var(--surface-panel);
 }
 
-/* No empty panel above キューは空です. */
-.graph-scroll:has(+ .graph-empty:not([hidden])) {
-  display: none;
+/* Below the graph: 依存関係のあるタスクはありません when it has no arrow, and the line of the tasks without any. */
+.graph-no-edges,
+.graph-isolated {
+  margin: var(--space-2) 0 0;
 }
 
 .graph-svg {
@@ -2294,8 +2295,14 @@ details.task-menu > .menu-body {
 
 .graph-node rect {
   fill: var(--surface-panel);
-  stroke: currentColor;
-  stroke-width: 1.5;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+/* The bar at a node's left, of the color of its status (that of the text for a dependency without a file). */
+.graph-node rect.graph-bar {
+  fill: currentColor;
+  stroke: none;
 }
 
 .graph-node.graph-outside,
@@ -2303,8 +2310,8 @@ details.task-menu > .menu-body {
   opacity: 0.6;
 }
 
-.graph-node.graph-outside rect,
-.graph-node.graph-missing rect {
+.graph-node.graph-outside rect:not(.graph-bar),
+.graph-node.graph-missing rect:not(.graph-bar) {
   stroke-dasharray: 5 3;
 }
 
@@ -2312,7 +2319,7 @@ details.task-menu > .menu-body {
   cursor: pointer;
 }
 
-.graph-node.graph-open:hover rect {
+.graph-node.graph-open:hover rect:not(.graph-bar) {
   fill: color-mix(in srgb, var(--accent) 8%, var(--surface-panel));
 }
 
@@ -2328,6 +2335,7 @@ details.task-menu > .menu-body {
 }
 
 .graph-edge {
+  fill: none;
   stroke: color-mix(in srgb, CanvasText 55%, transparent);
   stroke-width: 1.5;
 }
@@ -2343,6 +2351,32 @@ details.task-menu > .menu-body {
 
 #graph-arrow-back path {
   fill: var(--cycle);
+}
+
+/* A hovered node's chain (graph-lit) stands out, the rest of the graph fades. */
+.graph-node,
+.graph-edge {
+  transition: opacity var(--duration-fast) ease;
+}
+
+.graph-svg.graph-focus .graph-node:not(.graph-lit) {
+  opacity: 0.2;
+}
+
+.graph-svg.graph-focus .graph-edge:not(.graph-lit) {
+  opacity: 0.1;
+}
+
+.graph-svg.graph-focus .graph-edge.graph-lit {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-node,
+  .graph-edge {
+    transition: none;
+  }
 }
 
 /* The top bar's 追加 and ⚙ (it opens the settings), in this order at its right end; ⚙ alone where 追加 is hidden
