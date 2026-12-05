@@ -2,9 +2,10 @@
 
 import logging
 import re
+import socket
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,6 +20,12 @@ from worqueue.web.app import create_app
 from worqueue.web.opener import Opener
 
 START_TIMEOUT_SECONDS = 10
+# The ports from 1024 up that Chrome refuses to open (net::ERR_UNSAFE_PORT), found by fetching every port from 1024 to
+# 65535 in Chrome 158 (2026-12-05). The OS gives them to a socket bound to port 0 when its range of dynamic ports starts
+# below them (Windows, from 1024 on a machine whose range was changed).
+CHROME_UNSAFE_PORTS = frozenset(
+    {1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080}
+)
 # How long expect_body waits for the text, as Playwright's expect does by default.
 EXPECT_TIMEOUT_SECONDS = 5
 EXPECT_POLL_MS = 50
@@ -271,6 +278,34 @@ def hold_reads(page: Page) -> Callable[[re.Pattern[str], Callable[[], None]], Ca
     return hold
 
 
+def bound_socket(refused: Container[int]) -> socket.socket:
+    """Return a socket bound to a free port of 127.0.0.1 the OS chose, other than the ports ``refused``.
+
+    The sockets bound to a refused port stay bound until a port is found, so that the OS does not give it again.
+
+    Parameters
+    ----------
+    refused : Container[int]
+        The ports the socket must not be bound to.
+
+    Returns
+    -------
+    socket.socket
+        The bound socket, not yet listening.
+    """
+    skipped: list[socket.socket] = []
+    try:
+        while True:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.bind(("127.0.0.1", 0))
+            if sock.getsockname()[1] not in refused:
+                return sock
+            skipped.append(sock)
+    finally:
+        for sock in skipped:
+            sock.close()
+
+
 @pytest.fixture
 def wait_for_write(page: Page) -> Callable[[str, Callable[[], None]], None]:
     """Return the function that runs the action given and waits until the server answers the page's write to a path.
@@ -292,19 +327,31 @@ def wait_for_write(page: Page) -> Callable[[str, Callable[[], None]], None]:
 
 
 @pytest.fixture
-def server(data: Path, now: datetime, opener: Opener, memory_refresh_seconds: int) -> Iterator[str]:
-    """Serve the app on ``data`` in a thread until the test ends, and return its URL."""
+def refused_ports() -> Container[int]:
+    """Return the ports the server is not served on (a test overrides it to change them)."""
+    return CHROME_UNSAFE_PORTS
+
+
+@pytest.fixture
+def server(
+    data: Path, now: datetime, opener: Opener, memory_refresh_seconds: int, refused_ports: Container[int]
+) -> Iterator[str]:
+    """Serve the app on ``data`` in a thread until the test ends, and return its URL.
+
+    The port is one the OS chose, other than those Chrome refuses to open (``refused_ports``).
+    """
     app = create_app(data, lambda: now, opener, memory_refresh_seconds=memory_refresh_seconds)
-    config = uvicorn.Config(timed(app), host="127.0.0.1", port=0, log_level="warning")
+    config = uvicorn.Config(timed(app), log_level="warning")
     server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
+    sock = bound_socket(refused_ports)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + START_TIMEOUT_SECONDS
     while not server.started:
         if time.monotonic() > deadline or not thread.is_alive():
             raise RuntimeError("the Web UI's server did not start")
         time.sleep(0.05)
-    port = server.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}/"
+    yield f"http://127.0.0.1:{sock.getsockname()[1]}/"
     server.should_exit = True
     thread.join(START_TIMEOUT_SECONDS)
+    sock.close()
