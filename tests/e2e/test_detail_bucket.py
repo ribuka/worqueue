@@ -4,12 +4,14 @@ The popup the browser shows for the ``<datalist>`` is not driven: a value typed 
 """
 
 import json
+import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
-from playwright.sync_api import Locator, Page, Request, Route, expect
+from playwright.sync_api import Locator, Page, Request, expect
 
 from worqueue.store.bucket_ops import BucketEdit, edit_bucket
 from worqueue.store.note_ops import NewNote, add_note
@@ -187,19 +189,17 @@ def test_a_failed_read_of_the_buckets_shows_its_error_and_offers_none(page: Page
 
 
 @pytest.mark.usefixtures("buckets")
-def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str) -> None:
+def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str, hold_reads: Callable) -> None:
     """A read started on an earlier entry into the form, answered after a later one, is dropped."""
-    held: list[Route] = []
     open_task(page, server, 1)
     page.wait_for_load_state("networkidle")  # the page's own read of the buckets, for the filter bar's links
-    page.route("**/api/buckets", lambda route: held.append(route))
-    page.click("#detail-edit")
-    page.click("#edit-cancel")
-    page.click("#detail-edit")
-    for _ in range(100):
-        if len(held) == 2:
-            break
-        page.wait_for_timeout(50)
+
+    def enter_the_form_twice() -> None:
+        page.click("#detail-edit")
+        page.click("#edit-cancel")
+        page.click("#detail-edit")
+
+    held = hold_reads(re.compile(r"/api/buckets$"), enter_the_form_twice, count=2).routes
     assert len(held) == 2
 
     held[1].fulfill(content_type="application/json", body='{"buckets": [{"name": "新しい", "count": 1}]}')

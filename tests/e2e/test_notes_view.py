@@ -215,13 +215,13 @@ def test_a_second_person_picked_while_the_notes_load_keeps_the_first(
     page: Page,
     server: str,
     notes: None,
-    hold_reads: Callable[[re.Pattern[str], Callable[[], None]], Callable[[], None]],
+    hold_reads: Callable,
 ) -> None:
     """Picking 鈴木 before the reads for 佐藤 answer keeps both in the hash and lists the notes of both."""
     open_notes(page, server)
-    release = hold_reads(NOTE_READS, lambda: pick(page, "note-person", "佐藤"))
+    held = hold_reads(NOTE_READS, lambda: pick(page, "note-person", "佐藤"))
     pick(page, "note-person", "鈴木")
-    release()
+    held.release()
 
     expect(page).to_have_url(server + "#notes?person=%E4%BD%90%E8%97%A4&person=%E9%88%B4%E6%9C%A8")
     expected = api_ids(page, server, [("person", "佐藤"), ("person", "鈴木")])

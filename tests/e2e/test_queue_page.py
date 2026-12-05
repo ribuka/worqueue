@@ -96,15 +96,12 @@ def test_saving_a_task_changed_after_opening_it_shows_an_error(
     assert (data / "tasks" / "1.md").read_bytes() == after
 
 
-def hold_task_reads(page: Page, task_id: int) -> list[Route]:
-    """Hold the page's reads of a task until the test continues them; return the held requests."""
-    held: list[Route] = []
-    page.route(f"**/api/tasks/{task_id}", lambda route: held.append(route))
-    return held
+# The page's reads of task 1.
+TASK_1_READS = re.compile(r"/api/tasks/1$")
 
 
 def wait_held(page: Page, held: list[Route]) -> None:
-    """Wait until a read is held."""
+    """Wait until an add is held."""
     for _ in range(100):
         if held:
             return
@@ -112,40 +109,38 @@ def wait_held(page: Page, held: list[Route]) -> None:
     raise AssertionError("no read was held")
 
 
-def test_a_late_read_of_another_task_does_not_replace_the_open_one(page: Page, server: str) -> None:
+def test_a_late_read_of_another_task_does_not_replace_the_open_one(
+    page: Page, server: str, hold_reads: Callable
+) -> None:
     """Opening task 2 while task 1 is still being read keeps task 2 and what was typed for it."""
     page.goto(server)
     add_on_page(page, "一つ目")
     add_on_page(page, "二つ目")
-    held = hold_task_reads(page, 1)
-    row(page, 1).click()
-    wait_held(page, held)
+    held = hold_reads(TASK_1_READS, row(page, 1).click)
 
     row(page, 2).click()
     expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
     expect(page.locator("#detail-view")).to_be_visible()
     page.click("#detail-edit")
     page.fill("#edit-title", "入力中")
-    held[0].continue_()
+    held.release()
     page.wait_for_load_state("networkidle")
 
     expect(page.locator("#detail-title")).to_have_text("二つ目 #2")
     expect(page.locator("#edit-title")).to_have_value("入力中")
 
 
-def test_a_late_read_does_not_reopen_a_closed_panel(page: Page, server: str) -> None:
+def test_a_late_read_does_not_reopen_a_closed_panel(page: Page, server: str, hold_reads: Callable) -> None:
     """Closing the panel while a task is being read keeps it closed."""
     page.goto(server)
     add_on_page(page, "一つ目")
     add_on_page(page, "二つ目")
     row(page, 2).click()
     expect(page.locator("#detail-view")).to_be_visible()
-    held = hold_task_reads(page, 1)
-    row(page, 1).click()
-    wait_held(page, held)
+    held = hold_reads(TASK_1_READS, row(page, 1).click)
 
     page.click("#detail-close")
-    held[0].continue_()
+    held.release()
     page.wait_for_load_state("networkidle")
 
     expect(page.locator("#detail")).to_be_hidden()
