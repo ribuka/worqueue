@@ -10,28 +10,26 @@ ROOT = Path(__file__).parents[1]
 SHARDS = 3
 
 
-def collect(*args: str) -> subprocess.CompletedProcess[str]:
-    """Collect the E2E tests in a pytest of its own with ``args`` added, and return the finished process.
+def run_pytest(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``pytest tests/e2e -m e2e -q`` with ``args`` added in a process of its own, and return the finished process.
 
     Parameters
     ----------
     *args : str
-        The arguments added to ``pytest tests/e2e -m e2e --collect-only -q``.
+        The arguments added to ``pytest tests/e2e -m e2e -q -p no:cacheprovider``.
 
     Returns
     -------
     subprocess.CompletedProcess[str]
-        The process, with its output (stdout and stderr together) as text.
+        The process, with its stdout and stderr as text.
     """
-    command = [sys.executable, "-m", "pytest", "tests/e2e", "-m", "e2e", "--collect-only", "-q", "-p", "no:cacheprovider"]
-    return subprocess.run(
-        [*command, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False
-    )
+    command = [sys.executable, "-m", "pytest", "tests/e2e", "-m", "e2e", "-q", "-p", "no:cacheprovider", *args]
+    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False)
 
 
 def collected_ids(*args: str) -> list[str]:
     """Return the IDs of the E2E tests collected with ``args`` added, in collection order."""
-    result = collect(*args)
+    result = run_pytest("--collect-only", *args)
     assert result.returncode == 0, result.stdout + result.stderr
     return [line for line in result.stdout.splitlines() if "::" in line]
 
@@ -48,8 +46,11 @@ def test_each_shard_takes_every_nth_test_in_collection_order() -> None:
     ("value", "workers"), [("0/3", []), ("4/3", []), ("x", []), ("x", ["-n", "1"])], ids=["0", "over", "x", "xdist"]
 )
 def test_a_wrong_shard_is_a_usage_error(value: str, workers: list[str]) -> None:
-    """A value that is not ``I/N`` with ``1 <= I <= N`` stops pytest with its usage error, naming the value, with xdist too."""
-    result = collect("--shard", value, *workers)
+    """A value that is not ``I/N`` with ``1 <= I <= N`` stops pytest with its usage error, naming the value, with xdist too.
+
+    It runs the tests rather than only collecting them: xdist starts no workers with ``--collect-only``.
+    """
+    result = run_pytest("--shard", value, *workers)
 
     assert result.returncode == pytest.ExitCode.USAGE_ERROR
     assert f"--shard must be I/N with 1 <= I <= N: {value}" in result.stdout + result.stderr
