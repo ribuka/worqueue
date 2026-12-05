@@ -4,6 +4,8 @@
   --detail-top: 68px;
   /* The height of the top bar, under which the sidebar stays, kept by followDetailTop (app.js) as --detail-top. */
   --bar-height: 49px;
+  /* The detail panel's width, from which the list and the graph make room for it. */
+  --detail-width: 420px;
   --border: color-mix(in srgb, currentColor 18%, transparent);
   --muted: color-mix(in srgb, currentColor 60%, transparent);
   --accent: #2f6fde;
@@ -28,13 +30,54 @@
   --label-5: light-dark(#e6d9ff, #452a78);
   --label-6: light-dark(#ffd5ef, #6b1f4f);
   --label-7: light-dark(#c9f1ec, #13504a);
-  font-family: system-ui, "Segoe UI", "Yu Gothic UI", sans-serif;
-  font-size: 14px;
+  /* Type, spacing, and corners: the only values the rest of this file writes them with (docs/spec.md, "Web UI の見た目の
+     基準"; tests/web/test_css_tokens.py checks it). */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --weight-regular: 400;
+  --weight-bold: 600;
+  --leading-body: 1.6;
+  --leading-heading: 1.3;
+  --leading-control: 1.4;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 999px;
+  font-family: "BIZ UDPGothic", "Noto Sans JP", "Hiragino Sans", "Meiryo", system-ui, sans-serif;
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-heading);
+}
+
+/* The browser's own bold (700) is --weight-bold too, so that every bold is of one weight. */
+b,
+strong,
+th {
+  font-weight: var(--weight-bold);
 }
 
 body {
   margin: 0;
-  padding: 0 16px 16px;
+  padding: 0 var(--space-4) var(--space-4);
 }
 
 /* The top bar stays at the top of the screen while the page scrolls, so the view can be switched from anywhere.
@@ -47,16 +90,16 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 16px;
-  margin: 0 -16px;
-  padding: 12px 16px;
+  gap: var(--space-4);
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
   background: Canvas;
   border-bottom: 1px solid var(--border);
 }
 
 .bar h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 
 .muted {
@@ -64,17 +107,17 @@ body {
 }
 
 .error {
-  margin: 8px 0;
-  padding: 8px 12px;
-  border-radius: 6px;
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, #d33 18%, transparent);
   border: 1px solid #d33;
 }
 
 .inline {
   display: flex;
-  gap: 8px;
-  margin: 12px 0;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
 }
 
 .inline input {
@@ -86,13 +129,14 @@ select,
 textarea,
 button {
   font: inherit;
-  padding: 4px 6px;
+  line-height: var(--leading-control);
+  padding: var(--space-1) var(--space-2);
 }
 
 /* The sidebar at the left and the content (the filter bar, the views) at its right, pushed over by the sidebar. */
 .page {
   display: flex;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: flex-start;
 }
 
@@ -112,8 +156,8 @@ button {
   box-sizing: border-box;
   width: 240px;
   height: calc(100vh - var(--bar-height));
-  margin: 0 0 -16px -16px;
-  padding: 8px 8px 8px 12px;
+  margin: 0 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -130,14 +174,14 @@ button {
 .sidebar-footer {
   flex-shrink: 0;
   margin-top: auto;
-  padding-top: 8px;
+  padding-top: var(--space-2);
   border-top: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .sidebar[data-collapsed] {
   width: 40px;
-  padding: 8px 4px;
+  padding: var(--space-2) var(--space-1);
 }
 
 .sidebar[data-collapsed] .sidebar-sections,
@@ -150,7 +194,7 @@ button {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .sidebar[data-collapsed] .sidebar-head {
@@ -159,48 +203,48 @@ button {
 
 .sidebar-badge {
   min-width: 18px;
-  padding: 0 4px;
-  border-radius: 999px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
   background: var(--suggest);
   color: Canvas;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
   line-height: 18px;
   text-align: center;
 }
 
 .sidebar-section {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 .sidebar-section > summary,
 .sidebar-group > summary {
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .sidebar-group {
-  margin: 4px 0 0 8px;
+  margin: var(--space-1) 0 0 var(--space-2);
 }
 
 .sidebar-group > summary {
-  font-size: 12px;
-  font-weight: normal;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
   color: var(--suggest);
 }
 
 .sidebar-count {
   color: var(--muted);
-  font-weight: normal;
+  font-weight: var(--weight-regular);
 }
 
 .sidebar-body {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 
 .sidebar-empty {
-  margin: 4px 0;
-  font-size: 12px;
+  margin: var(--space-1) 0;
+  font-size: var(--text-sm);
 }
 
 .sidebar-task,
@@ -208,13 +252,13 @@ button {
 .sidebar-label-filter {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   box-sizing: border-box;
   width: 100%;
-  padding: 2px 6px;
+  padding: var(--space-0-5) var(--space-2);
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -223,7 +267,7 @@ button {
 .sidebar-task {
   display: block;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -248,7 +292,7 @@ button {
 .sidebar-stats {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .sidebar-label {
@@ -273,15 +317,15 @@ button {
 }
 
 .sidebar-ratio-text {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .sidebar-ratio-bar {
   display: flex;
   height: 6px;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 
 .sidebar-ratio-manage {
@@ -294,7 +338,7 @@ button {
 
 .layout {
   display: flex;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: flex-start;
 }
 
@@ -308,7 +352,7 @@ button {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .issues:empty {
@@ -316,7 +360,7 @@ button {
 }
 
 .issue {
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--border);
   cursor: grab;
 }
@@ -341,16 +385,16 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .issue-title {
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .issue-meta {
-  margin-top: 2px;
-  font-size: 12px;
+  margin-top: var(--space-0-5);
+  font-size: var(--text-sm);
 }
 
 .suggest,
@@ -361,24 +405,24 @@ button {
 
 .issue-suggest,
 .card-suggest {
-  margin-top: 2px;
-  font-size: 12px;
+  margin-top: var(--space-0-5);
+  font-size: var(--text-sm);
 }
 
 .labels {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .label {
   display: inline-block;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   color: var(--label-text);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
   line-height: 18px;
   white-space: nowrap;
 }
@@ -386,23 +430,23 @@ button {
 .dependencies {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .dependency {
   display: inline-block;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
   line-height: 18px;
   white-space: nowrap;
 }
 
 button.label {
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .label-0 { background: var(--label-0); }
@@ -418,8 +462,8 @@ button.label {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 12px 0 0;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
 }
 
 .filters {
@@ -427,7 +471,7 @@ button.label {
   flex: 1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   margin: 0;
 }
@@ -454,8 +498,8 @@ button.label {
 .icon-button {
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 4px;
+  border-radius: var(--radius-md);
+  padding: var(--space-1);
   line-height: 0;
   color: var(--muted);
   cursor: pointer;
@@ -493,9 +537,9 @@ details.menu {
 
 details.menu > summary {
   list-style: none;
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   user-select: none;
 }
@@ -511,10 +555,10 @@ details.menu > summary::after {
 
 /* The ⋯ menu of a task: a small button without the ▾, its items opening to the left (it sits at the right end). */
 details.task-menu > summary {
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   border-color: transparent;
   color: var(--muted);
-  line-height: 1.4;
+  line-height: var(--leading-control);
 }
 
 details.task-menu > summary:hover,
@@ -545,9 +589,9 @@ details.task-menu > .menu-body {
   min-width: 220px;
   max-height: 320px;
   overflow: auto;
-  padding: 6px;
+  padding: var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: Canvas;
   color: CanvasText;
   box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
@@ -564,9 +608,9 @@ details.task-menu > .menu-body {
 .picker-create {
   display: block;
   width: 100%;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: none;
   color: inherit;
   text-align: left;
@@ -580,7 +624,7 @@ details.task-menu > .menu-body {
 }
 
 .menu-item[aria-pressed="true"] {
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .menu-item[aria-pressed="true"]::before {
@@ -593,15 +637,15 @@ details.task-menu > .menu-body {
 .menu-sub {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .menu-group {
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .menu-sub {
-  padding-left: 24px;
+  padding-left: var(--space-5);
 }
 
 .menu-group[aria-pressed="true"]::before,
@@ -616,36 +660,36 @@ details.task-menu > .menu-body {
 
 .menu-count {
   color: var(--muted);
-  font-weight: normal;
+  font-weight: var(--weight-regular);
 }
 
 .picker > input {
   box-sizing: border-box;
   width: 100%;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2);
 }
 
 .picker-message {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
   color: #d33;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .picker-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 4px;
-  border-radius: 4px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1);
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .picker-heading {
-  margin-top: 6px;
-  padding: 2px 4px;
+  margin-top: var(--space-2);
+  padding: var(--space-0-5) var(--space-1);
   border-top: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
 }
 
 .dependency-id {
@@ -655,15 +699,15 @@ details.task-menu > .menu-body {
 
 .picker-count {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .chip-field {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -672,9 +716,9 @@ details.task-menu > .menu-body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-1);
   color: CanvasText;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 /* The chips picked in one line, scrolled sideways when they are wider than the field; hidden without any. */
@@ -698,7 +742,7 @@ details.task-menu > .menu-body {
 .link-rows {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -709,7 +753,7 @@ details.task-menu > .menu-body {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
 }
 
@@ -725,7 +769,7 @@ details.task-menu > .menu-body {
 /* Smaller than the other icon buttons, about the height of the text. */
 .links .icon-button {
   flex-shrink: 0;
-  padding: 2px;
+  padding: var(--space-0-5);
 }
 
 .links .icon-button > svg {
@@ -735,7 +779,7 @@ details.task-menu > .menu-body {
 
 .links .link-remove {
   flex-shrink: 0;
-  margin-left: 6px;
+  margin-left: var(--space-2);
 }
 
 /* The icon of a link's kind (js/links.js's linkKind), before its text: 4px from it with the item's gap of 2px. The
@@ -743,7 +787,7 @@ details.task-menu > .menu-body {
 .link-kind {
   display: inline-flex;
   flex-shrink: 0;
-  margin-right: 2px;
+  margin-right: var(--space-0-5);
   color: var(--muted);
 }
 
@@ -803,8 +847,8 @@ details.task-menu > .menu-body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -815,7 +859,7 @@ details.task-menu > .menu-body {
 .link-row {
   display: grid;
   grid-template-columns: 3fr 2fr auto;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .link-row input {
@@ -824,7 +868,7 @@ details.task-menu > .menu-body {
 
 .status-doing {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .status-waiting {
@@ -843,8 +887,8 @@ details.task-menu > .menu-body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  margin: 12px 0;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
 }
 
 /* The detail panel is fixed from the layout's top (once that is scrolled under the top bar, from below the bar) down
@@ -859,20 +903,21 @@ details.task-menu > .menu-body {
   right: 16px;
   bottom: 16px;
   z-index: 5;
-  width: 420px;
+  width: var(--detail-width);
   overflow-y: auto;
   overscroll-behavior: contain;
   /* No padding on the top: the heading's row (.detail-head) sticks at the panel's top edge and pads itself. */
-  padding: 0 12px 12px;
+  padding: 0 var(--space-3) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: Canvas;
   box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
 }
 
-/* The room for the open detail panel beside the list and the graph: its outer width (446px) and the layout's gap. */
+/* The room for the open detail panel beside the list and the graph: its outer width (its width, its side padding and
+   its borders) and the layout's gap. */
 .layout:not([data-view="board"]):has(> .detail:not([hidden])) {
-  padding-right: 462px;
+  padding-right: calc(var(--detail-width) + 2 * var(--space-3) + 2 * 1px + var(--space-4));
 }
 
 /* The heading's row (the title and the buttons) stays at the panel's top while the panel scrolls. The negative margin
@@ -884,37 +929,37 @@ details.task-menu > .menu-body {
   z-index: 11;
   display: flex;
   justify-content: space-between;
-  gap: 8px;
-  margin: 0 -12px;
-  padding: 12px;
+  gap: var(--space-2);
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-3);
   background: Canvas;
   border-bottom: 1px solid var(--border);
 }
 
 .detail-head h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 
 /* The task's ID after its title, in gray and smaller (as GitHub's issues). */
 .detail-id {
   color: var(--muted);
-  font-size: 14px;
-  font-weight: normal;
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
 }
 
 .fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 12px 0;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
 }
 
 .fields > label {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
+  gap: var(--space-0-5);
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -927,14 +972,14 @@ details.task-menu > .menu-body {
 }
 
 .detail h3 {
-  margin: 16px 0 4px;
-  font-size: 14px;
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--text-md);
 }
 
 .detail-actions,
 .form-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 #edit-save.dirty,
@@ -953,18 +998,18 @@ details.task-menu > .menu-body {
 .body-field {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
+  gap: var(--space-0-5);
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
-/* The body's editor (bodyeditor.js), drawn as a textarea: its border, its padding, the panel's 12px font (not
+/* The body's editor (bodyeditor.js), drawn as a textarea: its border, its padding, the field name's --text-sm (not
    monospace), and the focus ring of a field. It grows with its text from 6 lines (a textarea's rows="6") and does not
    scroll in itself: the panel scrolls. Three classes to win over CodeMirror's own theme (two classes, put after
    this file). */
 .body-editor {
   border: 1px solid light-dark(#767676, #858585);
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: Field;
   color: FieldText;
 }
@@ -980,17 +1025,17 @@ details.task-menu > .menu-body {
 
 .body-editor .cm-editor .cm-scroller {
   font: inherit;
-  line-height: 1.4;
+  line-height: var(--leading-body);
 }
 
 .body-editor .cm-editor .cm-content {
   min-height: calc(6lh + 8px);
-  padding: 4px 0;
+  padding: var(--space-1) 0;
 }
 
 /* The live preview (livepreview.js): each format as the body shown to read (.markdown) draws it. */
 .body-editor .cm-md-strong {
-  font-weight: bold;
+  font-weight: var(--weight-bold);
 }
 
 .body-editor .cm-md-em {
@@ -1006,7 +1051,7 @@ details.task-menu > .menu-body {
 }
 
 .body-editor .cm-md-code {
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--markdown-code);
   font-family: ui-monospace, monospace;
 }
@@ -1024,21 +1069,21 @@ details.task-menu > .menu-body {
   font-family: ui-monospace, monospace;
 }
 
-/* A heading's size to the text's as .markdown's to its 14px. */
+/* A heading's size to the text's as .markdown's to its --text-md (15px). */
 .body-editor .cm-editor :is(.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6) {
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .body-editor .cm-editor .cm-md-h1 {
-  font-size: calc(20em / 14);
+  font-size: calc(20em / 15);
 }
 
 .body-editor .cm-editor .cm-md-h2 {
-  font-size: calc(18em / 14);
+  font-size: calc(17em / 15);
 }
 
 .body-editor .cm-editor .cm-md-h3 {
-  font-size: calc(16em / 14);
+  font-size: calc(17em / 15);
 }
 
 .body-editor .cm-editor .cm-md-h4 {
@@ -1046,7 +1091,7 @@ details.task-menu > .menu-body {
 }
 
 .body-editor .cm-editor :is(.cm-md-h5, .cm-md-h6) {
-  font-size: calc(13em / 14);
+  font-size: calc(13em / 15);
 }
 
 .body-editor .cm-editor .cm-md-h6 {
@@ -1054,7 +1099,7 @@ details.task-menu > .menu-body {
 }
 
 .body-editor .cm-md-checkbox {
-  margin: 0 0.2em 0 0;
+  margin: 0 var(--space-1) 0 0;
   vertical-align: middle;
   cursor: pointer;
 }
@@ -1066,7 +1111,7 @@ details.task-menu > .menu-body {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
   color: var(--muted);
 }
 
@@ -1077,13 +1122,13 @@ details.task-menu > .menu-body {
   justify-content: center;
   width: 22px;
   height: 22px;
-  padding: 2px;
+  padding: var(--space-0-5);
 }
 
 .format-bar details.menu > summary {
   border-color: transparent;
-  border-radius: 6px;
-  padding: 2px;
+  border-radius: var(--radius-md);
+  padding: var(--space-0-5);
 }
 
 .format-bar details.menu > summary:hover,
@@ -1098,7 +1143,7 @@ details.task-menu > .menu-body {
 
 .format-bar .menu-body {
   min-width: 120px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .format-bar .format-menu-end > .menu-body {
@@ -1109,7 +1154,7 @@ details.task-menu > .menu-body {
 .format-separator {
   align-self: stretch;
   width: 1px;
-  margin: 3px 3px;
+  margin: var(--space-1);
   background: var(--border);
 }
 
@@ -1121,7 +1166,7 @@ details.task-menu > .menu-body {
 }
 
 .format-bold {
-  font-weight: bold;
+  font-weight: var(--weight-bold);
 }
 
 .format-italic {
@@ -1154,8 +1199,8 @@ details.task-menu > .menu-body {
 .color-grid {
   display: grid;
   grid-template-columns: repeat(11, 18px);
-  gap: 2px;
-  margin-bottom: 4px;
+  gap: var(--space-0-5);
+  margin-bottom: var(--space-1);
 }
 
 .color-swatch {
@@ -1163,7 +1208,7 @@ details.task-menu > .menu-body {
   height: 18px;
   padding: 0;
   border: 1px solid rgb(127 127 127 / 35%);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -1175,7 +1220,7 @@ details.task-menu > .menu-body {
 /* The link's menu: its URL and 挿入 in a row. */
 .format-bar .link-input {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 260px;
 }
 
@@ -1185,24 +1230,24 @@ details.task-menu > .menu-body {
 }
 
 .menu-separator {
-  margin: 4px 0;
+  margin: var(--space-1) 0;
   border: none;
   border-top: 1px solid var(--border);
 }
 
 .menu-heading {
-  margin: 4px 8px 2px;
+  margin: var(--space-1) var(--space-2) var(--space-0-5);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
-/* The body editor's font size chosen in the ⋯ menu (小 is the panel's 12px); the live preview's sizes follow it. */
+/* The body editor's font size chosen in the ⋯ menu (小 is the field name's --text-sm); the live preview's sizes follow it. */
 .body-editor[data-font-size="medium"] {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .body-editor[data-font-size="large"] {
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 
 /* The table dialog (tabledialog.js): the grid of the cells, with the handles of the columns above it and of the rows
@@ -1211,17 +1256,17 @@ details.task-menu > .menu-body {
   max-width: min(90vw, 960px);
   max-height: 90vh;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 .table-dialog h2 {
-  margin: 0 0 12px;
-  font-size: 16px;
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
 }
 
 /* A wide grid, or a menu below the last row, scrolls with the dialog (a modal dialog scrolls by itself). */
 #table-grid {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 
 .table-editor {
@@ -1229,7 +1274,7 @@ details.task-menu > .menu-body {
   display: grid;
   grid-template-columns: max-content 16px;
   grid-template-rows: auto 16px;
-  gap: 2px;
+  gap: var(--space-0-5);
   width: max-content;
   --table-rule: light-dark(#d1d9e0, #3d444d);
 }
@@ -1257,7 +1302,7 @@ details.task-menu > .menu-body {
 }
 
 .header-row .table-cell {
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .row-handle-cell,
@@ -1268,9 +1313,9 @@ details.task-menu > .menu-body {
 
 /* A handle shows only for the row or the column under the pointer (.hovered), when focused, or with its menu open. */
 .table-handle {
-  padding: 0 2px;
+  padding: 0 var(--space-0-5);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   line-height: 1;
@@ -1292,7 +1337,7 @@ details.task-menu > .menu-body {
 .table-add {
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: CanvasText;
   line-height: 1;
@@ -1345,12 +1390,12 @@ details.task-menu > .menu-body {
 .confirm-dialog {
   max-width: 360px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 .confirm-dialog h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 
 /* The image viewer (imageviewer.js): the whole screen, dark in both color schemes, with its bar at the top and the
@@ -1384,9 +1429,9 @@ details.task-menu > .menu-body {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   height: 48px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   background: #1f1f1f;
 }
 
@@ -1401,7 +1446,7 @@ details.task-menu > .menu-body {
 .image-viewer-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .image-viewer .icon-button {
@@ -1410,9 +1455,9 @@ details.task-menu > .menu-body {
 
 #image-viewer-zoom {
   min-width: 56px;
-  padding: 4px 6px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font-variant-numeric: tabular-nums;
@@ -1426,7 +1471,7 @@ details.task-menu > .menu-body {
 .image-viewer-separator {
   width: 1px;
   height: 20px;
-  margin: 0 4px;
+  margin: 0 var(--space-1);
   background: rgb(255 255 255 / 0.25);
 }
 
@@ -1490,8 +1535,8 @@ details.task-menu > .menu-body {
   bottom: 24px;
   transform: translateX(-50%);
   max-width: min(90vw, 640px);
-  padding: 8px 14px;
-  border-radius: 6px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
   background: #3d1f1f;
   color: #f0f0f0;
 }
@@ -1505,10 +1550,10 @@ button.danger {
 button.primary {
   background: var(--primary);
   border: 1px solid color-mix(in srgb, #000 15%, transparent);
-  border-radius: 6px;
-  padding: 4px 12px;
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-3);
   color: #fff;
-  font-weight: 600;
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -1519,9 +1564,9 @@ button.primary:hover {
 .detail-fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 12px;
-  margin: 12px 0;
-  font-size: 14px;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-3) 0;
+  font-size: var(--text-md);
 }
 
 .detail-fields dt {
@@ -1535,9 +1580,10 @@ button.primary:hover {
 /* The heading of the history and its log form, folded when a task is opened: looks as `.detail h3`, with the browser's
    own marker. */
 #history-section > summary {
-  margin: 16px 0 4px;
-  font-size: 14px;
-  font-weight: bold;
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-heading);
   cursor: pointer;
 }
 
@@ -1549,9 +1595,9 @@ button.primary:hover {
 /* The body in a frame, which tells it from the history after it (and a note's from its buttons before it). */
 #detail-body,
 #note-body {
-  padding: 12px;
+  padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 /* The colors of Markdown, shared by the body shown to read (.markdown) and the live preview of the body's editor. */
@@ -1565,15 +1611,13 @@ button.primary:hover {
 
 /* The HTML of a body or a history (Markdown), drawn as GitHub's .markdown-body, made smaller for the panel. */
 .markdown {
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
 
 .markdown :is(h1, h2, h3, h4, h5, h6) {
-  margin: 16px 0 8px;
-  font-weight: 600;
-  line-height: 1.25;
+  margin: var(--space-4) 0 var(--space-2);
 }
 
 .markdown :is(h1, h2) {
@@ -1582,23 +1626,20 @@ button.primary:hover {
 }
 
 .markdown h1 {
-  font-size: 20px;
+  font-size: var(--text-xl);
 }
 
-.markdown h2 {
-  font-size: 18px;
-}
-
-.markdown h3 {
-  font-size: 16px;
+/* h2 and h3 are of one size, told apart by h2's underline. */
+.markdown :is(h2, h3) {
+  font-size: var(--text-lg);
 }
 
 .markdown h4 {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .markdown :is(h5, h6) {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .markdown h6 {
@@ -1606,14 +1647,14 @@ button.primary:hover {
 }
 
 .markdown :is(p, ul, ol, pre, blockquote, table, .markdown-alert) {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-3);
 }
 
 /* A top-level table of the body, with its edit button (bodytables.js) at its top right: the button stays there when
    the table scrolls sideways, and shows on hover. The wrap takes the table's margin. */
 .markdown .table-wrap {
   position: relative;
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-3);
 }
 
 .markdown .table-wrap > table {
@@ -1646,7 +1687,7 @@ button.primary:hover {
 .markdown hr {
   height: 0.25em;
   padding: 0;
-  margin: 16px 0;
+  margin: var(--space-4) 0;
   border: 0;
   background: var(--markdown-rule);
 }
@@ -1688,16 +1729,16 @@ button.primary:hover {
 
 .markdown code {
   padding: 0.2em 0.4em;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--markdown-code);
   font-family: ui-monospace, monospace;
   font-size: 85%;
 }
 
 .markdown pre {
-  padding: 12px;
+  padding: var(--space-3);
   overflow: auto;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--markdown-stripe);
   font-size: 85%;
   line-height: 1.45;
@@ -1718,15 +1759,11 @@ button.primary:hover {
   border-collapse: collapse;
 }
 
-.markdown th {
-  font-weight: 600;
-}
-
 /* A cell is at least 5em wide: Japanese breaks between any two characters, so without it the cells of a table with
    many columns shrink to a character or two per line instead of the table scrolling. */
 .markdown :is(th, td) {
   min-width: 5em;
-  padding: 6px 13px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--markdown-rule);
 }
 
@@ -1750,7 +1787,7 @@ button.primary:hover {
 
 /* GitHub's alerts (> [!NOTE] and the like): a bar and a title in the color of their kind. */
 .markdown-alert {
-  padding: 8px 16px;
+  padding: var(--space-2) var(--space-4);
   border-left: 0.25em solid var(--alert);
 }
 
@@ -1777,10 +1814,10 @@ button.primary:hover {
 .markdown .markdown-alert-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
   color: var(--alert);
-  font-weight: 500;
+  font-weight: var(--weight-bold);
   line-height: 1;
 }
 
@@ -1804,7 +1841,7 @@ button.primary:hover {
 
 .views {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   margin: 0;
 }
 
@@ -1820,22 +1857,22 @@ button.primary:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .board-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 /* A row of buttons that chooses one of them (aria-pressed), with its name before them. */
 .segmented {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13px;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
 }
 
 .board-columns {
@@ -1843,7 +1880,7 @@ button.primary:hover {
   /* One track per column shown: with a status filter, its column takes the width. */
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 /* The columns of a bucket or an assignee keep a width to read; when they do not fit, they scroll sideways inside the
@@ -1861,7 +1898,7 @@ button.primary:hover {
 .lanes {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 /* The headings and each lane's cells share the tracks of the status columns (one per column shown, sharing the width),
@@ -1871,25 +1908,25 @@ button.primary:hover {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .lane-header h2 {
   margin: 0;
-  padding: 0 8px;
-  font-size: 14px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-md);
 }
 
 .lane-head {
-  padding: 4px 0;
-  font-size: 13px;
-  font-weight: 600;
+  padding: var(--space-1) 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
 .lane-count {
-  margin-left: 8px;
-  font-weight: normal;
+  margin-left: var(--space-2);
+  font-weight: var(--weight-regular);
 }
 
 /* A cell of a lane (the table editor's cells are also `.cell`, so the rules name the lane's). */
@@ -1897,33 +1934,33 @@ button.primary:hover {
   display: flex;
   flex-direction: column;
   min-height: 48px;
-  padding: 8px;
+  padding: var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 /* The accordion of a value column's closed tasks, at its end. */
 .column-closed {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 .column-closed > summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
 .column-closed > .cards {
-  margin-top: 6px;
+  margin-top: var(--space-2);
 }
 
 .column {
   display: flex;
   flex-direction: column;
   min-height: 240px;
-  padding: 8px;
+  padding: var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 .column.drop-target,
@@ -1932,27 +1969,27 @@ button.primary:hover {
 }
 
 .column h2 {
-  margin: 0 0 8px;
-  font-size: 14px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
 }
 
 .column-count {
   color: var(--muted);
-  font-weight: normal;
+  font-weight: var(--weight-regular);
 }
 
 .cards {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   flex: 1;
 }
 
 .card {
   position: relative;
-  padding: 6px 8px;
+  padding: var(--space-2) var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: grab;
 }
 
@@ -1989,21 +2026,21 @@ button.primary:hover {
 
 .card-head,
 .card-meta {
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: pre;
 }
 
 .card-title {
-  margin: 2px 0;
+  margin: var(--space-0-5) 0;
 }
 
 .more {
-  margin: 8px 0 0;
-  font-size: 12px;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
 }
 
 .card .labels {
-  margin: 2px 0;
+  margin: var(--space-0-5) 0;
 }
 
 .graph {
@@ -2012,7 +2049,7 @@ button.primary:hover {
 }
 
 .graph-cycle {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-1);
   color: var(--cycle);
 }
 
@@ -2051,13 +2088,13 @@ button.primary:hover {
 
 .graph-title {
   fill: CanvasText;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .graph-meta {
   fill: color-mix(in srgb, CanvasText 60%, transparent);
-  font-size: 12px;
-  font-weight: normal;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
 }
 
 .graph-edge {
@@ -2103,19 +2140,19 @@ button.primary:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0 0;
-  font-size: 14px;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-md);
 }
 
 .inline-link {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 
 .inline-link .link-folder {
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .settings {
@@ -2124,13 +2161,13 @@ button.primary:hover {
 }
 
 .settings h1 {
-  margin: 12px 0;
-  font-size: 18px;
+  margin: var(--space-3) 0;
+  font-size: var(--text-xl);
 }
 
 .settings h2 {
-  margin: 12px 0 8px;
-  font-size: 16px;
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--text-lg);
 }
 
 .label-table,
@@ -2140,7 +2177,7 @@ button.primary:hover {
 
 .label-table td,
 .bucket-table td {
-  padding: 4px 12px 4px 0;
+  padding: var(--space-1) var(--space-3) var(--space-1) 0;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -2148,19 +2185,19 @@ button.primary:hover {
 .label-editor {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 4px 0 8px 16px;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-2) var(--space-4);
 }
 
 .label-editor h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .label-link-add {
   display: grid;
   grid-template-columns: 3fr 2fr auto;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .label-link-add input {
@@ -2172,7 +2209,7 @@ button.primary:hover {
 .label-color-field {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .label-name-field input {
@@ -2182,7 +2219,7 @@ button.primary:hover {
 
 .label-delete {
   align-self: flex-start;
-  margin-top: 6px;
+  margin-top: var(--space-2);
 }
 
 /* The label chips of the detail panel to read: each opens the label panel under it. */
@@ -2191,8 +2228,8 @@ details.label-menu {
 }
 
 details.label-menu > summary.label {
-  padding: 0 8px;
-  border-radius: 999px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
 }
 
 details.label-menu > summary::after {
@@ -2200,13 +2237,13 @@ details.label-menu > summary::after {
 }
 
 .label-panel-head {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
 }
 
 .label-panel-notes,
 .label-panel-edit {
   display: block;
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 /* The links view (js/linksview.js): sections that fold (Job related holds Open and Closed), each label or task
@@ -2217,20 +2254,20 @@ details.label-menu > summary::after {
 }
 
 .links-section > summary {
-  padding: 4px 0;
-  font-weight: 600;
+  padding: var(--space-1) 0;
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
 .links-section .links-section {
-  margin-left: 16px;
+  margin-left: var(--space-4);
 }
 
 .links-items {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin: 4px 0 12px 16px;
+  gap: var(--space-3);
+  margin: var(--space-1) 0 var(--space-3) var(--space-4);
 }
 
 .links-items:empty {
@@ -2241,7 +2278,7 @@ details.label-menu > summary::after {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .links-task-title {
@@ -2249,7 +2286,7 @@ details.label-menu > summary::after {
   border: none;
   background: none;
   color: inherit;
-  font-weight: 600;
+  font-weight: var(--weight-bold);
   text-align: left;
   cursor: pointer;
 }
@@ -2260,19 +2297,19 @@ details.label-menu > summary::after {
 }
 
 .links-label-edit {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /* Bounded so that a long name or location is cut with … (see .links li). */
 .links-items .links {
   max-width: 640px;
-  margin-top: 4px;
-  margin-left: 16px;
+  margin-top: var(--space-1);
+  margin-left: var(--space-4);
 }
 
 .links-empty,
 .links-closed-more {
-  margin: 4px 0 12px 16px;
+  margin: var(--space-1) 0 var(--space-3) var(--space-4);
 }
 
 /* The notes view (notes.js): a row of a note is a row of the list without its drag. The row of the note open in its
@@ -2293,20 +2330,20 @@ details.label-menu > summary::after {
 
 /* The mark of an archived note, before its title (the list, the task's detail panel). */
 .note-archived {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /* The note's detail panel (notedetail.js): its buttons under its fields, its tasks one a line, and the people picked
    as chips with their 外す. */
 .note-actions {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-3);
 }
 
 .note-tasks,
 .detail-notes {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2328,29 +2365,29 @@ details.label-menu > summary::after {
 
 .person-input {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .people {
   display: inline-flex;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .person {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 2px 0 8px;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-0-5) 0 var(--space-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
   line-height: 18px;
   white-space: nowrap;
 }
 
 .person > button {
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border: none;
   background: none;
   color: var(--muted);

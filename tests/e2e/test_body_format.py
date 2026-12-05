@@ -292,17 +292,20 @@ def test_tab_indents_a_list_item_and_moves_on_from_other_lines(
 def test_the_font_size_chosen_is_kept_and_a_bad_one_is_small(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """大 makes the editor's text 16px after the page is read again; the body shown to read keeps its size."""
+    """小・中・大 make the editor's text 13, 15, and 17px; 大 is kept on a reload; the body shown keeps its size."""
     add_task(data, NewTask(title="本文", kind="implement", body="# 見出し\n\n本文"), now)
     open_editing(page, server)
-    assert font_size(page, "#edit-body .cm-content") == "12px"
+    assert font_size(page, "#edit-body .cm-content") == "13px"
     page.click("#edit-cancel")
     shown = font_size(page, "#detail-body p")
     page.click("#detail-edit")
 
     page.click("#format-bar .format-more > summary")
+    page.click('#format-bar .format-more [data-font-size="medium"]')
+    assert font_size(page, "#edit-body .cm-content") == "15px"
+    page.click("#format-bar .format-more > summary")
     page.click('#format-bar .format-more [data-font-size="large"]')
-    assert font_size(page, "#edit-body .cm-content") == "16px"
+    assert font_size(page, "#edit-body .cm-content") == "17px"
     page.click("#format-bar .format-more > summary")
     expect(page.locator('#format-bar .format-more [data-font-size="large"]')).to_have_attribute("aria-pressed", "true")
     expect(page.locator('#format-bar .format-more [data-font-size="small"]')).to_have_attribute("aria-pressed", "false")
@@ -310,11 +313,11 @@ def test_the_font_size_chosen_is_kept_and_a_bad_one_is_small(
 
     page.reload()
     open_editing(page, server)
-    assert font_size(page, "#edit-body .cm-content") == "16px"
+    assert font_size(page, "#edit-body .cm-content") == "17px"
     page.click("#edit-cancel")
     assert font_size(page, "#detail-body p") == shown
 
     page.evaluate("localStorage.setItem('worqueue.bodyFontSize', 'x')")
     page.reload()
     open_editing(page, server)
-    assert font_size(page, "#edit-body .cm-content") == "12px"
+    assert font_size(page, "#edit-body .cm-content") == "13px"

@@ -181,7 +181,7 @@ def style(locator: Locator, name: str) -> str:
 def test_the_body_is_in_a_frame_with_headings_and_rules_like_github(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """Only the body has a frame; headings get smaller from h1 (h1 and h2 underlined), and a rule is thick."""
+    """Only the body has a frame; h1 is largest, h2 and h3 are of one size (h1 and h2 underlined); a rule is thick."""
     add_task(data, NewTask(title="見出しのあるタスク", kind="implement", body="# 一\n\n二\n---\n\n文\n\n***\n\n### 三"), now)
 
     open_task(page, server, 1)
@@ -192,9 +192,9 @@ def test_the_body_is_in_a_frame_with_headings_and_rules_like_github(
     assert style(body, "border-top-left-radius") == "6px"
     assert style(page.locator("#history"), "border-top-width") == "0px"
     headings = [body.locator(tag) for tag in ("h1", "h2", "h3")]
-    assert [style(heading, "font-size") for heading in headings] == ["20px", "18px", "16px"]
+    assert [style(heading, "font-size") for heading in headings] == ["20px", "17px", "17px"]
     assert [style(heading, "border-bottom-width") for heading in headings] == ["1px", "1px", "0px"]
-    assert style(body.locator("hr"), "height") == "3.5px"
+    assert style(body.locator("hr"), "height") == "3.75px"
 
 
 def test_an_empty_body_is_in_the_frame_too(page: Page, server: str, data: Path, now: datetime) -> None:

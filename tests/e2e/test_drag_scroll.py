@@ -44,7 +44,8 @@ def drag_to_y(page: Page, source: Locator, y: float) -> None:
     """Start dragging ``source`` and move the pointer to ``y`` (in the viewport), leaving the button pressed.
 
     The last small move stays on the element under the pointer: Playwright's drag fires dragover only on a move
-    within one element, not on one that enters another.
+    within one element, not on one that enters another. It is sideways, so that it does not cross the edge between
+    two rows wherever ``y`` falls on them.
     """
     box = source.bounding_box()
     assert box is not None
@@ -52,7 +53,7 @@ def drag_to_y(page: Page, source: Locator, y: float) -> None:
     page.mouse.move(x, box["y"] + box["height"] / 2)
     page.mouse.down()
     page.mouse.move(x, box["y"] + box["height"] / 2 + 5)
-    page.mouse.move(x, y + 1, steps=5)
+    page.mouse.move(x + 1, y, steps=5)
     page.mouse.move(x, y)
 
 

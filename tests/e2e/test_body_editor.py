@@ -139,7 +139,7 @@ def test_a_line_without_the_cursor_shows_its_formats_and_hides_their_marks(
 
     for index, shown in SHOWN.items():
         expect(line(page, index)).to_have_text(shown)
-    assert style(line(page, 0).locator(".cm-md-strong"), "fontWeight") == "700"
+    assert style(line(page, 0).locator(".cm-md-strong"), "fontWeight") == "600"
     assert style(line(page, 2).locator(".cm-md-underline"), "textDecorationLine") == "underline"
     assert style(line(page, 4).locator("span[style]"), "color") == RED_2
     assert float(style(line(page, 6), "fontSize").removesuffix("px")) > float(
