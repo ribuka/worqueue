@@ -29,3 +29,6 @@ wheels/
 
 # node packages of vendor/ (the build of static/vendor/codemirror.js)
 vendor/node_modules/
+
+# Playwright traces of failed E2E tests (--tracing retain-on-failure)
+/test-results/

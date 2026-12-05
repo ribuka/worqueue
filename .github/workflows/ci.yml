@@ -35,4 +35,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run -m pytest -m e2e --tb=short -q -n auto
+      # A failed test keeps its Playwright trace under test-results/, uploaded only when the job fails.
+      - run: uv run -m pytest -m e2e --tb=short -q -n auto --tracing retain-on-failure
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-results-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
