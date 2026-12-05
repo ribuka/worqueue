@@ -53,6 +53,16 @@
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-full: 999px;
+  /* Surfaces and shadows: the app's ground, the panels placed on it (and the sunken columns of the board), and what
+     floats above them, apart by their brightness in both color schemes (GitHub Primer's colors; docs/spec.md, "Web UI
+     の見た目の基準"). No background is Canvas; tests/web/test_css_tokens.py checks it and the shadows. */
+  --surface-app: light-dark(#f6f8fa, #010409);
+  --surface-panel: light-dark(#ffffff, #0d1117);
+  --surface-inset: light-dark(#eff2f5, #151b23);
+  --surface-raised: light-dark(#ffffff, #151b23);
+  --shadow-sm: 0 1px 2px light-dark(rgb(31 35 40 / 8%), rgb(1 4 9 / 60%));
+  --shadow-md: 0 3px 8px light-dark(rgb(31 35 40 / 12%), rgb(1 4 9 / 70%));
+  --shadow-lg: 0 8px 24px light-dark(rgb(31 35 40 / 18%), rgb(1 4 9 / 85%));
   font-family: "BIZ UDPGothic", "Noto Sans JP", "Hiragino Sans", "Meiryo", system-ui, sans-serif;
   font-size: var(--text-md);
   line-height: var(--leading-body);
@@ -78,6 +88,7 @@ th {
 body {
   margin: 0;
   padding: 0 var(--space-4) var(--space-4);
+  background: var(--surface-app);
 }
 
 /* The top bar stays at the top of the screen while the page scrolls, so the view can be switched from anywhere.
@@ -93,8 +104,9 @@ body {
   gap: var(--space-4);
   margin: 0 calc(-1 * var(--space-4));
   padding: var(--space-3) var(--space-4);
-  background: Canvas;
+  background: var(--surface-panel);
   border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .bar h1 {
@@ -162,7 +174,7 @@ button {
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: Canvas;
+  background: var(--surface-app);
   border-right: 1px solid var(--border);
 }
 
@@ -352,7 +364,9 @@ button {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-sm);
 }
 
 .issues:empty {
@@ -371,6 +385,7 @@ button {
 
 .issue:hover {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: var(--shadow-md);
 }
 
 .issue.drop-before {
@@ -592,9 +607,9 @@ details.task-menu > .menu-body {
   padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: Canvas;
+  background: var(--surface-raised);
   color: CanvasText;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+  box-shadow: var(--shadow-lg);
 }
 
 .menu-list,
@@ -910,8 +925,8 @@ details.task-menu > .menu-body {
   padding: 0 var(--space-3) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: Canvas;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lg);
 }
 
 /* The room for the open detail panel beside the list and the graph: its outer width (its width, its side padding and
@@ -932,7 +947,7 @@ details.task-menu > .menu-body {
   gap: var(--space-2);
   margin: 0 calc(-1 * var(--space-3));
   padding: var(--space-3);
-  background: Canvas;
+  background: var(--surface-raised);
   border-bottom: 1px solid var(--border);
 }
 
@@ -1257,6 +1272,8 @@ details.task-menu > .menu-body {
   max-height: 90vh;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lg);
 }
 
 .table-dialog h2 {
@@ -1391,6 +1408,8 @@ details.task-menu > .menu-body {
   max-width: 360px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lg);
 }
 
 .confirm-dialog h2 {
@@ -1666,7 +1685,7 @@ button.primary:hover {
   top: 4px;
   right: 4px;
   border-color: var(--border);
-  background: Canvas;
+  background: var(--surface-panel);
   opacity: 0;
 }
 
@@ -1937,6 +1956,7 @@ button.primary:hover {
   padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--surface-inset);
 }
 
 /* The accordion of a value column's closed tasks, at its end. */
@@ -1961,6 +1981,7 @@ button.primary:hover {
   padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--surface-inset);
 }
 
 .column.drop-target,
@@ -1990,11 +2011,14 @@ button.primary:hover {
   padding: var(--space-2) var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-sm);
   cursor: grab;
 }
 
+/* A card under the pointer is lifted by its shadow, its surface staying that of the other cards. */
 .card:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: var(--shadow-md);
 }
 
 /* A card with its ⋯ menu open is drawn above the cards after it, so that the menu's items are not hidden. */
@@ -2053,9 +2077,17 @@ button.primary:hover {
   color: var(--cycle);
 }
 
-/* The graph grows to the right with the chains of dependencies: it scrolls sideways. */
+/* The graph grows to the right with the chains of dependencies: it scrolls sideways, inside its panel. */
 .graph-scroll {
   overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+}
+
+/* No empty panel above キューは空です. */
+.graph-scroll:has(+ .graph-empty:not([hidden])) {
+  display: none;
 }
 
 .graph-svg {
@@ -2063,7 +2095,7 @@ button.primary:hover {
 }
 
 .graph-node rect {
-  fill: Canvas;
+  fill: var(--surface-panel);
   stroke: currentColor;
   stroke-width: 1.5;
 }
@@ -2083,7 +2115,7 @@ button.primary:hover {
 }
 
 .graph-node.graph-open:hover rect {
-  fill: color-mix(in srgb, var(--accent) 8%, Canvas);
+  fill: color-mix(in srgb, var(--accent) 8%, var(--surface-panel));
 }
 
 .graph-title {
@@ -2166,8 +2198,23 @@ button.primary:hover {
 }
 
 .settings h2 {
-  margin: var(--space-3) 0 var(--space-2);
+  margin: 0 0 var(--space-2);
   font-size: var(--text-lg);
+}
+
+/* A section of the settings is a panel without a shadow (the sections are many: shadows on each would be loud), as the
+   links view's. */
+.settings-section,
+.links-view > .links-section {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+}
+
+.settings-section + .settings-section,
+.links-view > .links-section + .links-section {
+  margin-top: var(--space-3);
 }
 
 .label-table,

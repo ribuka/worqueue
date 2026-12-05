@@ -702,7 +702,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - 理由：再読み込みしても同じ見方が開き、URL で見方が分かる。
   - 上の帯を画面の上端に固定する（2026-11-30 決定。Issue #58）：`header.bar` に `position: sticky; top: 0`。どの見方（一覧・かんばん・依存関係の図・設定の画面）でも同じ。
     - 理由：キューやかんばんが長くても、下の方を見たまま見方を切り替えたり件数を見たりできるように。`position: fixed` と違い帯は文書の流れに残るので、下の内容に帯の高さの余白を足さなくてよく、帯が折り返して高さが変わっても合わせ直さなくてよい。
-    - 背景は `Canvas`（不透明）。スクロールした内容が帯の下に透けないように。
+    - 背景は `--surface-panel`（不透明。下の「Web UI の見た目の基準」の面と影）。スクロールした内容が帯の下に透けないように。
     - 左右は画面の端まで：`margin: 0 -16px` と左右の `padding: 16px`（上下の `padding: 12px` と下の罫線は今のまま）。理由：`body` の左右の `padding: 16px` の隙間から下の内容が見えないように。`body` の `padding` は変えないので、他の要素の配置は変わらない。
     - `z-index: 20`。理由：今ある最大の `10`（`.menu-body` の絞り込みなどのポップアップ）より上にし、スクロールした内容のポップアップが帯の上に出ないように。`<dialog>` の確認（`showModal()` の最前面）はこれより上のまま。
     - 狭い幅では帯の中身を折り返す（`flex-wrap: wrap`）。帯が 2 行以上になり固定する高さが増えるのは受け入れる（横にはみ出すより読める）。
@@ -752,6 +752,39 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - 行の高さは検査しないが、トークンで書く。チップの `line-height: 18px`（`.label`・`.dependency`・`.sidebar-badge`・`.person`）、アイコンの `0`・`1`、`.markdown pre` の `1.45`、`.markdown-alert-title` の `1` はそのまま。
   - `--detail-top`・`--bar-height` は `js/app.js` が測って書く値なので、トークンにしない。詳細パネルの幅は `--detail-width: 420px` に置き、一覧と図がパネルの分を空ける `padding-right` を `calc()` で書く（下の「Web UI の詳細パネル」）。
 - メモの人のチップ（`.person`、#124）も `--text-xs`。理由：Issue の置き換えの表（#124 より前に書いた）は `12px` のうち 4 つだけを `--text-xs` にしたが、`.person` はラベルのチップと同じ形（`line-height: 18px` の枠）で、`--text-xs` の役割の「チップ」に当たる。
+
+#### 面と影（2026-12-05 決定。Issue #128）
+
+- 面はアプリの地・パネル・浮かぶものの 3 層と、かんばんの列の沈んだ面。影は小・中・大の 3 段。上の帯・サイドバー・本体・カード・詳細パネルの境界を、線だけでなく背景の明るさで分かるようにする。理由：前は背景がほとんど `Canvas` の 1 色で、領域を 18% の薄い線でしか区切らず、立体感が無く境界が分かりにくかった（ユーザーの指摘）。
+- トークン（`app.css` の `:root`。色は `light-dark(明るい配色, 暗い配色)`）：
+
+  | トークン | 値 | 役割 |
+  | --- | --- | --- |
+  | `--surface-app` | `light-dark(#f6f8fa, #010409)` | アプリの地：`body`、サイドバー |
+  | `--surface-panel` | `light-dark(#ffffff, #0d1117)` | パネル（置かれたもの）：上の帯、一覧の入れ物（キュー・閉じたタスク・メモ。`.issues`）、カード、リンクの見方と設定の画面の節、図の入れ物（`.graph-scroll`）と図のノード、表の `編集` のボタン |
+  | `--surface-inset` | `light-dark(#eff2f5, #151b23)` | 一段沈んだ面：かんばんの列（`.column`）とスイムレーンのセル（`.lane-cells > .cell`） |
+  | `--surface-raised` | `light-dark(#ffffff, #151b23)` | 浮かぶもの：詳細パネル（`.detail`。タスクとメモ）と固定する見出しの行（`.detail-head`）、メニューとポップアップ（`.menu-body`）、確認のダイアログと表のダイアログ |
+  | `--shadow-sm` | `0 1px 2px light-dark(rgb(31 35 40 / 8%), rgb(1 4 9 / 60%))` | 置かれたもの：上の帯、一覧の入れ物、カード |
+  | `--shadow-md` | `0 3px 8px light-dark(rgb(31 35 40 / 12%), rgb(1 4 9 / 70%))` | 持ち上がったもの：マウスを乗せたカードと一覧の行 |
+  | `--shadow-lg` | `0 8px 24px light-dark(rgb(31 35 40 / 18%), rgb(1 4 9 / 85%))` | 浮かぶもの：詳細パネル、メニュー、ダイアログ |
+
+  - 色は GitHub Primer の地とパネルの色（自動の判断。`--primary` などがすでに GitHub の色で、並べて違和感が無い）。
+  - 列の沈んだ面を足すのは、列もカードも白だと区別できないため（自動の判断）。
+  - サイドバーは地と同じ灰色にし、本体の白い入れ物との差で区切る（自動の判断。サイドバーも白にすると上の帯と同じ面がつながり、境界が線だけに戻る）。
+- 割り当てのほかの決まり：
+  - 罫線（上の帯の下、サイドバーの右、一覧の行の間、列とカードの枠）は今のまま。一覧の入れ物の角は `--radius-lg`。
+  - マウスを乗せたカードは、背景の色合いをやめて `--shadow-md` で持ち上げる（自動の判断。面の色をそろえたまま、操作できることを示す）。一覧の行は今の色合いのまま `--shadow-md` を足す。図のノードは今の色合いのまま（`color-mix` の相手を `--surface-panel` にする）。
+  - ドラッグ中のものに影は付けない。行とカードのドラッグはブラウザの組み込みのドラッグ（HTML の drag and drop）で、ドラッグ中の姿はブラウザが描く画像なので、CSS で影を付ける要素が無い。
+  - リンクの見方の節と設定の画面の節（`.settings-section`）は、パネルの面・枠線・`--radius-lg`・`padding: 12px 16px` だけで影は付けない（自動の判断。節が多く、影を重ねると騒がしい）。節の間は `12px`。リンクの見方は一番外の節（`.links-view > .links-section`：Label related と Job related）だけを入れ物にし、Job related の中の Open・Closed は入れ物の中で今の字下げのまま。理由：入れ物の中に同じ白の入れ物を重ねても面の差が出ず、枠線が二重になるだけのため。設定の画面の節の見出し（h2）の上の余白は `0`（節の `padding` が代わる）。
+  - 図の入れ物には影を付けない（トークンの表の `--shadow-sm` の役割に入れていない）。図が空のとき（`キューは空です`）は入れ物を出さない。
+  - 絞り込みの帯とエラーの帯は面を持たない（地の上に置く）。画像のビューアは今のまま（両方の配色で暗い専用の見た目）。
+  - #129（ボタンと入力欄）はボタンの背景に `--surface-panel` を使う。後から足す画面も、置かれたものは `--surface-panel`、浮かぶものは `--surface-raised` にする。
+- 規則（`tests/web/test_css_tokens.py` が確かめる。上の規則の表に足す）：
+
+  | プロパティ | 書いてよい値 |
+  | --- | --- |
+  | `box-shadow` | `none`・`var(--shadow-sm)`・`var(--shadow-md)`・`var(--shadow-lg)`、アクセントの線（`[inset] <x> <y> 0 var(--accent)`：ドロップ先の印、メモの見方の開いている行の印） |
+  | `background`・`background-color`・`fill` | `Canvas` を含まない値（`CanvasText` はよい） |
 
 ### Web UI のアイコン（2026-12-02 ユーザー判断）
 
@@ -818,7 +851,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - 見出しの行（2026-11-30 決定。Issue #56）：左に `#detail-title`（`<タイトル> #<ID>`）、右寄せの `.detail-actions`（`gap: 8px`）に、左から文字の無い 4 つのアイコンのボタン（`<button type="button" class="icon-button">`）。
   - タイトルと ID（2026-12-02 決定）：`#detail-title` はタイトルの後に空白と `<span class="detail-id">#<ID></span>` を置く（`open(id)`。テキストは `<タイトル> #<ID>`）。`.detail-id` は `color: var(--muted)`・`font-size: var(--text-md)`（15px。タイトルの `--text-lg` の 17px より小さく）・`font-weight: var(--weight-regular)`。下書きの見出し（`新しいタスク`・`新しいタスク（<ID> をもとに）`）は変えない。
     - 理由：GitHub の issue と同じく、ID はタイトルほど主張する情報ではない（ユーザーの判断）。前は `<ID> <タイトル>` で ID が先頭に同じ太字で出ていた。`#` は依存先の表示（`#<ID> <タイトル>`）と揃える。
-  - スクロールで残す（2026-12-02 決定）：`.detail-head` を `position: sticky`・`top: 0`・`z-index: 11` にし、パネルの中をスクロールしてもパネルの上の縁に残す。`.detail` の上の `padding` を `0` にし、見出しの行が `padding: 12px`・`margin: 0 -12px`（パネルの左右の `padding` の上まで広げ、横から下の内容が見えないように）・`background: Canvas`・下の罫線（`border-bottom: 1px solid var(--border)`）を持つ。`z-index` はパネルの中のポップアップ（`.menu-body` の `10`）より上。
+  - スクロールで残す（2026-12-02 決定）：`.detail-head` を `position: sticky`・`top: 0`・`z-index: 11` にし、パネルの中をスクロールしてもパネルの上の縁に残す。`.detail` の上の `padding` を `0` にし、見出しの行が `padding: 12px`・`margin: 0 -12px`（パネルの左右の `padding` の上まで広げ、横から下の内容が見えないように）・`background: var(--surface-raised)`（パネルと同じ面）・下の罫線（`border-bottom: 1px solid var(--border)`）を持つ。`z-index` はパネルの中のポップアップ（`.menu-body` の `10`）より上。
     - 理由：長い本文や履歴を下まで読んだ後も、どのタスクかが分かり、`編集`・`閉じる` を押せるように（ユーザーの要望）。パネルの上の `padding` を見出しの行に移すのは、`sticky` の `top: 0` が止まる位置をパネルの上の縁にするため（上の `padding` が残ると、その隙間から下の内容が見える）。
   - `編集`（`#detail-edit`。鉛筆）：編集モードにする（`setMode("edit")`）。
   - `このタスクをもとに作る`（`#detail-base`。重なった 2 枚の四角のコピー）：下書きを開く（`openDraftAfterAsking`。下の「詳細パネルの下書きと `⋯` のメニュー」）。
@@ -850,7 +883,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。本文は枠（`border: 1px solid var(--border)`・`border-radius: 6px`・`padding: 12px`）で囲み、空のときも `本文はありません` を枠の中に出す。履歴（`#history`）には枠を付けない（2026-11-30 決定。Issue #57。理由：本文と履歴が続けて並ぶと境目が分からない。見分けるには本文を囲めば足りる）。
   - 本文のタスクリストのチェックボックス（`input.task-list-item-checkbox[data-line]`。2026-11-30 決定。Issue #57。`js/detail.js` の `#detail-body` の `click`）：押すと、ブラウザの既定のチェックの切り替えは止め（`preventDefault`。表示は書き込みの後の読み直しで変わる）、開いたときの本文（`current.initial.body`）の `data-line` の行で最初の `[ ]`・`[x]`・`[X]` を、`[ ]` なら `[x]` に、`[x]`・`[X]` なら `[ ]` に置き換えた本文（`toggleTaskBox(body, line)`。行か印が無ければ `null` で何もしない）を、詳細パネルの書き込みとして `PATCH /api/tasks/{id}` に `{"version", "body"}` で送る（下の「詳細パネルの未保存の変更」）。詳細パネルの書き込みが 1 つでも終わっていない間（確認の間も。`js/detail.js` の実行中の数 `writes`）に押したものは何もしない。保存されるのは `編集` の `保存` で本文だけ変えたときと同じ（履歴の `本文を変更` の行が 1 つ、`data/` のコミットが 1 つ）。閉じたタスクでも押せる（編集モードで本文を変えられるので）。履歴のチェックボックスは `disabled` で押せない。理由：API が本文と版をもう返し、今の `PATCH` で送れるので重くない。押すたびに `本文を変更` とコミットが 1 つ増えるのは受け入れる（ユーザーの判断）。
   - 本文の表の編集のボタン（2026-12-04 決定。Issue #91。`js/bodytables.js` の `addTableButtons`・`wireBodyTables`）：本文を入れた後、`table[data-line-start]`（一番外側の表。下の「Web UI の API」の `render_markdown`）をそれぞれ `<div class="table-wrap">` で包み、`<button type="button" class="icon-button table-edit" aria-label="表を編集" title="表を編集">`（`#detail-edit` と同じ鉛筆のアイコン）を置く。履歴の表と、箇条書き・引用の中の表には置かない。
-    - 見た目：`.table-wrap` は `position: relative`（表の `margin` を持つ）。ボタンは包みの右上（`position: absolute; top: 4px; right: 4px;`、`background: Canvas`、罫線あり）で、表の横スクロールで動かない。ふだんは `opacity: 0`、`.table-wrap:hover` と `:focus-within` で `1`。
+    - 見た目：`.table-wrap` は `position: relative`（表の `margin` を持つ）。ボタンは包みの右上（`position: absolute; top: 4px; right: 4px;`、`background: var(--surface-panel)`、罫線あり）で、表の横スクロールで動かない。ふだんは `opacity: 0`、`.table-wrap:hover` と `:focus-within` で `1`。
     - 押すと：詳細パネルの書き込みが 1 つでも終わっていない間（`writes > 0`）は何もしない（チェックボックスと同じ）。開いたときの本文（`current.initial.body`）の `data-line-start` から `data-line-end` の前までの行でダイアログを開き、`OK` で変わっていれば、その行を置き換えた本文を詳細パネルの書き込みとして `PATCH /api/tasks/{id}` に `{"version", "body"}`（開いたときの版）で送る。閲覧モードのまま読み直し、履歴の `本文を変更` の行と `data/` のコミットが 1 つずつ増える。変わっていなければ何も送らない。閉じたタスクでも使える。
     - 理由：チェックボックスと同じく、閲覧モードから手数少なく直せるように（ユーザーの判断）。押すたびに `本文を変更` とコミットが 1 つ増えるのは受け入れる。
   - 本文と履歴の画像（`.markdown` の中の `img`。2026-12-02 決定。Issue #83。2026-12-04 にビューアへ変更。Issue #105。`js/images.js` の `showImagesOnClick` を `#detail-body` と `#history` につなぐ）：押すと画像のビューアで開く（下の「Web UI の画像のビューア」）。Ctrl（Mac は ⌘）を押しながらのクリックは、ビューアを開かずに `img.src` を新しいタブで開く（`window.open(src, "_blank", "noopener")`）。読み込めていない画像（`complete` でない、または `naturalWidth === 0`）は押しても何もしない。`cursor: zoom-in`。`<a>` の中の画像はリンクを優先して開かない（`cursor: pointer`）。表示の幅は今の `max-width: 100%` のまま。理由：幅に収めて表示し、小さな文字のスクショはビューアで拡大して読めるように。新しいタブで開くと、見るたびにタブが切り替わり、見終わったら閉じて戻る手間があった（ユーザーの要望）。
@@ -1631,7 +1664,7 @@ Label related：
 置き方：
 
 - `header.bar` の後ろを `<div class="page">`（`display: flex`・`gap: 16px`）で包み、左に `#sidebar`、右に `<div class="content">`（`flex: 1`・`min-width: 0`。中は `#toolbar`・`#label-links`・`#error`・`main.layout`）を置く。`.content` の子は字下げを変えない（他の変更とぶつかりにくいように）。
-- `.sidebar`：開いているときは `width: 240px`。`position: sticky`・`top: var(--bar-height)`・`height: calc(100vh - var(--bar-height))` で上の帯の下に残り、中身が高ければサイドバーの中でスクロールする（`overflow-y: auto`・`overscroll-behavior: contain`）。背景は `Canvas`、右の縁に罫線。
+- `.sidebar`：開いているときは `width: 240px`。`position: sticky`・`top: var(--bar-height)`・`height: calc(100vh - var(--bar-height))` で上の帯の下に残り、中身が高ければサイドバーの中でスクロールする（`overflow-y: auto`・`overscroll-behavior: contain`）。背景はアプリの地（`--surface-app`）、右の縁に罫線。
   - `--bar-height` は上の帯の `offsetHeight`。`js/app.js` の `followDetailTop()` が `--detail-top` と同じ契機（`scroll` と `body` の `ResizeObserver`）で書く。理由：上の帯が折り返して高くなっても合わせ直す。
   - `margin: 0 0 -16px -16px`：左は `body` の左の `padding` の上まで出して画面の左端に付ける。下は、サイドバーの高さに `body` の下の `padding` が足されて、短いページでもスクロールが出るのを防ぐ。
 - 内容（一覧・かんばん・図・リンク・設定の画面）はサイドバーの分だけ右へ押し出す（かぶせない）。理由：かぶせると一覧の左端（状態・タイトル）が隠れる。1280px の画面ではかんばんの 1 列が約 300px から約 240px になり、詳細パネルも開くと一覧の幅は約 530px まで狭まるが、受け入れる（狭ければ畳む）。
