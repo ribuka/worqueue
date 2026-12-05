@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from worqueue.store.note import note_path, read_note
 from worqueue.store.note_ops import NewNote, NoteEdit, add_note, edit_note
@@ -280,6 +280,37 @@ def test_unsaved_changes_are_asked_before_another_note_or_view(
     page.click("#confirm-proceed")
     expect(page.locator("#note-title")).to_contain_text("別のメモ")
     expect(page).to_have_url(f"{server}#notes?note=2")
+
+
+def test_what_is_typed_in_another_note_opened_while_saving_is_kept(
+    page: Page, server: str, data: Path, now: datetime, note: None
+) -> None:
+    """The title typed in note 2, opened while note 1's PATCH is held, stays once the save is done; the list reads it."""
+    add_note(data, NewNote(title="別のメモ", date=dt.date(2026, 11, 1)), now)
+    open_note(page, server)
+    page.click("#note-edit")
+    held: list[Route] = []
+    page.route(
+        "**/api/notes/1",
+        lambda route: held.append(route) if route.request.method == "PATCH" else route.continue_(),
+    )
+    page.fill("#note-edit-title", "定例（改）")
+    page.click("#note-save")
+    expect(page.locator("#note-save")).to_have_text("保存中…")  # its PATCH is held
+    page.locator('#note-list > li[data-id="2"]').click()
+    page.click("#confirm-proceed")  # the title typed is still unsaved while it is sent
+    expect(page.locator("#note-title")).to_contain_text("別のメモ")
+    page.click("#note-edit")
+    page.fill("#note-edit-title", "別のメモ（改）")
+    assert len(held) == 1
+
+    held[0].continue_()
+
+    expect(page.locator("#toast")).to_have_text("保存しました")  # told once the page is read again
+    expect(page.locator('#note-list > li[data-id="1"] .issue-title')).to_have_text("定例（改）")
+    expect(page.locator("#note-title")).to_contain_text("別のメモ")
+    expect(page.locator("#note-form")).to_be_visible()
+    expect(page.locator("#note-edit-title")).to_have_value("別のメモ（改）")
 
 
 def test_a_pasted_image_is_saved_with_the_body(

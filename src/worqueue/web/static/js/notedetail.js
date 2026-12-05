@@ -261,14 +261,18 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   }
 
   // Runs a write of the panel that sends the unsaved fields `sent`, after asking when the others would be lost by the
-  // reading after it; then reads the panel by `reloadDetail`: by default again whatever was typed. One from 保存 shows
-  // it in progress once asked, as `shown` says (see busy.run); the others (`shown` null) do not.
+  // reading after it; then reads the panel by `reloadDetail`: by default again whatever was typed. Another note opened
+  // while it runs (or a draft, or the panel closed) is read instead as after a write from outside the panel, keeping
+  // what was typed there. One from 保存 shows it in progress once asked, as `shown` says (see busy.run); the others
+  // (`shown` null) do not.
   async function write(action, sent, reloadDetail = reload, shown = null) {
     writes++;
+    const started = current?.id ?? null;
+    const readDetail = () => ((current?.id ?? null) === started ? reloadDetail() : reloadUnlessUnsaved());
     try {
       if (!(await mayDiscard(sent))) return;
-      if (shown === null) await run(action, reloadDetail);
-      else await busy.run(() => run(action, reloadDetail), shown);
+      if (shown === null) await run(action, readDetail);
+      else await busy.run(() => run(action, readDetail), shown);
     } finally {
       writes--;
     }
