@@ -1,4 +1,4 @@
-"""Tests that app.css writes its type, spacing, and corners with the tokens of ``:root`` (see "Web UI の見た目の基準" in docs/spec.md)."""
+"""Tests that app.css writes its type, spacing, corners, surfaces, and shadows with the tokens of ``:root`` (see "Web UI の見た目の基準" in docs/spec.md)."""
 
 import re
 from pathlib import Path
@@ -25,6 +25,12 @@ RADIUS_PART = re.compile(rf"0|50%|{RADIUS}")
 SPACE_PART = re.compile(rf"0|auto|{SPACE}|{SPACE_CALC}")
 SPACE_PART_IN_MARKDOWN = re.compile(rf"0|auto|{SPACE}|{SPACE_CALC}|-?{NUMBER}em")
 SPACE_PROPERTIES = re.compile(r"(?:margin|padding)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|(?:row-|column-)?gap")
+# The shadows: none, a step of the tokens, or a line of the accent (a drop target's mark, a marked row).
+LENGTH = r"0|-?\d+px"
+BOX_SHADOW = re.compile(rf"none|var\(--shadow-(?:sm|md|lg)\)|(?:inset )?(?:{LENGTH}) (?:{LENGTH}) 0 var\(--accent\)")
+SURFACE_PROPERTIES = re.compile(r"background(?:-color)?|fill")
+# The system color Canvas (not CanvasText): the surfaces are the tokens instead.
+CANVAS = re.compile(r"\bCanvas\b")
 
 
 def declarations(css: str) -> list[tuple[str, str, str]]:
@@ -102,6 +108,10 @@ def is_allowed(selector: str, name: str, value: str) -> bool:
     if SPACE_PROPERTIES.fullmatch(name):
         allowed = SPACE_PART_IN_MARKDOWN if selector.startswith(".markdown") else SPACE_PART
         return all(allowed.fullmatch(part) for part in parts(value))
+    if name == "box-shadow":
+        return BOX_SHADOW.fullmatch(value) is not None
+    if SURFACE_PROPERTIES.fullmatch(name):
+        return CANVAS.search(value) is None
     return True
 
 
@@ -122,7 +132,11 @@ def violations(css: str) -> list[str]:
 
 
 def test_app_css_follows_the_token_rules() -> None:
-    """Every font size, weight, corner, margin, padding, and gap outside ``:root`` is a token or an allowed exception."""
+    """Every type, spacing, corner, and shadow value outside ``:root`` is a token or an exception; no background is Canvas.
+
+    The values are the font sizes, weights, corners, margins, paddings, gaps, and shadows; the backgrounds are those of
+    ``background`` and ``fill``.
+    """
     assert violations(APP_CSS.read_text(encoding="utf-8")) == []
 
 
@@ -139,6 +153,13 @@ def test_app_css_follows_the_token_rules() -> None:
         ".x { gap: 2px; }",
         ".x { margin: 0.2em; }",
         ".x { padding: calc(var(--space-2) + 3px); }",
+        ".x { background: Canvas; }",
+        ".x { background-color: Canvas; }",
+        ".x { fill: Canvas; }",
+        ".x { fill: color-mix(in srgb, var(--accent) 8%, Canvas); }",
+        ".x { box-shadow: 0 4px 12px rgb(0 0 0 / 20%); }",
+        ".x { box-shadow: 0 1px 2px var(--accent); }",
+        ".x { box-shadow: var(--shadow-sm), var(--shadow-md); }",
     ],
 )
 def test_a_value_off_the_tokens_is_found(rule: str) -> None:
@@ -156,6 +177,13 @@ def test_a_value_off_the_tokens_is_found(rule: str) -> None:
         ".markdown li { margin: 0 0.2em 0.25em -1.4em; }",
         ".x { font-size: calc(17em / 15); }",
         ".x { line-height: 18px; }",
+        ".x { box-shadow: none; }",
+        ".x { box-shadow: var(--shadow-lg); }",
+        ".x { box-shadow: inset 3px 0 0 var(--accent); }",
+        ".x { box-shadow: 0 -3px 0 var(--accent); }",
+        ".x { background: var(--surface-inset); }",
+        ".x { fill: CanvasText; }",
+        ".x { color: Canvas; }",
     ],
 )
 def test_a_value_on_the_tokens_passes(rule: str) -> None:
