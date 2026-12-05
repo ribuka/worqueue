@@ -1625,7 +1625,7 @@ Label related：
 - `アーカイブ`・`アーカイブを戻す`：確認なしで `PATCH`（`archived`）。理由（自動の判断）：いつでも戻せる。成功したら一覧を読み直す（条件によっては一覧から消えるが、パネルは開いたまま）。
 - `削除`：確認のダイアログ（`js/confirm.js` の `confirmAction`）。見出し `メモ「<タイトル>」を削除しますか`、文 `本文の画像のファイルは残ります。data/ の git から戻せます`、ボタン `やめる`（`autofocus`）と `削除する`（`class="danger"`）。`削除する` で `POST /api/notes/{id}/delete`。成功したらパネルを閉じ、一覧を読み直す。理由：取り返しにくい操作なので、設定の画面の削除と同じく確認を出す（ユーザーの判断）。
 - `タスクを作る`：メモのパネルを閉じ、タスクの詳細パネルにメモから作るタスクの下書きを開く（上の「詳細パネルのメモ」）。
-- E2E で、テストが store の操作で用意したメモはコミットされない（`tests/e2e/conftest.py` の `git_in_store_writes`）。サーバーの削除は消したファイルを `git add` で記録するので、git が知らないファイルでは `fatal: pathspec ... did not match any files` で失敗する（2026-12-05 確認）。削除のテストはメモをサーバーの API で作る。
+- E2E で、テストが store の操作で用意したメモはコミットされない（`tests/e2e/conftest.py` の `git_in_store_writes`）。サーバーの削除は消したファイルを `git add` で記録するので、git が知らないファイルでは `fatal: pathspec ... did not match any files` で失敗する（2026-12-05 確認）。削除のテストはメモをサーバーの API で作る（`git` fixture を求めないテストではサーバーも git を走らせないので要らないが、求めたときにも通るように残す。Issue #151）。
 
 #### 入れないもの
 
@@ -2605,7 +2605,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
   - Python は `uv sync --locked` に任せ、`.python-version` の 3.13 を uv が入れる（`actions/setup-python` は使わない）。`--locked` なので、`uv.lock` が `pyproject.toml` と合っていなければ失敗する。
   - git の設定（`user.name` など）は足さない。テストは `tests/conftest.py` の autouse の fixture で、`WORQUEUE_DATA` を一時ディレクトリにし、git をユーザーの設定から切り離し、コミットする人を環境変数で渡すため。`data/` はチェックアウトに無く、`.githooks` も有効にしない。
 - e2e 以外のテストの git（2026-12-04 決定、Issue #110）：store の書き込みが git を起動するのは、`git` fixture を求めるテスト（ほかの fixture を通して求める場合も含む）と、マーカー `real_git` を付けたテストだけ。ほかのテストの書き込みは、ファイルを書くがコミットせず、`data/.git` もできない。
-  - やり方：`tests/conftest.py` の autouse の fixture `git_in_store_writes` が、上に当たらないテストでだけ、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を何もしない関数に差し替える（差し替える場所の理由は下の E2E の項と同じ）。e2e は `tests/e2e/conftest.py` の同じ名前の fixture で置き換える。`tests/test_git_in_store_writes.py` が確かめる。
+  - やり方：`tests/conftest.py` の autouse の fixture `git_in_store_writes` が、上に当たらないテストでだけ、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を何もしない関数に差し替える（差し替える場所の理由は下の E2E の項と同じ）。この fixture は書き込みが git を走らせるかを返し、e2e は `tests/e2e/conftest.py` の同じ名前の fixture でそれを受け取って広げる（下の E2E の項）。`tests/test_git_in_store_writes.py` が確かめる。
   - `real_git` は、`git` fixture を求めずに git の動きを確かめるテストに付ける（git が無い・コミットする人が決まっていない・コミットが失敗する、の 3 件。`tests/store/test_ops.py`）。コミットを確かめるテストは `git` fixture でコミットを読むので、印を足さずに済む。
   - 理由：git がワーカーの時間の 90% だった（手元、6 ワーカー。計 425.6 秒のうち git が 383.8 秒・6,290 回。書き込み 1 回で git を 4 回起動し、`add_task` だけで git の時間の 70%）。コミットを `git` fixture で確かめるテストは 907 件中 172 件だけで、残りは書いたファイルや出力しか見ていない。
   - 弱いところ：`git` fixture を求めないテストは、本物の `git add`・`git commit` を通らない。特定の入力でだけコミットが失敗する不具合は、`git` fixture を求めるテストが通らない限り見つからない。コミットの正しさはそのテストで確かめているので受け入れる。
@@ -2619,9 +2619,9 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
     - 合成のドラッグでも、画面の端から約 20px の帯ではブラウザ自身のスクロールが起きる（2026-12-01 確認）。`tests/e2e/test_drag_scroll.py` は、自前のスクロールを確かめるため、ポインタをその帯の外に置く。
   - クリップボード：`page.context.grant_permissions(["clipboard-read", "clipboard-write"])` の後なら、ヘッドレスの Chrome でも、`navigator.clipboard.write` で書いた `image/png` を `navigator.clipboard.read` で同じ型・大きさで読み戻せる（2026-12-04 確認。Issue #105）。読み戻しはブラウザの中だけで、OS のクリップボードを通した別のアプリへの貼り付けは通らない。
     - ヘッドレスの Chrome のクリップボードはブラウザのプロセスごとで、OS のクリップボードに書かれない（2026-12-04、`navigator.clipboard.writeText` の後に PowerShell の `Get-Clipboard` に出ないことを確認。Issue #116）。同じブラウザ（pytest-xdist の同じワーカー）の後のテストには残る：テストはクリップボードを読む前に自分で書く（並列のワーカーどうしでは混ざらない）。
-  - テストがデータを用意するための書き込み（テストのスレッドから呼ぶ store の操作）は git を起動しない。画面からの書き込み（サーバーのスレッド）は今まで通りコミットする（2026-12-04 決定、Issue #102）。
-    - やり方：`tests/e2e/conftest.py` の autouse の fixture `git_in_store_writes`（`tests/conftest.py` の同じ名前の fixture を e2e で置き換える）が、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
-    - そのため、テストのスレッドからの書き込みだけなら `data/.git` はできない。画面から最初に書き込んだときにサーバーが `git init` し、その操作のファイルだけをコミットする。用意したファイルは未追跡のまま残る。e2e では履歴のあるリポジトリへの書き込みを通らなくなるが、コミットの正しさは `tests/store`・`tests/cli` で確かめているので受け入れる。
+  - テストがデータを用意するための書き込み（テストのスレッドから呼ぶ store の操作）は git を起動しない（2026-12-04 決定、Issue #102）。画面からの書き込み（サーバーのスレッド）がコミットするのは、`git` fixture を求めるテストとマーカー `real_git` を付けたテストだけ（e2e 以外のテストと同じ決まり。2026-12-05 決定、Issue #151。下の「書き込みの後の確かめ」）。
+    - やり方：`tests/e2e/conftest.py` の autouse の fixture `git_in_store_writes` が、`tests/conftest.py` の同じ名前の fixture（書き込みが git を走らせるかを返す）を受け取って広げる。走らせないテストでは何もしない（どのスレッドの書き込みも git を走らせない）。走らせるテストでは、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
+    - そのため、テストのスレッドからの書き込みだけなら `data/.git` はできない。`git` fixture を求めるテストでは、画面から最初に書き込んだときにサーバーが `git init` し、その操作のファイルだけをコミットする。用意したファイルは未追跡のまま残る。e2e では履歴のあるリポジトリへの書き込みを通らなくなるが、コミットの正しさは `tests/store`・`tests/cli` で確かめているので受け入れる。
     - 理由：`add_task` 1 回で git を 4 回（`git --version`・`git var`・`git add`・`git commit`）起動し、60 件の用意に 23 秒かかっていた。e2e 全体（手元、6 ワーカー）では、テストのスレッドの git が 4,743 回・計 403 秒で、ワーカー時間の約 4 割だった（サーバーの git は 309 回・26 秒）。
     - 手元（12 コア、`uv run -m pytest -m e2e --tb=short -q -n auto` を各 3 回）：変更前は 110.6 秒・106.0 秒・102.8 秒（中央値 106.0 秒）、変更後は 54.0 秒・54.9 秒・53.2 秒（中央値 54.0 秒）。
     - CI の `e2e` ジョブ：変更前は `235 passed in 379.38s`（ジョブ 6 分 43 秒。PR #101 の `1f7e9fd` の実行 `47232186813`）、変更後は `237 passed in 165.65s`（ジョブ 3 分 9 秒。PR #103 の `4958e47` の実行 `47239940804`）。
@@ -2635,6 +2635,18 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
       - 根拠：落ちた回のサーバーのログで、`GET /api/notes/9` は reload の前の 1 回（400、5 ms）だけで、reload の後の読み込みに無い。trace では、`goto` が 245297 ms、`GET /api/notes/9` が 245306 ms に始まって 5 ms で返り、`reload` が 245314 ms に呼ばれた。手元で、reload の前にエラーが出るのを待つと、reload の前の URL は `#notes` で、毎回落ちた。
     - 直し方：テストを `about:blank` を経て `#notes?note=9` を新しいページとして開く形にした（`reload` との競争が無い）。手元で、直す前は 19 回中 5 回落ち、直した後は 10 回とも通った。
     - 新しいページで `#notes?note=9` を開いたときは、ハッシュの `note=9` は残る（パネルがまだ何も見せていないので、見せるメモが変わらず、`followShownNote` が呼ばれない。2026-12-05 確認）。
+  - 書き込みの後の確かめ（2026-12-05 決定。Issue #151）：CI の遅いランナーでも、画面からの書き込みの直後の `expect`（既定の 5 秒）が書き込みより先に切れないようにする。
+    - きっかけ：PR #148（実行 `47487834712` の 1 回目）で `test_detail_images.py::test_a_saved_image_opens_in_a_new_tab_with_ctrl`（`保存` の後、5 秒たってもボタンが `保存中…`）、PR #149（実行 `47493277925` の 1 回目）で `test_board_page.py::test_dropping_on_the_upper_half_of_a_card_puts_the_task_before_it`（`POST /api/tasks/3/move -> 200 in 6668 ms`）が落ち、流し直すと通った。
+    - 調べ方：PR #158 に一時的に載せたコミットで、`e2e` を 5 並列のジョブにし、`e2e.server` の行（API の要求）と、store が起動した git の 1 回ごとの時間を、通ったテストの分もファイルに書いて artifact で上げた（実行 `47521589258`）。
+    - 書き込みの API の時間（5 回で 750 件。`/open` などファイルを開く要求は除く）：中央値 430 ms、p90 798 ms、p99 1,597 ms、最大 4,138 ms。2 秒を超えたのは 3 件（`POST /api/tasks` 4,138 ms、`POST /api/tasks/{id}/log` 2,585 ms、`PATCH /api/notes/{id}` 2,059 ms）、5 秒を超えたのは 0 件。種類で違いは無い（`PATCH /api/tasks/{id}` 285 件は中央値 442 ms、`POST /api/tasks/{id}/move` 70 件は 480 ms）。5 秒を超えて E2E が落ちたのは、CI で見つかった上の 2 件の 2 回。
+    - 原因：書き込みの時間のほぼすべてが git の起動。書き込み 1 回で git を 4 回（`git --version`・`git var`・`git add`・`git commit`）、そのテストで最初の書き込みは `git init` も足して 5 回起動し、1 回の中央値は 53〜133 ms（`commit` が最も長い）。2 秒を超えた 3 件は、どれも git の 1 回が長かった（`git commit` 2,741 ms、`git init` 851 ms など）。ランナーが混んでいるときの git の起動とコミットの遅れで、書き込みの種類によらない。
+    - 直し方（両方）：
+      - e2e でも、画面からの書き込みが git を走らせるのは `git` fixture を求めるテストと `real_git` を付けたテストだけにする（上の「テストがデータを用意するための書き込み」）。書き込みのたびの git が無くなり、書き込みの後の確かめのどれもが、遅い git を待たなくなる。git を走らせないテストは、画面からの書き込みのファイルは書くが、コミットしない。
+      - git を走らせるテスト（`test_seeding.py::test_a_write_from_the_page_is_committed_in_a_test_with_git`）と、上の 2 件は、`tests/e2e/conftest.py` の fixture `wait_for_write` で書き込みの応答を待ってから確かめる。返す関数 `wait_for_write(path, action)` は `action` を走らせ、ページが `path`（例：`/api/tasks/1`）へ出した `GET` 以外の要求の応答を、30 秒まで待つ（`page.expect_response`）。全体の `expect` の待ちは 5 秒のまま。
+    - 理由：git の遅れはランナーの混み具合によるので、git を走らせる限り、どの書き込みでも起こりうる。画面から書き込むテストはおよそ 120 件（1 回の `e2e` で書き込みが約 150 回）あり、そのすべてに応答待ちを足すより、e2e の書き込みで避けられる git を止めるほうが、変更が小さく、全体も速くなる。上の 2 件は、git が無くても応答の遅れで落ちないことを確かめるため（Issue #151 の受け入れ条件）、応答も待つ。
+    - 弱いところ：e2e では、画面からの書き込みのコミットを、`git` fixture を求めるテストでしか通らない。サーバーの書き込みのコミットの正しさは `tests/web/test_api.py`（`git` fixture）で確かめているので受け入れる。
+    - 変更後（実行 `47524432233`、同じ 5 並列）：書き込み 755 件の中央値 13 ms、p90 32 ms、最大 983 ms（git を走らせるテストの書き込みを含む）。git の起動は 5 回で 2,990 回から 25 回になった。`e2e` の pytest の時間（計測の分も含む）は、変更前 398.67〜523.81 秒（中央値 505.96 秒）、変更後 361.90〜485.54 秒（中央値 437.53 秒）。
+    - 手元での確かめ：上の 2 件を、書き込みの要求を `page.route` で 6 秒止めてから続ける形で走らせ、直す前は 2 件とも CI と同じ形で落ち、直した後は 2 件とも通った。
   - 計算済みのスタイルの読み取り（2026-12-05 決定。Issue #142）：1 つの要素の CSS プロパティを 1 つ読むときは、`tests/e2e/conftest.py` の fixture `style` を使う。返す関数 `style(locator, name)` は `getComputedStyle(element)[name]` を返し、`name` はキャメルケース（例：`"fontSize"`）だけにする。
     - 理由：各ファイルに同じ補助の写しが増えていた（`style()` が 6 つ、`style_of`、`STYLE` の定数、その場の `evaluate`）。名前の書き方を 1 つにすれば、`getPropertyValue`（ケバブケース）と `[name]` の食い違いが起きない。
     - 複数のプロパティを一度に読むもの、スクリプトの中で要素を探すもの（`test_detail_drawer.py`、`test_header.py` の `#add-button`・`#settings-button`、`test_unsaved.py`）はその場の `evaluate` のまま残す。
