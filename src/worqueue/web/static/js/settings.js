@@ -1,10 +1,10 @@
-// The settings view: the table of every label (its chip, how many tasks have it, and how many links) and the editor
-// of one label, open as the hash's `edit` names it: its name, its color, its links, and 削除, each written at once;
-// and the table of every bucket (its name, how many tasks have it, and the field that renames it).
+// The settings view: the table of every label (its chip, how many tasks and notes have it, and how many links) and the
+// editor of one label, open as the hash's `edit` names it: its name, its color, its links, and 削除, each written at
+// once; and the table of every bucket (its name, how many tasks and notes have it, and the field that renames it).
 
 import { deleteLabel, editLabel, getBuckets, getLabels, openLabelLink, renameBucket, renameLabel } from "./api.js";
 import { confirmAction } from "./confirm.js";
-import { settingsHash } from "./filter.js";
+import { notesOfHash, settingsHash } from "./filter.js";
 import { labelChip, withLabelColors } from "./labels.js";
 import { showLinks } from "./links.js";
 
@@ -55,7 +55,8 @@ export function createSettings(root, { run, showError }) {
       location.hash = settingsHash(open ? null : label.name);
     });
     toggle.setAttribute("aria-expanded", String(open));
-    row.append(cell(labelChip(label.name)), cell(`${label.count} 件`), cell(`リンク ${label.links.length}`), cell(toggle));
+    const counts = countsCell(label.count, label.note_count, notesOfHash("label", label.name));
+    row.append(cell(labelChip(label.name)), counts, cell(`リンク ${label.links.length}`), cell(toggle));
     return row;
   }
 
@@ -102,7 +103,7 @@ export function createSettings(root, { run, showError }) {
     if (merge) {
       const agreed = await confirmAction({
         title: `「${typed}」はもうあります`,
-        message: `「${label.name}」を付けた ${label.count} 件のタスクを「${typed}」にまとめ、リンクも合わせます`,
+        message: `「${label.name}」を付けた ${label.count} 件のタスクと ${label.note_count} 件のメモを「${typed}」にまとめ、リンクも合わせます`,
         back: "やめる",
         proceed: "まとめる",
       });
@@ -145,9 +146,9 @@ export function createSettings(root, { run, showError }) {
     const agreed = await confirmAction({
       title: `ラベル「${label.name}」を削除します`,
       message:
-        label.count === 0
+        label.count + label.note_count === 0
           ? `ラベル「${label.name}」のリンクと色を消します`
-          : `ラベル「${label.name}」を ${label.count} 件のタスクから外し、リンクと色も消します`,
+          : `ラベル「${label.name}」を ${label.count} 件のタスクと ${label.note_count} 件のメモから外し、リンクと色も消します`,
       back: "やめる",
       proceed: "削除する",
     });
@@ -197,7 +198,8 @@ function createBucketTable(root, run) {
     };
     name.addEventListener("input", update);
     update();
-    row.append(cell(bucket.name), cell(`${bucket.count} 件`), cell(name), cell(rename));
+    const counts = countsCell(bucket.count, bucket.note_count, notesOfHash("bucket", bucket.name));
+    row.append(cell(bucket.name), counts, cell(name), cell(rename));
     return row;
   }
 
@@ -208,7 +210,7 @@ function createBucketTable(root, run) {
     if (merge) {
       const agreed = await confirmAction({
         title: `「${typed}」はもうあります`,
-        message: `「${bucket.name}」の ${bucket.count} 件のタスクを「${typed}」にまとめます`,
+        message: `「${bucket.name}」の ${bucket.count} 件のタスクと ${bucket.note_count} 件のメモを「${typed}」にまとめます`,
         back: "やめる",
         proceed: "まとめる",
       });
@@ -281,6 +283,18 @@ function input(className, placeholder) {
   element.placeholder = placeholder;
   element.setAttribute("aria-label", placeholder);
   return element;
+}
+
+// Returns the cell of the counts of a label or a bucket: `タスク <n> 件・メモ <m> 件`, `メモ <m> 件` a link to
+// `notesHash` (the notes with it) when `m` is 1 or more.
+function countsCell(count, noteCount, notesHash) {
+  const notes = document.createElement(noteCount > 0 ? "a" : "span");
+  notes.className = "note-count";
+  notes.textContent = `メモ ${noteCount} 件`;
+  if (noteCount > 0) notes.href = notesHash;
+  const td = cell(`タスク ${count} 件・`);
+  td.append(notes);
+  return td;
 }
 
 // Returns a table cell holding `content` (a node or text).

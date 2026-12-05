@@ -65,7 +65,7 @@ def options(page: Page) -> Locator:
 def test_the_reading_mode_shows_the_bucket_after_the_kind_or_none(page: Page, server: str) -> None:
     """バケット comes between 種別 and 担当, with the name, or None for a task without one."""
     open_task(page, server, 1)
-    expect(page.locator("#detail-fields dt")).to_have_text(
+    expect(page.locator("#detail-fields dt:visible")).to_have_text(
         ["状態", "種別", "バケット", "担当", "期限", "依存先", "ラベル", "リンク"]
     )
     expect(bucket_value(page)).to_have_text("案件B")

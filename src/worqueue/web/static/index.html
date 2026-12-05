@@ -16,6 +16,7 @@
       <button id="view-board" type="button" aria-pressed="false">かんばん</button>
       <button id="view-graph" type="button" aria-pressed="false">図</button>
       <button id="view-links" type="button" aria-pressed="false">リンク</button>
+      <button id="view-notes" type="button" aria-pressed="false">メモ</button>
     </nav>
     <span id="count" class="muted"></span>
     <button id="add-button" type="button" class="primary">追加</button>
@@ -44,6 +45,37 @@
   </nav>
   <div class="content">
   <div id="toolbar" class="toolbar">
+    <div id="note-toolbar" class="filters" hidden>
+      <details id="note-person" class="menu">
+        <summary>人</summary>
+        <div class="menu-body picker">
+          <input id="note-person-input" placeholder="人を絞り込む" aria-label="人を絞り込む" autocomplete="off">
+          <ul class="picker-list"></ul>
+        </div>
+      </details>
+      <details id="note-bucket" class="menu">
+        <summary>バケット</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
+      </details>
+      <details id="note-label" class="menu">
+        <summary>ラベル</summary>
+        <div class="menu-body picker">
+          <input id="note-label-input" placeholder="ラベルを絞り込む" aria-label="ラベルを絞り込む" autocomplete="off">
+          <ul class="picker-list"></ul>
+        </div>
+      </details>
+      <input id="note-search" type="search" placeholder="タイトルと本文で絞り込む" aria-label="タイトルと本文で絞り込む">
+      <details id="note-state" class="menu">
+        <summary>状態</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
+      </details>
+      <button id="note-clear" type="button" class="icon-button" aria-label="条件をクリア" title="条件をクリア">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M1.5 2.5h11l-4.25 5v4.5l-2.5 1.5v-6z"/>
+          <path d="M11 10l3.5 3.5M14.5 10 11 13.5"/>
+        </svg>
+      </button>
+    </div>
     <div id="filters" class="filters">
       <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
       <details id="filter-label" class="menu">
@@ -167,6 +199,11 @@
       </details>
     </section>
 
+    <section id="notes" class="queue-pane" hidden>
+      <ul id="note-list" class="issues"></ul>
+      <p id="notes-empty" class="muted" hidden>メモはありません</p>
+    </section>
+
     <aside id="detail" class="detail" hidden>
       <div class="detail-head">
         <h2 id="detail-title"></h2>
@@ -205,6 +242,7 @@
           <dt>依存先</dt><dd id="detail-depends-on"></dd>
           <dt>ラベル</dt><dd id="detail-labels"></dd>
           <dt>リンク</dt><dd><ul id="detail-links" class="links"></ul></dd>
+          <dt id="detail-notes-term" hidden>メモ</dt><dd id="detail-notes-field" hidden><ul id="detail-notes" class="detail-notes"></ul></dd>
         </dl>
         <div id="detail-body" class="markdown"></div>
       </div>
@@ -289,6 +327,104 @@
         </form>
         <button id="reopen" type="button" hidden>開き直す</button>
       </div>
+    </aside>
+
+    <aside id="note-detail" class="detail" hidden>
+      <div class="detail-head">
+        <h2 id="note-title"></h2>
+        <div class="detail-actions">
+          <button id="note-edit" type="button" class="icon-button" aria-label="編集" title="編集">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/>
+              <path d="M9.5 4 12 6.5"/>
+            </svg>
+          </button>
+          <button id="note-collapse" type="button" class="icon-button" aria-label="詳細パネルを畳む" title="詳細パネルを畳む">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 4l4 4-4 4M8.5 4l4 4-4 4"/>
+            </svg>
+          </button>
+          <button id="note-close" type="button" class="icon-button" aria-label="閉じる" title="閉じる">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="note-view">
+        <dl class="detail-fields">
+          <dt>日付</dt><dd id="note-date"></dd>
+          <dt>人</dt><dd id="note-people"></dd>
+          <dt>バケット</dt><dd id="note-bucket-value"></dd>
+          <dt>ラベル</dt><dd id="note-labels"></dd>
+          <dt>タスク</dt><dd><ul id="note-tasks" class="note-tasks"></ul></dd>
+          <dt>リンク</dt><dd><ul id="note-links" class="links"></ul></dd>
+        </dl>
+        <div class="form-actions note-actions">
+          <button id="note-make-task" type="button">タスクを作る</button>
+          <button id="note-archive" type="button">アーカイブ</button>
+          <button id="note-delete" type="button">削除</button>
+        </div>
+        <div id="note-body" class="markdown"></div>
+      </div>
+      <form id="note-form" class="fields" hidden>
+        <label class="wide">タイトル <input id="note-edit-title" placeholder="空なら作成の時刻"></label>
+        <label>日付 <input id="note-edit-date" type="date" required></label>
+        <label>バケット <input id="note-edit-bucket" list="note-bucket-options" autocomplete="off"></label>
+        <datalist id="note-bucket-options"></datalist>
+        <div class="wide chip-field">
+          <span>人</span>
+          <div class="chip-row">
+            <div class="person-input">
+              <input id="note-edit-person" list="note-people-options" placeholder="名前を入れて Enter" aria-label="人を足す" autocomplete="off">
+              <button id="note-add-person" type="button">追加</button>
+            </div>
+            <span id="note-edit-people" class="chip-scroll"></span>
+          </div>
+        </div>
+        <datalist id="note-people-options"></datalist>
+        <div class="wide chip-field">
+          <span>ラベル</span>
+          <div class="chip-row">
+            <details id="note-edit-labels-menu" class="menu">
+              <summary>ラベルを編集</summary>
+              <div class="menu-body picker">
+                <input id="note-edit-labels-input" placeholder="ラベルを絞り込む・作る" aria-label="ラベルを絞り込む・作る" autocomplete="off">
+                <p class="picker-message" hidden>「,」は使えません</p>
+                <ul class="picker-list"></ul>
+              </div>
+            </details>
+            <span id="note-edit-labels-chips" class="chip-scroll"></span>
+          </div>
+        </div>
+        <div class="wide chip-field">
+          <span>タスク</span>
+          <div class="chip-row">
+            <details id="note-edit-tasks-menu" class="menu">
+              <summary>タスクを編集</summary>
+              <div class="menu-body picker">
+                <input id="note-edit-tasks-input" placeholder="ID かタイトルで絞り込む" aria-label="ID かタイトルで絞り込む" autocomplete="off">
+                <ul class="picker-list"></ul>
+              </div>
+            </details>
+            <span id="note-edit-tasks-chips" class="chip-scroll"></span>
+          </div>
+        </div>
+        <div class="wide link-field">
+          <span>リンク</span>
+          <ul id="note-edit-links" class="link-rows"></ul>
+          <button id="note-add-link" type="button">リンクを追加</button>
+        </div>
+        <div class="wide body-field">
+          <span id="note-edit-body-label">本文</span>
+          <div id="note-format-bar" class="format-bar" role="toolbar" aria-label="書式"></div>
+          <div id="note-edit-body" class="body-editor"></div>
+        </div>
+        <div class="wide form-actions">
+          <button id="note-save" type="submit">保存</button>
+          <button id="note-cancel" type="button">キャンセル</button>
+        </div>
+      </form>
     </aside>
   </main>
   </div>

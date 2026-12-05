@@ -441,6 +441,11 @@ button.label {
   flex-shrink: 0;
 }
 
+#note-search {
+  flex: 1;
+  min-width: 200px;
+}
+
 #filter-search {
   flex: 1;
   min-width: 200px;
@@ -685,7 +690,7 @@ details.task-menu > .menu-body {
   flex-wrap: nowrap;
 }
 
-.chip-scroll:not(:has(.label, .dependency)) {
+.chip-scroll:not(:has(.label, .dependency, .person)) {
   display: none;
 }
 
@@ -932,13 +937,15 @@ details.task-menu > .menu-body {
   gap: 8px;
 }
 
-#edit-save.dirty {
+#edit-save.dirty,
+#note-save.dirty {
   background: var(--dirty);
   border: 1px solid var(--border);
   color: CanvasText;
 }
 
-#edit-save:disabled {
+#edit-save:disabled,
+#note-save:disabled {
   color: GrayText;
 }
 
@@ -1539,8 +1546,9 @@ button.primary:hover {
   overflow: auto;
 }
 
-/* The body in a frame, which tells it from the history after it. */
-#detail-body {
+/* The body in a frame, which tells it from the history after it (and a note's from its buttons before it). */
+#detail-body,
+#note-body {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -2195,6 +2203,7 @@ details.label-menu > summary::after {
   margin: 0 0 6px;
 }
 
+.label-panel-notes,
 .label-panel-edit {
   display: block;
   margin-top: 8px;
@@ -2264,4 +2273,86 @@ details.label-menu > summary::after {
 .links-empty,
 .links-closed-more {
   margin: 4px 0 12px 16px;
+}
+
+/* The notes view (notes.js): a row of a note is a row of the list without its drag. The row of the note open in its
+   panel is marked. */
+.note-row {
+  cursor: pointer;
+}
+
+.note-row[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.note-date {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The mark of an archived note, before its title (the list, the task's detail panel). */
+.note-archived {
+  font-size: 12px;
+}
+
+/* The note's detail panel (notedetail.js): its buttons under its fields, its tasks one a line, and the people picked
+   as chips with their 外す. */
+.note-actions {
+  margin: 0 0 12px;
+}
+
+.note-tasks,
+.detail-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.person-input {
+  display: flex;
+  gap: 4px;
+}
+
+.people {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.person > button {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
 }

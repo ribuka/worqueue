@@ -1,0 +1,363 @@
+"""E2E tests of the note's detail panel.
+
+Reading, the draft, editing, archiving, deleting, the body's images and tables, its unsaved changes, and the draft of a
+task made from the note.
+
+What the panel saves is checked in the note's file (``read_note``) and the task's file (``read_task``).
+"""
+
+import base64
+import datetime as dt
+import re
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from worqueue.store.note import note_path, read_note
+from worqueue.store.note_ops import NewNote, NoteEdit, add_note, edit_note
+from worqueue.store.ops import NewTask, add_task
+from worqueue.store.task import Link, read_task
+
+pytestmark = pytest.mark.e2e
+
+# The note's body field: the element of its CodeMirror editor and the editable element in it.
+NOTE_BODY_EDITOR = "#note-edit-body .cm-editor"
+NOTE_BODY_CONTENT = "#note-edit-body .cm-content"
+# Pastes on the element the files described ([{name, type, base64}]), as test_detail_images.py does.
+PASTE = """(element, files) => {
+  const data = new DataTransfer();
+  for (const file of files) {
+    const content = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+    data.items.add(new File([content], file.name, { type: file.type }));
+  }
+  element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+}"""
+
+
+@pytest.fixture
+def note(data: Path, now: datetime) -> None:
+    """Create tasks 1 and 2 (task 2 without its file later is not needed) and note 1 related to task 1."""
+    add_task(data, NewTask(title="一つ目", kind="implement"), now)
+    add_task(data, NewTask(title="二つ目", kind="manage"), now)
+    add_note(
+        data,
+        NewNote(
+            title="定例",
+            date=dt.date(2026, 12, 1),
+            people=("佐藤", "鈴木"),
+            bucket="案件X",
+            labels=("設計",),
+            tasks=(1,),
+            links=(Link("https://example.com/mail", "招集メール"),),
+            body="- [ ] 宿題\n\n合意した",
+        ),
+        now,
+    )
+
+
+def open_note(page: Page, server: str, note_id: int = 1) -> None:
+    """Open the notes view and the note's row in its panel."""
+    page.goto(f"{server}#notes")
+    page.locator(f'#note-list > li[data-id="{note_id}"]').click()
+    expect(page.locator("#note-title")).to_contain_text(f"メモ {note_id}")
+
+
+def type_body(page: Page, text: str) -> None:
+    """Put the cursor at the end of the note's body field and type ``text`` there."""
+    page.locator(NOTE_BODY_CONTENT).click()
+    page.keyboard.press("ControlOrMeta+End")
+    page.keyboard.insert_text(text)
+
+
+def test_a_row_opens_the_note_to_read_and_the_hash_names_it(
+    page: Page, server: str, note: None
+) -> None:
+    """A click of a row shows the note to read, and the hash names it; 閉じる takes it out of the hash.
+
+    The panel shows the note's fields, tasks, links, and body; the hash gets note=1 and the row is marked.
+    """
+    open_note(page, server)
+
+    expect(page).to_have_url(f"{server}#notes?note=1")
+    expect(page.locator("#note-title")).to_have_text("定例 メモ 1")
+    expect(page.locator("#note-date")).to_have_text("2026-12-01")
+    expect(page.locator("#note-people")).to_have_text("佐藤, 鈴木")
+    expect(page.locator("#note-bucket-value")).to_have_text("案件X")
+    expect(page.locator("#note-labels .label")).to_have_text(["設計"])
+    expect(page.locator("#note-tasks li")).to_have_text(["1 todo 一つ目"])
+    expect(page.locator("#note-links li")).to_have_text(["招集メール"])
+    expect(page.locator("#note-body")).to_contain_text("合意した")
+    expect(page.locator('#note-list > li[data-id="1"]')).to_have_attribute(
+        "aria-current", "true"
+    )
+    expect(page.locator(".layout")).to_have_css("padding-right", "462px")
+
+    page.click("#note-close")
+    expect(page.locator("#note-detail")).to_be_hidden()
+    expect(page).to_have_url(f"{server}#notes")
+
+
+def test_the_hash_opens_the_note_and_a_missing_one_shows_an_error(
+    page: Page, server: str, note: None
+) -> None:
+    """Loading #notes?note=1 opens note 1; #notes?note=9 shows the error and no panel."""
+    page.goto(f"{server}#notes?note=1")
+    expect(page.locator("#note-title")).to_contain_text("定例")
+
+    page.goto(f"{server}#notes?note=9")
+    page.reload()
+    expect(page.locator("#error")).to_have_text("メモ 9 がありません")
+    expect(page.locator("#note-detail")).to_be_hidden()
+
+
+def test_a_draft_with_an_empty_title_is_created_with_the_time(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """追加 of the notes view opens the draft; 作成 with an empty title writes the time of creation.
+
+    The draft has today's date; the note created is shown to read with the hash naming it.
+    """
+    page.goto(f"{server}#notes")
+    page.click("#add-button")
+    expect(page.locator("#note-title")).to_have_text("新しいメモ")
+    expect(page.locator("#note-edit-date")).to_have_value(
+        datetime.now().astimezone().date().isoformat()
+    )
+    expect(page.locator("#note-save")).to_have_text("作成")
+    page.fill("#note-edit-date", "2026-12-04")
+    page.fill("#note-edit-person", "佐藤")
+    page.press("#note-edit-person", "Enter")
+    page.fill("#note-edit-bucket", "案件Y")
+    type_body(page, "本文の文字")
+    page.click("#note-save")
+
+    expect(page.locator("#note-view")).to_be_visible()
+    expect(page).to_have_url(f"{server}#notes?note=1")
+    saved = read_note(data, 1)
+    assert saved.title == now.strftime("%Y-%m-%dT%H:%M:%S")
+    assert (saved.date, saved.people, saved.bucket, saved.body) == (
+        dt.date(2026, 12, 4),
+        ("佐藤",),
+        "案件Y",
+        "本文の文字",
+    )
+    expect(page.locator("#note-list > li")).to_have_count(1)
+
+
+def test_editing_saves_the_changed_fields(
+    page: Page, server: str, data: Path, note: None
+) -> None:
+    """保存 sends the changes (a person out, a label and a task in, the body) and shows the note to read again."""
+    open_note(page, server)
+    page.click("#note-edit")
+    expect(page.locator("#note-save")).to_be_disabled()
+    page.fill("#note-edit-title", "定例（改）")
+    page.click('#note-edit-people button[aria-label="鈴木 を外す"]')
+    page.click("#note-edit-labels-menu > summary")
+    page.fill("#note-edit-labels-input", "議事録")
+    page.press("#note-edit-labels-input", "Enter")
+    page.keyboard.press("Escape")
+    page.click("#note-edit-tasks-menu > summary")
+    page.locator("#note-edit-tasks-menu .picker-item", has_text="二つ目").locator(
+        "input"
+    ).check()
+    page.keyboard.press("Escape")
+    type_body(page, "\n追記")
+    expect(page.locator("#note-save")).to_have_class(re.compile("dirty"))
+    page.click("#note-save")
+
+    expect(page.locator("#note-view")).to_be_visible()
+    expect(page.locator("#note-title")).to_contain_text("定例（改）")
+    saved = read_note(data, 1)
+    assert (saved.title, saved.people, saved.labels, saved.tasks) == (
+        "定例（改）",
+        ("佐藤",),
+        ("設計", "議事録"),
+        (1, 2),
+    )
+    assert saved.body == "- [ ] 宿題\n\n合意した\n追記"
+
+
+def test_an_empty_title_is_refused_and_kept(
+    page: Page, server: str, data: Path, note: None
+) -> None:
+    """Saving an empty title shows the server's error and leaves the form as typed."""
+    open_note(page, server)
+    page.click("#note-edit")
+    page.fill("#note-edit-title", "")
+    page.click("#note-save")
+
+    expect(page.locator("#error")).not_to_be_empty()
+    expect(page.locator("#note-form")).to_be_visible()
+    assert read_note(data, 1).title == "定例"
+
+
+def test_archive_and_unarchive_write_at_once(
+    page: Page, server: str, data: Path, note: None
+) -> None:
+    """アーカイブ archives the note without asking (the panel stays, its row leaves the list); アーカイブを戻す undoes it."""
+    open_note(page, server)
+    page.click("#note-archive")
+
+    expect(page.locator("#note-archive")).to_have_text("アーカイブを戻す")
+    expect(page.locator("#note-title .note-archived")).to_have_text("アーカイブ")
+    expect(page.locator("#note-list > li")).to_have_count(0)
+    expect(page.locator("#note-detail")).to_be_visible()
+    assert read_note(data, 1).archived
+
+    page.click("#note-archive")
+    expect(page.locator("#note-archive")).to_have_text("アーカイブ")
+    expect(page.locator("#note-list > li")).to_have_count(1)
+    assert not read_note(data, 1).archived
+
+
+def test_delete_asks_and_removes_the_file(page: Page, server: str, data: Path) -> None:
+    """削除 asks with the note's title; やめる keeps it, 削除する removes its file and closes the panel.
+
+    The note is created through the server, which commits it: the server's delete records the file's removal in git,
+    which refuses a file it does not track (the store's writes of the test commit nothing).
+    """
+    page.request.post(f"{server}api/notes", data={"title": "定例"})
+    open_note(page, server)
+    page.click("#note-delete")
+    expect(page.locator("#confirm-title")).to_have_text("メモ「定例」を削除しますか")
+    expect(page.locator("#confirm-message")).to_have_text(
+        "本文の画像のファイルは残ります。data/ の git から戻せます"
+    )
+    expect(page.locator("#confirm-back")).to_have_text("やめる")
+    expect(page.locator("#confirm-back")).to_be_focused()
+    expect(page.locator("#confirm-proceed")).to_have_text("削除する")
+    page.click("#confirm-back")
+    assert note_path(data, 1).exists()
+
+    page.click("#note-delete")
+    page.click("#confirm-proceed")
+    expect(page.locator("#note-detail")).to_be_hidden()
+    expect(page.locator("#note-list > li")).to_have_count(0)
+    assert not note_path(data, 1).exists()
+    expect(page).to_have_url(f"{server}#notes")
+
+
+def test_a_checkbox_of_the_body_is_saved(
+    page: Page, server: str, data: Path, note: None
+) -> None:
+    """A checkbox of a task list in the body shown saves the body with the item checked."""
+    open_note(page, server)
+    page.locator("#note-body input.task-list-item-checkbox").click()
+
+    expect(page.locator("#note-body input.task-list-item-checkbox")).to_be_checked()
+    assert read_note(data, 1).body.startswith("- [x] 宿題")
+
+
+def test_unsaved_changes_are_asked_before_another_note_or_view(
+    page: Page, server: str, data: Path, now: datetime, note: None
+) -> None:
+    """With the title changed, opening another note and changing the view ask first; 編集に戻る keeps all."""
+    add_note(data, NewNote(title="別のメモ", date=dt.date(2026, 11, 1)), now)
+    open_note(page, server)
+    page.click("#note-edit")
+    page.fill("#note-edit-title", "打ちかけ")
+
+    page.locator('#note-list > li[data-id="2"]').click()
+    expect(page.locator("#confirm-message")).to_have_text("タイトル")
+    page.click("#confirm-back")
+    expect(page.locator("#note-edit-title")).to_have_value("打ちかけ")
+    expect(page).to_have_url(f"{server}#notes?note=1")
+
+    page.click("#view-list")
+    expect(page.locator("#confirm-message")).to_have_text("タイトル")
+    page.click("#confirm-back")
+    expect(page).to_have_url(f"{server}#notes?note=1")
+
+    page.locator('#note-list > li[data-id="2"]').click()
+    page.click("#confirm-proceed")
+    expect(page.locator("#note-title")).to_contain_text("別のメモ")
+    expect(page).to_have_url(f"{server}#notes?note=2")
+
+
+def test_a_pasted_image_is_saved_with_the_body(
+    page: Page, server: str, data: Path, note: None, image_contents: dict[str, bytes]
+) -> None:
+    """An image pasted into the note's body is saved in images/ and the body refers to it."""
+    open_note(page, server)
+    page.click("#note-edit")
+    page.locator(NOTE_BODY_CONTENT).click()
+    page.keyboard.press("ControlOrMeta+End")
+    png = {
+        "name": "image.png",
+        "type": "image/png",
+        "base64": base64.b64encode(image_contents["png"]).decode(),
+    }
+    page.locator(NOTE_BODY_CONTENT).evaluate(PASTE, [png])
+    expect(page.locator(NOTE_BODY_EDITOR)).to_contain_text("pending-image:1")
+    page.click("#note-save")
+
+    expect(page.locator("#note-view")).to_be_visible()
+    expect(page.locator("#note-body img")).to_have_attribute(
+        "src", re.compile(r"^/api/images/")
+    )
+    names = [path.name for path in (data / "images").iterdir()]
+    assert len(names) == 1
+    assert f"](../images/{names[0]})" in read_note(data, 1).body
+
+
+def test_the_table_dialog_inserts_a_table_into_the_body(
+    page: Page, server: str, data: Path, note: None
+) -> None:
+    """The table button of the note's format bar opens the table dialog; OK puts the table in the body, saved."""
+    open_note(page, server)
+    page.click("#note-edit")
+    page.locator(NOTE_BODY_CONTENT).click()
+    page.keyboard.press("ControlOrMeta+End")
+    page.click("#note-format-bar .format-table")
+    expect(page.locator("#table-dialog")).to_be_visible()
+    page.click("#table-ok")
+    page.click("#note-save")
+
+    expect(page.locator("#note-body table")).to_have_count(1)
+    assert "| --- |" in read_note(data, 1).body
+
+
+def test_make_task_opens_a_draft_from_the_note_and_links_them(
+    page: Page, server: str, data: Path, now: datetime, note: None
+) -> None:
+    """タスクを作る opens a task's draft from the note; 作成 adds the task to the note's tasks.
+
+    The note's panel closes and the draft has the note's bucket and labels; the task's history has
+    `作成（メモ 1 をもとに）`.
+    """
+    edit_note(data, 1, NoteEdit(archived=False), now)
+    open_note(page, server)
+    page.click("#note-make-task")
+
+    expect(page.locator("#note-detail")).to_be_hidden()
+    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#detail-title")).to_have_text("メモ 1 から作る")
+    expect(page.locator("#edit-bucket")).to_have_value("案件X")
+    expect(page.locator("#edit-labels-chips .label")).to_have_text(["設計"])
+    page.fill("#edit-title", "宿題をやる")
+    page.click("#edit-save")
+
+    expect(page.locator("#detail-title")).to_contain_text(" #3")
+    expect(page.locator("#detail-notes li")).to_have_text(["2026-12-01 定例"])
+    task = read_task(data, 3)
+    assert (task.bucket, task.labels) == ("案件X", ("設計",))
+    assert "作成（メモ 1 をもとに）" in task.markdown
+    assert read_note(data, 1).tasks == (1, 3)
+    expect(page.locator('#note-list > li[data-id="1"] .issue-meta')).to_contain_text(
+        "タスク 2"
+    )
+
+
+def test_the_note_panel_folds_and_shows_again(page: Page, server: str, note: None) -> None:
+    """畳む hides the note's panel keeping it; #detail-expand shows it again."""
+    open_note(page, server)
+    page.click("#note-collapse")
+
+    expect(page.locator("#note-detail")).to_be_hidden()
+    expect(page.locator("#detail-expand")).to_be_enabled()
+    page.click("#detail-expand")
+    expect(page.locator("#note-detail")).to_be_visible()
+    expect(page.locator("#detail-expand")).to_be_disabled()

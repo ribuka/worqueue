@@ -1,6 +1,6 @@
 // Calls the server's API and turns its error responses into ApiError.
 
-import { closedConditions, closedQuery } from "./filter.js";
+import { closedConditions, closedQuery, noteQuery } from "./filter.js";
 
 // An error response: the HTTP status and the message to show.
 export class ApiError extends Error {
@@ -115,3 +115,28 @@ export const closeTask = (id, version, status, reason) =>
 
 // Moves a task before another (an ID) or to the bottom (null); returns {task, from}.
 export const moveTask = (id, version, before) => request("POST", `/api/tasks/${id}/move`, { version, before });
+
+// Returns {notes}: the notes ({id, title, date, people, bucket, labels, tasks, links, archived, created}) that match
+// the conditions of the notes' filter (see noteQuery), the latest date first (the larger ID first on a day).
+export const getNotes = (filter) => {
+  const query = noteQuery(filter);
+  return request("GET", `/api/notes${query === "" ? "" : `?${query}`}`);
+};
+
+// Returns {note, body, version, body_html, tasks}: one note with its body, its file's version, its body as HTML, and
+// its tasks ([{id, title, status}], the title and status null for a task without a file) in its order.
+export const getNote = (id) => request("GET", `/api/notes/${id}`);
+
+// Creates a note; returns {note}.
+export const addNote = (fields) => request("POST", "/api/notes", fields);
+
+// Changes the given fields of a note (each list whole); returns {note, changed}.
+export const editNote = (id, fields) => request("PATCH", `/api/notes/${id}`, fields);
+
+// Deletes a note read at `version`; returns {id}.
+export const deleteNote = (id, version) => request("POST", `/api/notes/${id}/delete`, { version });
+
+// Asks the server to open a note's local link (its index in the note's file, read at `version`), as openLink does a
+// task's; returns {opened}.
+export const openNoteLink = (id, version, index, action) =>
+  request("POST", `/api/notes/${id}/links/${index}/open`, { version, action });

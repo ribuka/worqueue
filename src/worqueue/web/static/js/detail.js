@@ -1,9 +1,10 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
 // its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
-// shows the draft of a new task, empty (on 追加 of the top bar) or made from one (the same form, filled with its
-// fields), and creates it. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each entry
-// into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
+// shows the draft of a new task, empty (on 追加 of the top bar), made from one (the same form, filled with its
+// fields), or made from a note (its bucket and labels, created with the note), and creates it. Lists the notes of the
+// task, each a link to the notes view. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each
+// entry into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
 // A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in the
 // body field (bodyfield.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
 // opened in the image viewer when clicked. A table of the body is edited in the table dialog (bodytables.js): into the
@@ -18,6 +19,7 @@ import { NO_BUCKET } from "./filter.js";
 import { showImagesOnClick } from "./images.js";
 import { createLabelPanel } from "./labelpanel.js";
 import { createLinkRows, showLinks } from "./links.js";
+import { archivedMark } from "./notes.js";
 import { createPanelFold } from "./panelfold.js";
 import { kindLabel } from "./queue.js";
 import { closedName, isClosed, statusText } from "./status.js";
@@ -107,7 +109,7 @@ export function createDetail(run, showError) {
   const panel = document.getElementById("detail");
   const field = (id) => document.getElementById(id);
   let current = null; // the task shown: {id, version, initial, dependsOn}
-  let draft = null; // the draft shown instead: {basedOn} (null for an empty draft)
+  let draft = null; // the draft shown instead: {basedOn, note} (each null when not made from a task or a note)
   // The panel open (a task or a draft) is folded away by 畳む until #detail-expand, or the user opening a task or a
   // draft, shows it again.
   const fold = createPanelFold(panel, {
@@ -149,8 +151,15 @@ export function createDetail(run, showError) {
   // it has been read.
   async function open(id, keep = () => false) {
     const mine = ++generation;
-    const { task, body, version, body_html: bodyHtml, history_html: historyHtml, dependencies: dependsOn } =
-      await getTask(id);
+    const {
+      task,
+      body,
+      version,
+      body_html: bodyHtml,
+      history_html: historyHtml,
+      dependencies: dependsOn,
+      notes,
+    } = await getTask(id);
     if (mine !== generation || keep()) return;
     const initial = formFields(task, body);
     // A reading again of the task shown (after a write) keeps where the panel was scrolled; another task starts at
@@ -164,6 +173,7 @@ export function createDetail(run, showError) {
     number.textContent = `#${task.id}`;
     field("detail-title").replaceChildren(task.title, " ", number);
     showFields(initial, dependsOn);
+    showNotes(notes);
     if (body === "") {
       const none = document.createElement("p");
       none.className = "muted";
@@ -196,7 +206,7 @@ export function createDetail(run, showError) {
     const { task, body, dependencies: dependsOn } = await getTask(id);
     if (mine !== generation) return;
     current = null;
-    draft = { basedOn: id };
+    draft = { basedOn: id, note: null };
     field("detail-title").textContent = `新しいタスク（${id} をもとに）`;
     fillForm({ ...formFields(task, body), status: DRAFTED }, dependsOn, null);
     setMode("draft");
@@ -204,13 +214,16 @@ export function createDetail(run, showError) {
     fold.toTop();
   }
 
-  // Shows, in place of what the panel showed, an empty draft of a new task (EMPTY_DRAFT) with the focus on the title.
-  function openNew() {
+  // Shows, in place of what the panel showed, an empty draft of a new task (EMPTY_DRAFT) with the focus on the title;
+  // one made from a note (`note`: {id, bucket, labels}; null for none) has the note's bucket and labels, and is
+  // created with the note.
+  function openNew(note = null) {
     generation++;
     current = null;
-    draft = { basedOn: null };
-    field("detail-title").textContent = DRAFT_NAME;
-    fillForm(EMPTY_DRAFT, [], null);
+    draft = { basedOn: null, note: note?.id ?? null };
+    field("detail-title").textContent = note === null ? DRAFT_NAME : `メモ ${note.id} から作る`;
+    const values = note === null ? EMPTY_DRAFT : { ...EMPTY_DRAFT, bucket: note.bucket, labels: note.labels };
+    fillForm(values, [], null);
     setMode("draft");
     fold.show();
     fold.toTop();
@@ -231,6 +244,23 @@ export function createDetail(run, showError) {
     field("detail-labels").replaceChildren(values.labels.length === 0 ? "なし" : labelPanel.chips(values.labels));
     showLinks(field("detail-links"), values.links, (index, action) =>
       run(() => openLink(current.id, current.version, index, action)),
+    );
+  }
+
+  // Shows the notes of the task ([{id, title, date, archived}]) after its links, each `<date> <title>` (an archived one
+  // after its mark) linking to #notes?note=<ID>; the field is hidden without any.
+  function showNotes(notes) {
+    field("detail-notes-term").hidden = notes.length === 0;
+    field("detail-notes-field").hidden = notes.length === 0;
+    field("detail-notes").replaceChildren(
+      ...notes.map((note) => {
+        const link = document.createElement("a");
+        link.href = `#notes?note=${note.id}`;
+        link.append(...(note.archived ? [archivedMark(), " "] : []), `${note.date} ${note.title}`);
+        const li = document.createElement("li");
+        li.append(link);
+        return li;
+      }),
     );
   }
 
@@ -378,9 +408,12 @@ export function createDetail(run, showError) {
   // leaves the draft as typed.
   async function create() {
     const mine = generation;
-    const basedOn = draft.basedOn === null ? {} : { based_on: draft.basedOn };
+    const from = {
+      ...(draft.basedOn === null ? {} : { based_on: draft.basedOn }),
+      ...(draft.note === null ? {} : { note: draft.note }),
+    };
     const { bucket, ...values } = formValues();
-    const { task } = await addTask({ ...withImages(values), ...(bucket === null ? {} : { bucket }), ...basedOn });
+    const { task } = await addTask({ ...withImages(values), ...(bucket === null ? {} : { bucket }), ...from });
     if (mine === generation) await open(task.id);
   }
 
@@ -405,12 +438,12 @@ export function createDetail(run, showError) {
     fold.unfold();
     await openDraft(id);
   }
-  // Opens an empty draft in place of what the panel shows, after asking as openAfterAsking does (a draft shown is
-  // always unsaved).
-  async function openNewAfterAsking() {
+  // Opens an empty draft (made from `note`, see openNew) in place of what the panel shows, after asking as
+  // openAfterAsking does (a draft shown is always unsaved).
+  async function openNewAfterAsking(note = null) {
     if (!(await mayDiscard())) return;
     fold.unfold();
-    openNew();
+    openNew(note);
   }
 
   // Closes the panel after asking when something typed would be lost; returns a Promise of whether it was closed

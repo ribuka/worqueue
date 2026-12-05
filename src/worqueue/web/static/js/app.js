@@ -1,7 +1,8 @@
-// Wires the page together: switches between the views (the settings among them) and the filter in the URL's hash,
-// loads them with the sidebar, and runs each write with its error shown and the page refreshed.
-// When the view changes (by any way: its button, ⚙, a link, the browser's back), the detail panel closes, after
-// asking when something typed there would be lost; 編集に戻る keeps the view and its URL.
+// Wires the page together: switches between the views (the settings and the notes among them) and the filter in the
+// URL's hash, loads them with the sidebar, and runs each write with its error shown and the page refreshed.
+// When the view changes (by any way: its button, ⚙, a link, the browser's back), the detail panels close, after
+// asking when something typed there would be lost; 編集に戻る keeps the view and its URL. The task's and the note's
+// detail panels are never open together: opening one closes the other, after asking the same way.
 
 import {
   closeTask,
@@ -10,6 +11,7 @@ import {
   getClosedGroups,
   getGraph,
   getLabels,
+  getNotes,
   getQueue,
   getSuggest,
   moveTask,
@@ -30,6 +32,8 @@ import {
   matches,
   NO_BUCKET,
   NO_FILTER,
+  NO_NOTE_FILTER,
+  notesHash,
   parseHash,
   settingsHash,
   toggleAssignee,
@@ -42,6 +46,8 @@ import { createGraph } from "./graph.js";
 import { withLabelColors } from "./labels.js";
 import { createLinksView } from "./linksview.js";
 import { closeMenusOutside } from "./menu.js";
+import { createNoteDetail } from "./notedetail.js";
+import { createNotesView } from "./notes.js";
 import { renderQueue } from "./queue.js";
 import { watchServerStatus } from "./serverstatus.js";
 import { createSettings } from "./settings.js";
@@ -56,6 +62,9 @@ let view = "list";
 let filter = NO_FILTER;
 // The label whose editor the settings have open (see parseHash).
 let edit = null;
+// The notes' filter and the note open in the hash of the notes (see parseHash).
+let noteFilter = NO_NOTE_FILTER;
+let note = null;
 // The labels read last (see getLabels) and the version of labels.yml they were read at.
 let labels = [];
 let labelsVersion = "none";
@@ -114,9 +123,10 @@ function filterByLabel(name) {
   go({ filter: withLabel(filter, name) });
 }
 
-// The views and their buttons. The graph does not narrow by the filter: it hides the filter bar. The settings
-// (opened from the top bar's ⚙, without a button among these) hide the filter bar and the top bar's 追加.
-const VIEWS = { list: "view-list", board: "view-board", graph: "view-graph", links: "view-links" };
+// The views and their buttons. The graph does not narrow by the filter: it hides the filter bar. The notes show their
+// own filter bar in its place. The settings (opened from the top bar's ⚙, without a button among these) hide the
+// filter bar and the top bar's 追加.
+const VIEWS = { list: "view-list", board: "view-board", graph: "view-graph", links: "view-links", notes: "view-notes" };
 
 // Returns whether the view narrows by the filter (the list, the board, and the links).
 const filtersView = () => view === "list" || view === "board" || view === "links";
@@ -297,11 +307,25 @@ function readSuggestions() {
   );
 }
 
+// Reads the notes of the notes view: {notes, all}, those that match the notes' filter and every note (whose values its
+// filter bar offers).
+async function readNotes() {
+  const [matching, every] = await Promise.all([getNotes(noteFilter), getNotes({ ...NO_NOTE_FILTER, state: "all" })]);
+  return { notes: matching.notes, all: every.notes };
+}
+
+// Draws the notes view and its count on the top bar from the notes read (see readNotes).
+function drawNotes({ notes, all }) {
+  notesView.render({ notes, all, filter: noteFilter, open: noteDetail.shown() });
+  document.getElementById("count").textContent = `メモ ${notes.length} 件`;
+}
+
 // Reads what the current view shows (the queue with its suggestions; on the list, the board, and the links the closed
 // tasks that match the filter, of the filter's page when the list or the links show them by pages and of the first
 // page otherwise; on the board by a bucket or an assignee, or with lanes, the closed tasks of each value (see
-// groupedField); and on the graph its tasks) and draws it. Only the latest read is kept: one started for an earlier
-// view or filter, answered after a later one, is dropped, so the page never shows tasks of a filter it no longer has.
+// groupedField); on the graph its tasks; and on the notes the notes (see readNotes)) and draws it. Only the latest
+// read is kept: one started for an earlier view or filter, answered after a later one, is dropped, so the page never
+// shows tasks (or notes) of a filter it no longer has.
 // When only the suggestions fail, the queue is drawn without them and their error is shown, unless the bar
 // already shows another error (such as that of the write this read follows), which is kept.
 async function loadView() {
@@ -311,12 +335,14 @@ async function loadView() {
   const columns = board.columns();
   const rows = board.rows();
   const grouped = view === "board" ? groupedField(columns, rows) : null;
-  const [queueRead, closedRead, suggestRead, graphRead, groupsRead] = await Promise.all([
+  const onNotes = view === "notes";
+  const [queueRead, closedRead, suggestRead, graphRead, groupsRead, notesRead] = await Promise.all([
     getQueue(),
     filtersView() ? getClosed(filter, pagesClosed() ? (filter.page ?? 1) : 1) : null,
     readSuggestions(),
     onGraph ? getGraph() : null,
     grouped === null ? null : getClosedGroups(grouped, filter),
+    onNotes ? readNotes() : null,
   ]);
   if (mine !== viewReads) return;
   queue = { tasks: queueRead.tasks, version: queueRead.version, taskVersions: queueRead.task_versions };
@@ -324,7 +350,8 @@ async function loadView() {
   closedGroups = groupsRead === null ? NO_GROUPS : { groups: groupsRead.groups, taskVersions: groupsRead.task_versions };
   reasons = suggestRead.reasons ?? null;
   if (suggestRead.error !== undefined && errorBar.hidden) showError(suggestRead.error.message);
-  drawList();
+  if (onNotes) drawNotes(notesRead);
+  else drawList();
   drawSidebar();
   if (onGraph) graph.render(graphRead);
   if (view === "board") drawBoard(columns, rows);
@@ -337,10 +364,16 @@ async function refresh(reloadDetail) {
   await Promise.all([loadView(), loadLabels(), reloadDetail(), view === "settings" ? settings.reload() : null]);
 }
 
+// Reads the open detail panel (the task's or the note's) again, unless something typed there is unsaved: after a write
+// from outside the panels.
+function reloadPanels() {
+  return Promise.all([detail.reloadUnlessUnsaved(), noteDetail.reloadUnlessUnsaved()]);
+}
+
 // Runs a write; on success hides the error and refreshes, on failure shows it (and refreshes after a 409).
 // `reloadDetail` reads the detail panel in the refresh: by default not while it has something typed and unsaved, so
 // that a write from outside the panel does not lose it; the panel's own writes give theirs.
-async function run(action, reloadDetail = detail.reloadUnlessUnsaved) {
+async function run(action, reloadDetail = reloadPanels) {
   try {
     await action();
     showError(null);
@@ -351,15 +384,57 @@ async function run(action, reloadDetail = detail.reloadUnlessUnsaved) {
   }
 }
 
-// Opens a task in the detail panel, after asking when something typed there and unsaved would be lost.
+// Runs `open()` (which opens something in one of the detail panels, asking about its own unsaved changes) once the
+// other panel `other` is closed, after asking when something typed there would be lost; on 編集に戻る nothing opens.
+async function openInPanel(other, open) {
+  try {
+    if (await other.closeAfterAsking()) await open();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+// Opens a task in the detail panel, after asking when something typed there or in the note's panel and unsaved would
+// be lost.
 function openDetail(id) {
-  detail.open(id).catch((error) => showError(error.message));
+  openInPanel(noteDetail, () => detail.open(id));
 }
 
 // Opens, in the detail panel, the draft of a new task made from a task (on このタスクをもとに作る of its ⋯ menu), after
 // asking as openDetail does.
 function openDraft(id) {
-  detail.openDraft(id).catch((error) => showError(error.message));
+  openInPanel(noteDetail, () => detail.openDraft(id));
+}
+
+// Opens the draft of a new task made from a note (タスクを作る of the note's panel: {id, bucket, labels}) in the detail
+// panel, closing the note's panel.
+function openTaskDraftFromNote(from) {
+  openInPanel(noteDetail, () => detail.openNew(from));
+}
+
+// Opens the empty draft of the view: a note's in the note's panel on the notes, a task's in the detail panel
+// elsewhere (追加 of the top bar).
+function openNewDraft() {
+  if (view === "notes") openInPanel(detail, () => noteDetail.openNew());
+  else openInPanel(noteDetail, () => detail.openNew());
+}
+
+// Opens a note of the notes view (a click of its row): the hash names it, which opens it (see onHashChange).
+function openNoteRow(id) {
+  location.hash = notesHash(noteFilter, id);
+}
+
+// Keeps the hash's `note` at the note shown in its panel (`id`, null for none or a draft) while the notes are shown,
+// without a new entry of the history, and marks its row.
+function followShownNote(id) {
+  if (view !== "notes") return;
+  note = id;
+  notesView.mark(id);
+  const url = new URL(location.href);
+  url.hash = notesHash(noteFilter, id);
+  if (url.href === location.href) return;
+  history.replaceState(history.state, "", url.href);
+  shownUrl = location.href;
 }
 
 // Runs the write of a drop on the board, with the versions of the board as drawn (`drawn`): never those of a
@@ -374,9 +449,11 @@ function writeDrop(id, action, drawn) {
 }
 
 // Shows the view and the filter the URL's hash names (the board for #kanban, the graph for #graph, the links for
-// #links, the settings for #settings, the list otherwise) and reads it; the settings read their labels each time.
+// #links, the notes for #notes, the settings for #settings, the list otherwise) and reads it; the settings read their
+// labels each time. On the notes, the note the hash names is opened in its panel unless shown (asked before: see
+// onHashChange).
 function showView() {
-  ({ view, filter, edit } = parseHash(location.hash));
+  ({ view, filter, edit, noteFilter, note } = parseHash(location.hash));
   for (const [name, button] of Object.entries(VIEWS)) {
     document.getElementById(name).hidden = view !== name;
     document.getElementById(button).setAttribute("aria-pressed", String(view === name));
@@ -388,6 +465,8 @@ function showView() {
   const toolbar = document.getElementById("toolbar");
   toolbar.dataset.view = view;
   toolbar.hidden = view === "settings";
+  document.getElementById("filters").hidden = view === "notes";
+  document.getElementById("note-toolbar").hidden = view !== "notes";
   document.getElementById("add-button").hidden = view === "settings";
   drawFilters();
   drawSidebar();
@@ -395,19 +474,31 @@ function showView() {
   loadView().catch((error) => showError(error.message));
   if (view === "settings") settings.show(edit).catch((error) => showError(error.message));
   shownUrl = location.href;
+  if (view === "notes" && note !== null && note !== noteDetail.shown()) {
+    noteDetail.show(note).catch((error) => showError(error.message));
+  }
 }
 
-// Leaves the view shown for another: closes the detail panel after asking (see closeAfterAsking), then calls
-// `then()`. On 編集に戻る the view stays, and its URL is put back if the hash has changed (replaceState fires no
-// hashchange). Does nothing while already asking: the answer decides by the hash then (the URL put back, or the view
-// it names shown by `then`).
-async function leaveView(then) {
+// Calls `then()` once `close()` (which asks when something typed would be lost) answers true. On false (編集に戻る) the
+// view stays, and its URL is put back if the hash has changed (replaceState fires no hashchange). Does nothing while
+// already asking: the answer decides by the hash then (the URL put back, or the view it names shown by `then`).
+async function askThen(close, then) {
   if (asking) return;
   asking = true;
-  const left = await detail.closeAfterAsking();
+  const agreed = await close();
   asking = false;
-  if (left) then();
+  if (agreed) then();
   else if (location.href !== shownUrl) history.replaceState(history.state, "", shownUrl);
+}
+
+// Closes both detail panels, each after asking (see closeAfterAsking); returns a Promise of whether both were closed.
+async function closePanels() {
+  return (await detail.closeAfterAsking()) && (await noteDetail.closeAfterAsking());
+}
+
+// Leaves the view shown for another: closes the detail panels after asking, then calls `then()` (see askThen).
+function leaveView(then) {
+  askThen(closePanels, then);
 }
 
 // Moves to the view `name` by its button (or ⚙), to the hash `toHash()` gives: at once for the view shown (the panel
@@ -426,14 +517,35 @@ function pressView(name, toHash) {
 }
 
 // Shows the hash: at once when it names the view shown (a change of the filter keeps the panel open), else after
-// leaving the view. Does nothing while asking: the answer decides (see leaveView).
+// leaving the view. On the notes, a hash that names another note than the one shown opens it after asking (closing the
+// task's panel, and discarding what is typed in the note's), and one that names none closes the note's panel after
+// asking. Does nothing while asking: the answer decides (see askThen).
 function onHashChange() {
   if (asking) return;
-  if (parseHash(location.hash).view === view) showView();
-  else leaveView(showView);
+  const next = parseHash(location.hash);
+  const shown = noteDetail.shown();
+  if (next.view !== view) leaveView(showView);
+  else if (view === "notes" && next.note !== null && next.note !== shown) {
+    askThen(async () => (await detail.closeAfterAsking()) && (await noteDetail.mayDiscard()), showView);
+  } else if (view === "notes" && next.note === null && shown !== null) {
+    askThen(() => noteDetail.closeAfterAsking(), showView);
+  } else showView();
 }
 
 const detail = createDetail(run, showError);
+const noteDetail = createNoteDetail({
+  run,
+  showError,
+  onShown: followShownNote,
+  onOpenTask: openDetail,
+  onMakeTask: openTaskDraftFromNote,
+});
+const notesView = createNotesView(document.getElementById("notes"), document.getElementById("note-toolbar"), {
+  onFilter: (next) => {
+    location.hash = notesHash(next, note);
+  },
+  onOpen: openNoteRow,
+});
 const board = createBoard(document.getElementById("board"), {
   onOpen: openDetail,
   onBase: openDraft,
@@ -466,15 +578,17 @@ const sidebar = createSidebar(document.getElementById("sidebar"), {
   onLabel: (name) => pressCondition((current) => toggleLabel(current, name)),
   onEditLabel: (name) => pressView("settings", () => settingsHash(name)),
 });
-document.getElementById("add-button").addEventListener("click", () =>
-  detail.openNew().catch((error) => showError(error.message)),
-);
-document.getElementById("detail-expand").addEventListener("click", () => detail.expand());
+document.getElementById("add-button").addEventListener("click", openNewDraft);
+document.getElementById("detail-expand").addEventListener("click", () => {
+  detail.expand();
+  noteDetail.expand();
+});
 closeMenusOutside();
 scrollWhileDragging();
 followDetailTop();
 for (const [name, button] of Object.entries(VIEWS)) {
-  document.getElementById(button).addEventListener("click", () => pressView(name, () => hashOf(name, filter)));
+  const toHash = () => (name === "notes" ? notesHash(noteFilter, note) : hashOf(name, filter));
+  document.getElementById(button).addEventListener("click", () => pressView(name, toHash));
 }
 document.getElementById("settings-button").addEventListener("click", () =>
   pressView("settings", () => settingsHash(null)),

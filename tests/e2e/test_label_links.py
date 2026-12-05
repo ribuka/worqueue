@@ -9,6 +9,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from worqueue.store.label_ops import LabelEdit, edit_label
+from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task
 from worqueue.store.task import Link
 
@@ -116,3 +117,29 @@ def test_the_filter_bar_shows_the_links_of_its_only_label(
         page.goto(f"{server}{hash_}")
         expect(page.locator(drawn).first).to_be_visible()
         expect(bar).to_be_hidden()
+
+
+def test_the_label_panel_links_to_the_notes_of_the_label(
+    page: Page, server: str, data: Path, now: datetime, labels: None
+) -> None:
+    """このラベルのメモ（<m> 件）, before このラベルを編集, shows only for a label of notes and opens the notes with it."""
+    add_note(data, NewNote(title="定例", labels=("バグ",)), now)
+    add_note(data, NewNote(title="雑談", labels=("バグ",)), now)
+    open_task(page, server, 1)
+
+    page.locator("#detail-labels summary", has_text="調査").click()
+    expect(page.locator("#label-panel .label-panel-edit")).to_be_visible()
+    expect(page.locator("#label-panel .label-panel-notes")).to_be_hidden()
+    page.keyboard.press("Escape")
+
+    page.locator("#detail-labels summary", has_text="バグ").click()
+    notes = page.locator("#label-panel .label-panel-notes")
+    expect(notes).to_have_text("このラベルのメモ（2 件）")
+    expect(notes).to_have_attribute("href", "#notes?label=%E3%83%90%E3%82%B0")
+    expect(page.locator("#label-panel > a")).to_have_text(
+        ["このラベルのメモ（2 件）", "このラベルを編集"]
+    )
+    notes.click()
+    expect(page.locator("#notes")).to_be_visible()
+    expect(page.locator("#note-label > summary")).to_have_text("ラベル (1)")
+    expect(page.locator("#note-list > li")).to_have_count(2)
