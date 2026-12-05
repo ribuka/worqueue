@@ -1820,6 +1820,13 @@ details.task-menu > .menu-body {
   border-radius: var(--radius-md);
 }
 
+/* The body takes the focus by a click (Ctrl+A then selects only it; js/selectwithin.js) without a focus ring, so it
+   looks as before. */
+#detail-body:focus,
+#note-body:focus {
+  outline: none;
+}
+
 /* The colors of Markdown, shared by the body shown to read (.markdown) and the live preview of the body's editor. */
 .markdown,
 .body-editor {
