@@ -51,7 +51,7 @@ export function createSettings(root, { run, showError }) {
   function labelRow(label, open) {
     const row = document.createElement("tr");
     row.dataset.name = label.name;
-    const toggle = button("label-edit", open ? "閉じる" : "編集", () => {
+    const toggle = button("btn label-edit", open ? "閉じる" : "編集", () => {
       location.hash = settingsHash(open ? null : label.name);
     });
     toggle.setAttribute("aria-expanded", String(open));
@@ -71,7 +71,7 @@ export function createSettings(root, { run, showError }) {
       colorFields(label),
       heading("リンク"),
       ...linkFields(label),
-      button("label-delete danger", "削除", () => remove(label)),
+      button("btn label-delete danger", "削除", () => remove(label)),
     );
     const row = document.createElement("tr");
     row.className = "label-editor-row";
@@ -86,7 +86,7 @@ export function createSettings(root, { run, showError }) {
   function nameFields(label) {
     const name = input("label-name", "名前");
     name.value = label.name;
-    const rename = button("label-rename", "名前を変える", () => renameTo(label, name.value.trim()));
+    const rename = button("btn label-rename", "名前を変える", () => renameTo(label, name.value.trim()));
     const update = () => {
       const typed = name.value.trim();
       rename.disabled = typed === "" || typed === label.name;
@@ -122,7 +122,7 @@ export function createSettings(root, { run, showError }) {
     color.type = "color";
     if (label.color !== null) color.value = label.color;
     color.addEventListener("change", () => run(() => editLabel(label.name, version, { color: color.value })));
-    const auto = button("label-color-auto", "自動に戻す", () => run(() => editLabel(label.name, version, { color: null })));
+    const auto = button("btn label-color-auto", "自動に戻す", () => run(() => editLabel(label.name, version, { color: null })));
     auto.disabled = label.color === null;
     return fields("label-color-field", color, auto);
   }
@@ -191,7 +191,7 @@ function createBucketTable(root, run) {
     row.dataset.name = bucket.name;
     const name = input("bucket-name", "名前");
     name.value = bucket.name;
-    const rename = button("bucket-rename", "名前を変える", () => renameTo(bucket, name.value.trim()));
+    const rename = button("btn bucket-rename", "名前を変える", () => renameTo(bucket, name.value.trim()));
     const update = () => {
       const typed = name.value.trim();
       rename.disabled = typed === "" || typed === bucket.name;
@@ -236,7 +236,7 @@ function addFields(onAdd) {
   const url = input("label-link-url", "場所（URL か絶対パス）");
   const title = input("label-link-title", "表示名（任意）");
   const submit = () => onAdd({ url: url.value.trim(), title: title.value.trim() || null });
-  const add = button("label-link-submit", "追加", submit);
+  const add = button("btn label-link-submit", "追加", submit);
   for (const field of [url, title]) {
     field.addEventListener("keydown", (event) => {
       if (event.key === "Enter") submit();

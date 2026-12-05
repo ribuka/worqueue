@@ -778,13 +778,51 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - リンクの見方の節と設定の画面の節（`.settings-section`）は、パネルの面・枠線・`--radius-lg`・`padding: 12px 16px` だけで影は付けない（自動の判断。節が多く、影を重ねると騒がしい）。節の間は `12px`。リンクの見方は一番外の節（`.links-view > .links-section`：Label related と Job related）だけを入れ物にし、Job related の中の Open・Closed は入れ物の中で今の字下げのまま。理由：入れ物の中に同じ白の入れ物を重ねても面の差が出ず、枠線が二重になるだけのため。設定の画面の節の見出し（h2）の上の余白は `0`（節の `padding` が代わる）。
   - 図の入れ物には影を付けない（トークンの表の `--shadow-sm` の役割に入れていない）。図が空のとき（`キューは空です`）は入れ物を出さない。
   - 絞り込みの帯とエラーの帯は面を持たない（地の上に置く）。画像のビューアは今のまま（両方の配色で暗い専用の見た目）。
-  - #129（ボタンと入力欄）はボタンの背景に `--surface-panel` を使う。後から足す画面も、置かれたものは `--surface-panel`、浮かぶものは `--surface-raised` にする。
+  - 入力欄の背景は `--surface-panel`、文字のボタンの背景は `--control-bg`（下の「ボタンと入力欄」。Issue #129）。後から足す画面も、置かれたものは `--surface-panel`、浮かぶものは `--surface-raised` にする。
 - 規則（`tests/web/test_css_tokens.py` が確かめる。上の規則の表に足す）：
 
   | プロパティ | 書いてよい値 |
   | --- | --- |
-  | `box-shadow` | `none`・`var(--shadow-sm)`・`var(--shadow-md)`・`var(--shadow-lg)`、アクセントの線（`[inset] <x> <y> 0 var(--accent)`：ドロップ先の印、メモの見方の開いている行の印） |
+  | `box-shadow` | `none`・`var(--shadow-sm)`・`var(--shadow-md)`・`var(--shadow-lg)`、`var(--focus-ring)`（下の「ボタンと入力欄」。Issue #129）、アクセントの線（`[inset] <x> <y> 0 var(--accent)`：ドロップ先の印、メモの見方の開いている行の印） |
   | `background`・`background-color`・`fill` | `Canvas` を含まない値（`CanvasText` はよい） |
+
+#### ボタンと入力欄（2026-12-05 決定。Issue #129）
+
+- 文字のボタンと入力欄は高さ 32px の同じ形にし、ふだん・マウスを乗せたとき・押したとき・キーボードでフォーカスしたとき・押せないときの 5 つの状態を、どのボタンと入力欄でも同じ決まりで見分けられるようにする。理由：前はブラウザの標準の見た目と、整えた `button.primary` などが混ざって試作品のように見え、状態の見た目は部品ごとにまちまちで、高さ 24〜26px は押しにくかった。
+- トークン（`app.css` の `:root`）：
+
+  | トークン | 値 | 役割 |
+  | --- | --- | --- |
+  | `--control-height` | `32px` | 文字のボタンと入力欄の高さ（`min-height`。`box-sizing: border-box`）。幅 420px の詳細パネルの行にも収まる |
+  | `--control-bg`・`--control-bg-hover`・`--control-bg-active` | `light-dark(#f6f8fa, #212830)`・`light-dark(#eff2f5, #262c36)`・`light-dark(#e6eaef, #2a313c)` | 文字のボタンの背景：ふだん・マウスを乗せたとき・押したとき（アイコンのボタンの押したときも） |
+  | `--control-border` | `light-dark(#d1d9e0, #3d444d)` | 文字のボタン・入力欄・本文のエディタの枠 |
+  | `--primary-active` | `light-dark(#197935, #2e9a40)` | 主ボタンを押したとき |
+  | `--danger-hover` | `light-dark(#b62324, #da3633)` | 破棄のボタンにマウスを乗せたときと押したとき |
+  | `--focus-ring` | `0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent)` | キーボードでフォーカスしたボタンと、フォーカスした入力欄の輪（GitHub と同じ形。`outline` の点線より目立つ） |
+  | `--duration-fast` | `120ms` | 状態の切り替えの `transition` |
+
+- 文字のボタン（`.btn`。対象のボタンに `btn` のクラスを明示して付ける）：
+  - 対象：文字だけのボタンで、メニューの項目・チップ・リンク・書式ツールバー・表のダイアログのハンドルと `＋`・画像のビューアの中のボタン・サイドバーの行（`.sidebar-row`・`.sidebar-label-filter`・`.sidebar-task`）でないもの。`button` の要素全部に当てないのは、メニューの項目などの特別な見た目を打ち消す規則が要るため（自動の判断）。
+  - 2026-12-05 時点の対象：見方の切り替え（`#view-list`・`#view-board`・`#view-graph`・`#view-links`・`#view-notes`）、`#add-button`（主ボタン）、閉じたタスクとリンクの見方の `前へ`・`次へ`（`.pager-prev`・`.pager-next`）、`.links-closed-more`、かんばんの列と行の選択（`#board-columns-choice`・`#board-rows-choice` のボタン）、詳細パネルの `#add-link`・`#edit-save`・`#edit-cancel`・`#log-submit`・`#close-done`・`#close-cancel`・`#reopen`、メモの詳細パネルの `#note-make-task`・`#note-archive`・`#note-delete`・`#note-add-person`・`#note-add-link`・`#note-save`・`#note-cancel`、リンクの入力の `挿入`、`#table-ok`（主ボタン）・`#table-cancel`、`#confirm-back`・`#confirm-proceed`（破棄）、`js/settings.js` の `button()` で作るもの（`label-edit`・`label-delete`（破棄）・`label-rename`・`label-color-auto`・`bucket-rename`・`label-link-submit`）、`js/links.js` の `link-remove`。
+  - 形：`display: inline-flex`（中を縦横の中央に、間は `--space-2`）、`min-height: var(--control-height)`、`padding: 0 var(--space-3)`、枠 `1px solid var(--control-border)`、`--radius-md`、背景 `--control-bg`、文字は `CanvasText` の `--weight-regular`、`cursor: pointer`、折り返さない。
+  - マウスを乗せたとき（`:hover:not(:disabled)`）は背景 `--control-bg-hover`。押したとき（`:active:not(:disabled)`）は背景 `--control-bg-active` と `translateY(1px)`（押した感じを形でも示す。自動の判断）。キーボードのフォーカス（`:focus-visible`）は `outline: none` と `box-shadow: var(--focus-ring)`。
+  - 押せないとき（`:disabled`）：`opacity: 0.5` と `cursor: not-allowed`。マウスを乗せても押しても変わらない。理由：前の `color: GrayText` は `--muted` とほぼ同じ灰色で、押せるかどうかが分かりにくかった（自動の判断）。
+  - `transition`：`background-color`・`border-color`・`box-shadow`・`transform` に `var(--duration-fast) ease`。`@media (prefers-reduced-motion: reduce)` では `.btn` と `.icon-button` を `transition: none`。
+  - 主ボタン（`.btn.primary`）：背景 `--primary`、枠 `color-mix(in srgb, #000 15%, transparent)`、白い文字の `--weight-bold`。マウスを乗せたら `--primary-hover`、押したら `--primary-active`。1 つの領域に置く主ボタンは 1 つだけ：上の帯は `追加`、表のダイアログは `OK`。詳細パネルの `保存` は `.btn` だけで、変更があるときの黄色（`.dirty`）は今のまま（主ボタンにするのは #130）。
+  - 破棄のボタン（`.btn.danger`）：背景と枠は `--danger`、白い文字。マウスを乗せたときと押したときは背景と枠を `--danger-hover`。
+- どれか 1 つを選ぶボタンの並び（見方の切り替えの `.views`、かんばんの列と行の選択の `.segmented`）は、ボタンをつないだ 1 つの部品（セグメント）にする（4 つの独立したボタンより、どれか 1 つを選ぶ部品であることが分かる。自動の判断）。
+  - ボタンの間は `gap: 0`。最初のボタンの左側と最後のボタンの右側だけ角を `--radius-md` にし、隣り合う角は丸めない。境の線は重ねる（2 つ目からのボタンに `margin-left: calc(-1 * 1px)`）。キーボードでフォーカスしたボタンは `position: relative` で輪を隣のボタンの上に出す。
+  - 選んでいるボタン（`aria-pressed="true"`）は背景と枠が `--accent`、文字は白。マウスを乗せても押しても変わらない。
+  - かんばんの選択の名前（`列:`・`行:`）は `<span class="segmented-name">` に入れ、ボタンとの間を `margin-right: var(--space-1)` で空ける（`.segmented` の `gap` を 0 にするため）。
+  - かんばんの選択（#117・#118）と `メモ`（#124）の見方のボタンも `.btn` にしたのは、どれも文字のボタンで、Issue #129 の「どちらが先でも、文字のボタンには `.btn` を付ける」に当たり、見方の切り替えと同じ「どれか 1 つを選ぶ」部品だから。
+- 入力欄：`input`（`type` が `text`・`search`・`date`・`url` と、`type` の無いもの）、`select`、`textarea`。チェックボックスと色を選ぶ部品、本文のエディタ（CodeMirror）、表のダイアログのセル（`.table-cell`）は除く。
+  - 表のダイアログのセルを除く理由：セルは罫線の格子の中の枠なしの欄で、1 つずつ枠と高さを付けると格子が崩れる（自動の判断）。
+  - 形：`min-height: var(--control-height)`（`box-sizing: border-box`）、`padding: 0 var(--space-2)`（`textarea` は `var(--space-2)`）、枠 `1px solid var(--control-border)`、`--radius-md`、背景 `--surface-panel`、文字は `CanvasText`。
+  - フォーカス（`:focus`）：`outline: none`、枠を `--accent`、`box-shadow: var(--focus-ring)`。押せないとき：`opacity: 0.5` と `cursor: not-allowed`。
+  - 本文のエディタ（`.body-editor`）も入力欄と同じ枠・角・背景にし、フォーカス（`:focus-within`）も枠を `--accent`、`box-shadow: var(--focus-ring)` にする。理由：エディタは `textarea` のように見せる部品で、入力欄だけ変えると並べたときに違って見える。
+  - チェックボックスとラジオボタンは `accent-color: var(--accent)`。
+- アイコンのボタン（`.icon-button`）：形は今のまま（ふだんは枠も背景も透明）。押したとき（`:active:not(:disabled)`）に背景 `--control-bg-active`、キーボードのフォーカスに `box-shadow: var(--focus-ring)` を足す。`transition` は `.btn` と同じ。
+- E2E（`tests/e2e/test_controls.py`）：一覧・かんばん・設定の画面（ラベルの編集の欄を開く）・詳細パネルの編集モード・表のダイアログ・確認のダイアログ、メモの見方・閲覧・編集モードで、見えている `button` から、上の対象の外のもの（`.icon-button`・`.menu-item`・`.picker-create`・`.label`・`.format-letter`・`.color-swatch`・`.table-handle`・`.table-add`・`.link-open`・`.link-folder`・`.sidebar-row`・`.sidebar-label-filter`・`.sidebar-task`・`.link-button`・`.person > button` と `#image-viewer` の中のもの）を除いた残りがすべて `btn` を持つことを確かめる。後からボタンを足すときも、文字のボタンなら `.btn` を付ける。
 
 ### Web UI のアイコン（2026-12-02 ユーザー判断）
 
@@ -799,11 +837,11 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 
 - 上の帯：`Worqueue`、見方の切り替えのボタン（`Worqueue` の右。上の「Web UI の画面」。2026-11-30 決定。Issue #58）、キューの件数、右端に `追加`（下）と設定のボタン（下の「Web UI の設定の画面」）、エラーの帯。絞り込みの条件があれば、件数は `<n> 件 / 全 <m> 件`（`n` は絞った後のキューのタスクの数。2026-11-29 決定。Issue #21）。
   - 管理と実装の比率（`管理 <n>（<p>%） / 実装 <m>（<q>%）`。`p`・`q` は四捨五入した整数。空なら `管理 0 / 実装 0`。`js/queue.js` の `ratioText`）と指摘の件数は、上の帯ではなく左のサイドバーに、絞り込みに関係なくキューの全体で出す（2026-12-04 決定。Issue #95。下の「Web UI のサイドバー」）。前は上の帯に `#ratio`（絞った後のタスクで数えた比率）と `#suggest-count` を置いていた。
-- `追加`（2026-12-01 決定。Issue #74）：上の帯の右側、設定のボタン（`#settings-button`）のすぐ左の `<button id="add-button" type="button" class="primary">追加</button>`。押すと詳細パネルに空の下書きを開く（下の「詳細パネルの下書きと `⋯` のメニュー」の「空の下書き」）。
+- `追加`（2026-12-01 決定。Issue #74）：上の帯の右側、設定のボタン（`#settings-button`）のすぐ左の `<button id="add-button" type="button" class="btn primary">追加</button>`。押すと詳細パネルに空の下書きを開く（下の「詳細パネルの下書きと `⋯` のメニュー」の「空の下書き」）。
   - 理由：前は一覧の上に追加のフォーム（タイトル・種別・担当・期限・`追加`）がいつも出ていたが、どれも詳細パネルのフォームで書ける項目で、常に見える場所に並べる価値が薄い（ユーザーの判断）。
   - 位置：`#add-button` の `margin-left: auto` で帯の右に寄せ、`#settings-button` はその右隣。設定の画面では `#add-button` を隠し（`hidden`）、`#add-button[hidden] + #settings-button` の `margin-left: auto` で ⚙ を右端に残す。一覧・かんばん・図では出す。押してもどの見方も hash も変えない。
     - 設定の画面で隠す理由：設定の画面では詳細パネルがいつも閉じている（下の「Web UI の設定の画面」）決まりを崩さない。前の追加のフォームも設定の画面では隠していた。
-  - 見た目：GitHub の緑のボタン（`button.primary`：背景 `--primary`、ホバーで `--primary-hover`、白い文字、太字、`border: 1px solid color-mix(in srgb, #000 15%, transparent)`、`border-radius: 6px`、`padding: 4px 12px`）。`--primary: light-dark(#1f883d, #238636)`、`--primary-hover: light-dark(#1a7f37, #2ea043)`（GitHub の primary のボタンの色。`--danger` も GitHub の色）（ユーザーの判断）。
+  - 見た目：GitHub の緑の主ボタン（`.btn.primary`：背景 `--primary`、ホバーで `--primary-hover`、押したら `--primary-active`、白い文字、太字。形は上の「ボタンと入力欄」。2026-12-05 決定。Issue #129）。`--primary: light-dark(#1f883d, #238636)`、`--primary-hover: light-dark(#1a7f37, #2ea043)`（GitHub の primary のボタンの色。`--danger` も GitHub の色）（ユーザーの判断）。
 - 一覧（2026-11-29 決定。Issue #21。GitHub の issue の一覧風）：`<ul id="queue" class="issues">` の 1 タスク 1 `<li>`（`data-id`）。1 行目にタイトルと、その右にラベルのチップ（付けた順）。2 行目（薄い文字）に `#<位置> · ID <ID> · <状態> · <種別（管理・実装）> · <バケット> · <担当>`、期限があれば ` · 期限 <YYYY-MM-DD>`。`<バケット> · ` はバケットがあるときだけで、無ければ何も入れない（例：`#2 · ID 42 · waiting · 管理 · 案件X · 佐藤 · 期限 2026-11-27`。2026-12-04 決定。Issue #109）。状態には `status-<状態>` の色を付ける。`<位置>` は絞り込む前のキューの位置（タスクの JSON の `position`）。キューが空なら `キューは空です`、キューはあるが絞り込みで 0 件なら `条件に合うタスクはありません`。
 - 行をドラッグして別の行に落とすと動く。落とした行の上半分ならその行の前、下半分ならその次の行の前（最後の行なら末尾）。行き先が今の位置と同じなら何も送らない。ドラッグでの並べ替えは理由を書かない。
 - ドラッグ中のスクロール（2026-12-01 決定。一覧の行とかんばんのカードで同じ。`js/autoscroll.js` の `scrollWhileDragging`）：ドラッグ中のポインタが、上の帯の下の縁から 48px 以内（帯の上も含む）なら上へ、画面の下の端から 48px 以内なら下へ、ページをスクロールする。1 フレームの量は、その帯の内側の端で 0、外側の端（と上の帯の上）で 20px まで、深さに比例して増やす。
@@ -859,7 +897,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `閉じる`（`#detail-close`。バツ）：パネルを閉じる（未保存の変更があれば確認。下の「詳細パネルの未保存の変更」）。
   - 名前：それぞれの文字を `aria-label` と `title` に持つ。理由：アイコンだけでは意味が分からないときに hover で文字が出て、支援技術とテストで今の名前で引ける。
   - `編集` と `このタスクをもとに作る` は閲覧モードだけ。編集モードと下書きでは隠し、`畳む` と `閉じる` だけが右端に出る（2026-11-29 決定。Issue #33。理由：編集中の入力を下書きで黙って捨てないように）。
-  - 見た目：`.icon-button` とアイコンの描き方は、絞り込みの帯の `条件をクリア` と同じ（下の「Web UI の絞り込みとラベル」の「絞り込みの帯」。Issue #59）。`#detail-close:hover` だけは線の色を `--danger` にする（枠線は `.icon-button:hover` のまま、背景は塗らない、`transition` なし）。理由：パネルを閉じるのは破壊的な操作ではなく、赤地は破棄の確認のボタン（`button.danger`）と紛れる。
+  - 見た目：`.icon-button` とアイコンの描き方は、絞り込みの帯の `条件をクリア` と同じ（下の「Web UI の絞り込みとラベル」の「絞り込みの帯」。Issue #59）。`#detail-close:hover` だけは線の色を `--danger` にする（枠線は `.icon-button:hover` のまま、背景は塗らない、`transition` なし）。理由：パネルを閉じるのは破壊的な操作ではなく、赤地は破棄の確認のボタン（`.btn.danger`）と紛れる。
   - 理由：文字のボタンとメニューが混ざって見た目が揃わず、`閉じる` が左端にあった。アイコンに揃え、一般的なパネルと同じく閉じるを右端に置く（ユーザーの要望）。`⋯` のメニュー（中は 1 項目だけ）をやめ、1 回で押せるボタンにした。
 - 畳む・開き直す（2026-12-02 決定。Issue #81）：開いているタスク・下書き・入力をそのまま残してパネルを右に畳み（画面から完全に隠す）、絞り込みの帯の右の `詳細パネルを開く`（`#detail-expand`。下の「Web UI の絞り込みとラベル」の「絞り込みの帯」）で、畳んだときのまま開き直す。一覧・かんばん・依存関係の図で同じ動き。
   - 用語：「開いている」はパネルにタスクか下書きが入っている（`js/detail.js` の `current` か `draft` が `null` でない）。「畳んでいる」は開いているがパネルを隠している状態。パネルを出すのは、開いていて畳んでいないとき。
@@ -1001,11 +1039,11 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 編集のフォーム：開いたときの値（`current.initial`）と今の値を `changedFields` で比べて違う項目（閉じたタスクの `状態` は比べない。`保存` で送るものと同じ）。名前は `タイトル`・`状態`・`種別`・`バケット`・`担当`・`期限`・`依存先`・`ラベル`・`リンク`・`本文` の順。`理由（任意）` だけの入力は変更にしない（理由は変更と一緒に送るもので、それだけでは何も書かない）。
   - 履歴の追記：`#log-content` の前後の空白を除いた値が空でなければ `履歴の追記`。
   - 下書き：いつも `新しいタスク` の 1 つ（まだタスクが無く、捨てれば何も残らない。Issue #33 の Related issues）。
-- `保存`（`#edit-save`）：編集のフォームに変更があれば `class="dirty"`（背景が薄い黄色。`app.css` の `--dirty`、`light-dark()` で明るい配色と暗い配色）で押せる。無ければ `disabled`（灰色。押せない）。下書きの `作成` はいつも `dirty` で押せる。フォームの `input`・`change`、依存先とラベルの選択、リンクの行の `削除`、モードの切り替え（開く・読み直す・`キャンセル`）のたびに描き直す。履歴の追記の入力は `保存` の色に関わらない。
+- `保存`（`#edit-save`）：編集のフォームに変更があれば `class="dirty"`（背景が薄い黄色。`app.css` の `--dirty`、`light-dark()` で明るい配色と暗い配色）で押せる。無ければ `disabled`（半透明。押せない。上の「ボタンと入力欄」の押せないとき。2026-12-05 決定。Issue #129）。下書きの `作成` はいつも `dirty` で押せる。フォームの `input`・`change`、依存先とラベルの選択、リンクの行の `削除`、モードの切り替え（開く・読み直す・`キャンセル`）のたびに描き直す。履歴の追記の入力は `保存` の色に関わらない。
 - 確認のダイアログ（`js/unsaved.js` の `confirmDiscard(fields, {cancel})` が破棄なら `true` の Promise を返す。ダイアログは確認の共通の部品 `<dialog id="confirm-dialog">`（`js/confirm.js` の `confirmAction({title, message, back, proceed})` が `showModal()` し、進むなら `true`。設定の画面のラベルの確認も使う。2026-11-29 決定。Issue #34））：
   - `confirmAction` は、ダイアログが閉じた（`open` でない）ときの `close` のイベントだけを答えにする（2026-12-04 決定。Issue #91）。理由：`close` のイベントは後のタスクで届くので、`編集に戻る` で閉じた直後にもう一度確認を出すと、前の `close` が新しい確認の答え（戻る）になっていた（表のダイアログで `キャンセル` → `編集に戻る` → すぐ Esc で起きた）。
   - ダイアログが開いている間の `confirmAction` は、ダイアログを出し直さずにすぐ `false`（戻る）を返す（2026-11-30 決定。Issue #60）。理由：ダイアログは 1 つを共有するので、2 つ目を開くと 1 つの答えで両方が進んでしまう。ダイアログは modal なので、開いている間に別の確認を求めるのは hash の変更（ブラウザの戻るなど）だけで、見方の切り替えの確認なら URL を前の見方のものへ書き戻す（下の「確認を出す操作」）。もとのダイアログはそのまま残り、その答えでもとの操作が決まる。
-  - 見出し（`#confirm-title`）`保存していない変更があります`、変更のある項目の名前を `・` でつないだ 1 行（`#confirm-message`。例：`タイトル・本文・履歴の追記`）、`編集に戻る`（`#confirm-back`、`autofocus`）と破棄のボタン（`#confirm-proceed`、`class="danger"`：赤地に白文字。`app.css` の `--danger`）。破棄のボタンの文字は、`キャンセル` のときは `破棄する`（どこにも移らない）、それ以外は `破棄して移る`。
+  - 見出し（`#confirm-title`）`保存していない変更があります`、変更のある項目の名前を `・` でつないだ 1 行（`#confirm-message`。例：`タイトル・本文・履歴の追記`）、`編集に戻る`（`#confirm-back`、`autofocus`）と破棄のボタン（`#confirm-proceed`、`class="btn danger"`：赤地に白文字。`app.css` の `--danger`。上の「ボタンと入力欄」）。破棄のボタンの文字は、`キャンセル` のときは `破棄する`（どこにも移らない）、それ以外は `破棄して移る`。
   - `編集に戻る`・Esc・ダイアログの外のクリック：何もせずに閉じる（入力はそのまま、操作は行わない）。既定のフォーカスも `編集に戻る`（誤って消さないため）。
   - 破棄：閉じて、もとの操作を続ける（入力は捨てる）。
 - 確認を出す操作（その操作で消える未保存の変更があるときだけ。無ければすぐ行う）：
@@ -1328,7 +1366,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 かんばんの上の「列: 状態 / バケット / 担当」で、列を状態ごと（上のとおり）・バケットごと・担当ごとに切り替える。新しい見方は作らない（ユーザーの判断。Microsoft Planner のボードの「グループ化」と同じ）。画面での呼び名は `バケット`、バケットの無いことは `None`、担当の `me` は `自分`（サイドバーと同じ。`js/filter.js` の `assigneeText`）。
 
-- 形：`#board` の中の一番上に `<div class="board-options">`、その中に `<div id="board-columns-choice" class="segmented" role="group" aria-label="列">`（`列:` の文字と、`data-columns="status"` の `状態`・`"bucket"` の `バケット`・`"assignee"` の `担当` のボタン。選んでいるボタンは `aria-pressed="true"`）。列はその下の `<div class="board-columns" data-columns="<status|bucket|assignee>">` の中。`#board` は縦に `.board-options` と `.board-columns` を並べ、列の grid の決まり（`grid-auto-flow: column`・`grid-auto-columns: minmax(0, 1fr)`・`gap: 12px`）は `.board-columns` が持つ。`.board-options` は `#board` の中なので、かんばんにだけ出る。
+- 形：`#board` の中の一番上に `<div class="board-options">`、その中に `<div id="board-columns-choice" class="segmented" role="group" aria-label="列">`（`<span class="segmented-name">列:</span>` と、`.btn` の `data-columns="status"` の `状態`・`"bucket"` の `バケット`・`"assignee"` の `担当` のボタン。選んでいるボタンは `aria-pressed="true"`）。列はその下の `<div class="board-columns" data-columns="<status|bucket|assignee>">` の中。`#board` は縦に `.board-options` と `.board-columns` を並べ、列の grid の決まり（`grid-auto-flow: column`・`grid-auto-columns: minmax(0, 1fr)`・`gap: 12px`）は `.board-columns` が持つ。`.board-options` は `#board` の中なので、かんばんにだけ出る。
 - 覚え方（`js/boardchoice.js`）：`localStorage` の `worqueue.board.columns` に `status`・`bucket`・`assignee` のどれか。読み書きは `try`/`catch` で包み、失敗しても動く（覚えないだけ。そのページの中では選んだものを使う）。無い・読めない・知らない値なら `status`。`localStorage` はページを開いたときに 1 回読む。
   - hash には持たない（`#kanban?…` は条件だけ）。見方を切り替えても、読み込み直しても、覚えた列の種類で開く。理由：サイドバーの開閉と同じ見た目の好みで、見方を切り替えても残したい（ユーザーの判断）。ブックマークで列の種類を渡せないことは受け入れる。
   - ボタンを押すと `localStorage` に書き、見方を読み直す（`loadView`）。同じ種類のボタンなら何もしない。
@@ -1369,7 +1407,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 「列: 状態」のかんばんで、状態の列を横切る行（スイムレーン）を「行: なし / バケット / 担当」から選ぶ。行 × 列のセルにカードを積む。理由：「列: バケット」「列: 担当」では状態の流れ（`todo` → `doing` → `waiting` → closed）が見えなくなるので、流れを保ったままバケットごと・担当ごとに分けて見る（ユーザーの判断。Jira のボードのスイムレーンと同じ形）。呼び名（`バケット`・`None`・`自分`）は「列の種類」と同じ。
 
-- 選択：`.board-options` の中、`#board-columns-choice` の右に `<div id="board-rows-choice" class="segmented" role="group" aria-label="行">`（`行:` の文字と、`data-rows="none"` の `なし`・`"bucket"` の `バケット`・`"assignee"` の `担当` のボタン。選んでいるボタンは `aria-pressed="true"`）。
+- 選択：`.board-options` の中、`#board-columns-choice` の右に `<div id="board-rows-choice" class="segmented" role="group" aria-label="行">`（`<span class="segmented-name">行:</span>` と、`.btn` の `data-rows="none"` の `なし`・`"bucket"` の `バケット`・`"assignee"` の `担当` のボタン。選んでいるボタンは `aria-pressed="true"`）。
   - 選べるのは「列: 状態」のときだけ。列の種類が `bucket`・`assignee` のときは 3 つのボタンを `disabled` にし、`#board-rows-choice` の `title` を `列が状態のときだけ選べます` にして、行は「なし」として描く。覚えた行の種類は消さず、「列: 状態」に戻すとそれで描く。理由：列と行が同じ項目にならないように（ユーザーの判断）。覚えた値を残すのは、列を状態に戻したときに選び直さずに済むように。
   - 覚え方は列の種類と同じ（`js/boardchoice.js` の `createChoice`）：`localStorage` の `worqueue.board.rows` に `none`・`bucket`・`assignee` のどれか。読み書きは `try`/`catch` で包み、無い・読めない・知らない値なら `none`。hash は変えない。ボタンを押すと `localStorage` に書いて見方を読み直す（`loadView`）。同じボタンなら何もしない。
 - 「行: なし」は上の「列: 状態」のかんばんのまま。
@@ -1579,7 +1617,7 @@ Label related：
     - アイコン：漏斗の右下にバツ。理由：ただのバツは詳細パネルの `閉じる` と紛れる。漏斗で絞り込みの条件を外すことが分かる。
     - アイコンの描き方：`index.html` に直に書くインラインの `<svg aria-hidden="true">`（`viewBox="0 0 16 16"`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.5"`、`stroke-linecap`・`stroke-linejoin` は `round`。大きさは CSS）。ライブラリ・画像・CDN は使わない。
     - `.icon-button`（`app.css`。アイコンのボタンで共通）：背景は透明、枠線は透明の 1px、角丸 6px、`padding: 4px`、`line-height: 0`、色は `--muted`、`cursor: pointer`。中の `svg` は 16×16。hover で枠線を `--border`、色を `CanvasText`。
-    - `.icon-button:disabled`（hover でも同じ）：`opacity: 0.35`、`cursor: default`、枠線は透明、色は `--muted`。理由：`#edit-save:disabled` と同じ `color: GrayText` は `--muted`（文字の色の 60%）とほぼ同じ灰色で、押せる状態と見分けにくい。
+    - `.icon-button:disabled`（hover でも同じ）：`opacity: 0.35`、`cursor: default`、枠線は透明、色は `--muted`。理由：`color: GrayText`（Issue #129 より前の `#edit-save:disabled`）は `--muted`（文字の色の 60%）とほぼ同じ灰色で、押せる状態と見分けにくい。
 - 選択の一覧（ラベル・バケット・担当・種別・状態）は `<details class="menu">` の中に置き、外をクリックするか Esc で閉じる（`js/menu.js`）。見出し（`<summary>`）には選んだ数か値を出す（`ラベル (2)`・`バケット: 案件X`・`担当: 佐藤`・`種別: 管理`・`状態: doing`。状態は既定でも `状態: open`）。理由：素の JS で、開閉と Esc・外のクリックを少ない処理で書ける。
 - 条件は URL の hash に持つ：`#<見方>?<クエリ>`。クエリは `URLSearchParams` で `label`（繰り返し）・`bucket`・`assignee`・`kind`・`status`・`q`・`page`（書くときはこの順。`page` は一覧の閉じたタスクのページ。2026-11-29 決定。Issue #29。`bucket` は 2026-12-04 決定。Issue #109。`js/filter.js` の `CONDITION_KEYS` は `bucket` を先頭に）。例：`#kanban?label=バグ&label=調査&bucket=案件X&assignee=佐藤`、一覧なら `#?label=バグ`。
   - 理由：再読み込みやブックマークで同じ絞り込みが開く。見方を hash で持つ決まりとそろう。

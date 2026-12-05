@@ -25,9 +25,11 @@ RADIUS_PART = re.compile(rf"0|50%|{RADIUS}")
 SPACE_PART = re.compile(rf"0|auto|{SPACE}|{SPACE_CALC}")
 SPACE_PART_IN_MARKDOWN = re.compile(rf"0|auto|{SPACE}|{SPACE_CALC}|-?{NUMBER}em")
 SPACE_PROPERTIES = re.compile(r"(?:margin|padding)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|(?:row-|column-)?gap")
-# The shadows: none, a step of the tokens, or a line of the accent (a drop target's mark, a marked row).
+# The shadows: none, a step of the tokens, the focus ring, or a line of the accent (a drop target's mark, a marked row).
 LENGTH = r"0|-?\d+px"
-BOX_SHADOW = re.compile(rf"none|var\(--shadow-(?:sm|md|lg)\)|(?:inset )?(?:{LENGTH}) (?:{LENGTH}) 0 var\(--accent\)")
+BOX_SHADOW = re.compile(
+    rf"none|var\(--shadow-(?:sm|md|lg)\)|var\(--focus-ring\)|(?:inset )?(?:{LENGTH}) (?:{LENGTH}) 0 var\(--accent\)"
+)
 SURFACE_PROPERTIES = re.compile(r"background(?:-color)?|fill")
 # The system color Canvas (not CanvasText): the surfaces are the tokens instead.
 CANVAS = re.compile(r"\bCanvas\b")
@@ -39,7 +41,7 @@ def declarations(css: str) -> list[tuple[str, str, str]]:
     Parameters
     ----------
     css : str
-        A style sheet of flat rules (app.css has no ``@media`` or nesting).
+        A style sheet of flat rules (app.css nests none; the rules inside an ``@media`` block are read as if outside it).
 
     Returns
     -------
@@ -179,6 +181,7 @@ def test_a_value_off_the_tokens_is_found(rule: str) -> None:
         ".x { line-height: 18px; }",
         ".x { box-shadow: none; }",
         ".x { box-shadow: var(--shadow-lg); }",
+        ".x { box-shadow: var(--focus-ring); }",
         ".x { box-shadow: inset 3px 0 0 var(--accent); }",
         ".x { box-shadow: 0 -3px 0 var(--accent); }",
         ".x { background: var(--surface-inset); }",

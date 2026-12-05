@@ -17,9 +17,21 @@
   --dirty: light-dark(#fff3b0, #5c4b00);
   /* A button that discards what was typed: read in white. */
   --danger: #cf222e;
-  /* A button that makes something new (the top bar's 追加), GitHub's green: read in white. */
+  --danger-hover: light-dark(#b62324, #da3633);
+  /* The main button of an area (the top bar's 追加, the table dialog's OK), GitHub's green: read in white. */
   --primary: light-dark(#1f883d, #238636);
   --primary-hover: light-dark(#1a7f37, #2ea043);
+  --primary-active: light-dark(#197935, #2e9a40);
+  /* Text buttons (.btn) and fields: one height, and the backgrounds of a button at rest, under the pointer, and pressed
+     (GitHub Primer's colors; docs/spec.md, "ボタンと入力欄"). */
+  --control-height: 32px;
+  --control-bg: light-dark(#f6f8fa, #212830);
+  --control-bg-hover: light-dark(#eff2f5, #262c36);
+  --control-bg-active: light-dark(#e6eaef, #2a313c);
+  --control-border: light-dark(#d1d9e0, #3d444d);
+  /* The ring of a button focused by the keyboard and of a field focused. */
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  --duration-fast: 120ms;
   /* Label chips: a background per color (light and dark schemes), all read with --label-text. */
   --label-text: light-dark(#1f2328, #f0f6fc);
   --label-0: light-dark(#cfe5ff, #1d3f73);
@@ -143,6 +155,142 @@ button {
   font: inherit;
   line-height: var(--leading-control);
   padding: var(--space-1) var(--space-2);
+}
+
+/* The fields: of the buttons' height, on the panel's surface. Not the checkboxes and the color inputs (no type to
+   match), nor the cells of the table dialog (.table-cell, a grid of its own) and the body's editor (not a field). */
+:is(input:is([type="text"], [type="search"], [type="date"], [type="url"], :not([type])), select, textarea:not(.table-cell)) {
+  box-sizing: border-box;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: CanvasText;
+}
+
+textarea:not(.table-cell) {
+  padding: var(--space-2);
+}
+
+:is(input:is([type="text"], [type="search"], [type="date"], [type="url"], :not([type])), select, textarea:not(.table-cell)):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+:is(input:is([type="text"], [type="search"], [type="date"], [type="url"], :not([type])), select, textarea:not(.table-cell)):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+/* A text button (docs/spec.md, "ボタンと入力欄"): not a menu's item, a chip, a link, the format bar's, a handle of the
+   table dialog, or the image viewer's, which have their own looks. */
+.btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--control-bg);
+  color: CanvasText;
+  font-weight: var(--weight-regular);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--control-bg-hover);
+}
+
+.btn:active:not(:disabled) {
+  background: var(--control-bg-active);
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The main button of an area: one in an area (the top bar's 追加, the table dialog's OK). */
+.btn.primary {
+  background: var(--primary);
+  border-color: color-mix(in srgb, #000 15%, transparent);
+  color: #fff;
+  font-weight: var(--weight-bold);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.btn.primary:active:not(:disabled) {
+  background: var(--primary-active);
+}
+
+.btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.btn.danger:hover:not(:disabled),
+.btn.danger:active:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+
+/* A row of text buttons that chooses one of them (aria-pressed: the view switcher and the board's choices), joined
+   into one part: the corners rounded only at its ends, the borders between them overlapped. The chosen button is
+   filled with the accent, under the pointer and pressed too. */
+.views .btn + .btn,
+.segmented .btn + .btn {
+  margin-left: calc(-1 * 1px);
+}
+
+.views .btn:not(:first-of-type),
+.segmented .btn:not(:first-of-type) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.views .btn:not(:last-of-type),
+.segmented .btn:not(:last-of-type) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* The focus ring above the next button, which overlaps its border. */
+.views .btn:focus-visible,
+.segmented .btn:focus-visible {
+  position: relative;
+}
+
+.views .btn[aria-pressed="true"],
+.segmented .btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
 }
 
 /* The sidebar at the left and the content (the filter bar, the views) at its right, pushed over by the sidebar. */
@@ -518,6 +666,11 @@ button.label {
   line-height: 0;
   color: var(--muted);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
 }
 
 .icon-button > svg {
@@ -530,13 +683,22 @@ button.label {
   color: CanvasText;
 }
 
+.icon-button:active:not(:disabled) {
+  background: var(--control-bg-active);
+}
+
+.icon-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 /* 閉じる of the detail panel turns its lines red on hover (no fill: closing the panel destroys nothing, and a red
-   fill would look like the discard button of a confirmation, button.danger). */
+   fill would look like the discard button of a confirmation, .btn.danger). */
 #detail-close:hover {
   color: var(--danger);
 }
 
-/* Fades instead of `color: GrayText` (as #edit-save:disabled): GrayText is about the same gray as --muted, so the
+/* Fades instead of `color: GrayText` (as .btn:disabled): GrayText is about the same gray as --muted, so the
    button would look the same whether it can be pressed or not. */
 .icon-button:disabled,
 .icon-button:disabled:hover {
@@ -544,6 +706,14 @@ button.label {
   cursor: default;
   border-color: transparent;
   color: var(--muted);
+}
+
+/* Animations are not wanted: the states change at once. */
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .icon-button {
+    transition: none;
+  }
 }
 
 details.menu {
@@ -1004,11 +1174,6 @@ details.task-menu > .menu-body {
   color: CanvasText;
 }
 
-#edit-save:disabled,
-#note-save:disabled {
-  color: GrayText;
-}
-
 /* The body field: its name and the format bar above the field (as a label of .fields). */
 .body-field {
   display: flex;
@@ -1023,15 +1188,15 @@ details.task-menu > .menu-body {
    scroll in itself: the panel scrolls. Three classes to win over CodeMirror's own theme (two classes, put after
    this file). */
 .body-editor {
-  border: 1px solid light-dark(#767676, #858585);
-  border-radius: var(--radius-sm);
-  background: Field;
-  color: FieldText;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: CanvasText;
 }
 
 .body-editor:focus-within {
-  outline: auto 1px;
-  outline: -webkit-focus-ring-color auto 1px;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
 .body-editor .cm-editor.cm-focused {
@@ -1560,26 +1725,6 @@ details.task-menu > .menu-body {
   color: #f0f0f0;
 }
 
-button.danger {
-  background: var(--danger);
-  border: 1px solid var(--danger);
-  color: #fff;
-}
-
-button.primary {
-  background: var(--primary);
-  border: 1px solid color-mix(in srgb, #000 15%, transparent);
-  border-radius: var(--radius-md);
-  padding: var(--space-1) var(--space-3);
-  color: #fff;
-  font-weight: var(--weight-bold);
-  cursor: pointer;
-}
-
-button.primary:hover {
-  background: var(--primary-hover);
-}
-
 .detail-fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -1860,15 +2005,8 @@ button.primary:hover {
 
 .views {
   display: flex;
-  gap: var(--space-1);
+  gap: 0;
   margin: 0;
-}
-
-.views button[aria-pressed="true"],
-.segmented button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: white;
 }
 
 .board {
@@ -1890,8 +2028,12 @@ button.primary:hover {
 .segmented {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 0;
   font-size: var(--text-sm);
+}
+
+.segmented-name {
+  margin-right: var(--space-1);
 }
 
 .board-columns {
