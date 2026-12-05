@@ -1,8 +1,9 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
 // a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
-// its closing (done or canceled) and reopening, and asks the server to open its local links and its labels'. Also
-// shows the draft of a new task, empty (on 追加 of the top bar), made from one (the same form, filled with its
-// fields), or made from a note (its bucket and labels, created with the note), and creates it. Lists the notes of the
+// its closing (done or canceled) and reopening, and asks the server to open its local links and those of its labels
+// and its bucket (in their panels, linkpanel.js). Also shows the draft of a new task, empty (on 追加 of the top bar),
+// made from one (the same form, filled with its fields), or made from a note (its bucket and labels, created with the
+// note), and creates it. Lists the notes of the
 // task, each a link to the notes view. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each
 // entry into the form). Tells what is typed and not saved (by whether 保存 can be pressed), and asks before discarding
 // it. Its writing buttons show a write in progress and tell when it succeeded (busy.js).
@@ -143,6 +144,7 @@ export function createDetail(run, showError) {
   } = createBodyField({ host: field("edit-body"), bar: field("format-bar"), label: "edit-body-label", showError });
   const bucketOptions = createBucketOptions(field("bucket-options"), showError);
   const labelPanel = createLinkPanel("label", showError);
+  const bucketPanel = createLinkPanel("bucket", showError);
 
   // Shows the task in the panel to read, keeping nothing typed before, at the panel's top unless it is the task shown;
   // does nothing if another task was opened, or the panel closed, while it was being read, or if `keep()` is true once
@@ -242,7 +244,8 @@ export function createDetail(run, showError) {
     status.className = `status-${values.status}`;
     status.textContent = detailStatusText(values.status);
     field("detail-kind").textContent = kindLabel(values.kind);
-    field("detail-bucket").textContent = values.bucket ?? NO_BUCKET;
+    // The bucket opens its panel (see createLinkPanel); NO_BUCKET is only a text.
+    field("detail-bucket").replaceChildren(values.bucket === null ? NO_BUCKET : bucketPanel.menu(values.bucket));
     field("detail-assignee").textContent = values.assignee;
     field("detail-due").textContent = values.due ?? "なし";
     field("detail-depends-on").textContent =

@@ -1,7 +1,7 @@
-// The panels that the label chips of the detail panel open: the label's links to open, its notes, and the way to edit
-// it.
+// The panels that the label chips and the bucket of the detail panel open: the links of the label or the bucket to
+// open, its notes, and the way to edit it.
 
-import { getLabels, openLabelLink } from "./api.js";
+import { getBuckets, getLabels, openBucketLink, openLabelLink } from "./api.js";
 import { notesOfHash, settingsHash } from "./filter.js";
 import { labelChip, paintChip, withLabelColors } from "./labels.js";
 import { showLinks } from "./links.js";
@@ -23,15 +23,27 @@ const KINDS = {
     },
     open: openLabelLink,
   },
+  bucket: {
+    noun: "バケット",
+    name: (name) => name,
+    paint: (summary, name) => {
+      summary.textContent = name;
+    },
+    read: async () => {
+      const { buckets, version } = await getBuckets();
+      return { items: buckets, version };
+    },
+    open: openBucketLink,
+  },
 };
 
-// Wires the panel of `kind` ("label"; `<div id="<kind>-panel" class="menu-body">`, made here) and returns {menu(name)}:
-// the menu of `name` for the reading mode of the detail panel, a `details.menu.<kind>-menu` whose summary shows the name,
-// so that it closes as the menus do (menu.js). Opening one reads its items again and puts the panel under it:
-// `<name> のリンク`, its links to open (no 外す; なし without any), この<noun>のメモ（<m> 件）, a link to the notes with it
-// (only when a note has it), and この<noun>を編集, a link to the settings with its editor open. Opening a local link
-// writes nothing, so the page is not read again (that would close the panel). `showError(message)` shows a failed read
-// or open (null hides the error after an open).
+// Wires the panel of `kind` ("label" or "bucket"; `<div id="<kind>-panel" class="menu-body">`, made here) and returns
+// {menu(name)}: the menu of `name` for the reading mode of the detail panel, a `details.menu.<kind>-menu` whose summary
+// shows the name, so that it closes as the menus do (menu.js). Opening one reads its items again and puts the panel
+// under it: `<name> のリンク`, its links to open (no 外す; なし without any), この<noun>のメモ（<m> 件）, a link to the
+// notes with it (only when a note has it), and この<noun>を編集, a link to the settings with its editor open. Opening a
+// local link writes nothing, so the page is not read again (that would close the panel). `showError(message)` shows a
+// failed read or open (null hides the error after an open).
 export function createLinkPanel(kind, showError) {
   const { noun, name: nameOf, paint, read, open } = KINDS[kind];
   const panel = document.createElement("div");

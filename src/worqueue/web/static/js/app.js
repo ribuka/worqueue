@@ -7,6 +7,7 @@
 import {
   closeTask,
   editTask,
+  getBuckets,
   getClosed,
   getClosedGroups,
   getGraph,
@@ -15,6 +16,7 @@ import {
   getQueue,
   getSuggest,
   moveTask,
+  openBucketLink,
   openLabelLink,
   openLink as openTaskLink,
 } from "./api.js";
@@ -25,6 +27,7 @@ import { createDetail } from "./detail.js";
 import {
   bucketsOf,
   createFilterBar,
+  drawBucketLinks,
   drawLabelLinks,
   hashOf,
   isClosedFilter,
@@ -68,6 +71,9 @@ let note = null;
 // The labels read last (see getLabels) and the version of labels.yml they were read at.
 let labels = [];
 let labelsVersion = "none";
+// The buckets read last (see getBuckets) and the version of buckets.yml they were read at.
+let buckets = [];
+let bucketsVersion = "none";
 let queue = { tasks: [], version: "none", taskVersions: {} };
 // The page of the closed tasks read last (see getClosed), with its versions as taskVersions.
 let closed = { tasks: [], total: 0, counts: { done: 0, canceled: 0 }, page: 1, per_page: 1, taskVersions: {} };
@@ -81,6 +87,8 @@ let reasons = null;
 let viewReads = 0;
 // Counts the reads of the labels: only the latest one is kept (see loadLabels).
 let labelReads = 0;
+// Counts the reads of the buckets: only the latest one is kept (see loadBuckets).
+let bucketReads = 0;
 // The URL of the view shown last (see showView), which 編集に戻る puts back after the hash changed (see leaveView).
 let shownUrl = location.href;
 // Whether the panel is asking before the view changes (see leaveView).
@@ -153,12 +161,14 @@ function statusCounts() {
   return counts;
 }
 
-// Draws the filter bar, with the buckets and the assignees of the queue to choose from, and the links of its label
-// below it (not on the links, whose Label related has them).
+// Draws the filter bar, with the buckets and the assignees of the queue to choose from, and the links of its bucket and
+// its label below it (not on the links, whose Bucket related and Label related have them).
 function drawFilters() {
   const assignees = [...new Set(queue.tasks.map((task) => task.assignee))];
   filterBar.render(filter, { labels, buckets: bucketsOf(queue.tasks), assignees, counts: statusCounts() });
-  drawLabelLinks(document.getElementById("label-links"), view === "links" ? NO_FILTER : viewFilter(), labels, openLink);
+  const linked = view === "links" ? NO_FILTER : viewFilter();
+  drawBucketLinks(document.getElementById("bucket-links"), linked, buckets, openBucketLinkOf);
+  drawLabelLinks(document.getElementById("label-links"), linked, labels, openLink);
 }
 
 // Opens a local link of a task with the version of its file as drawn; nothing is written, so the page is not read
@@ -173,6 +183,14 @@ function openTaskLinkOf(id, version, index, action) {
 // Opens a local link of a label (in labels.yml as read last); nothing is written, so the page is not read again.
 function openLink(name, index, action) {
   openLabelLink(name, labelsVersion, index, action).then(
+    () => showError(null),
+    (error) => showError(error.message),
+  );
+}
+
+// Opens a local link of a bucket (in buckets.yml as read last); nothing is written, so the page is not read again.
+function openBucketLinkOf(name, index, action) {
+  openBucketLink(name, bucketsVersion, index, action).then(
     () => showError(null),
     (error) => showError(error.message),
   );
@@ -249,9 +267,9 @@ function pressCondition(change) {
   else pressView("list", () => hashOf("list", change(filter)));
 }
 
-// Draws the links from the queue, the closed tasks, and the labels read last, when the view shows them.
+// Draws the links from the queue, the closed tasks, the buckets, and the labels read last, when the view shows them.
 function drawLinks() {
-  if (view === "links") linksView.render({ filter, queue, closed, labels });
+  if (view === "links") linksView.render({ filter, queue, closed, buckets, labels });
 }
 
 // Draws the board with the columns of `columns` and the rows of `rows` (the kinds they were read for) from the queue,
@@ -296,6 +314,17 @@ async function loadLabels() {
   ({ labels, version: labelsVersion } = answer);
   drawFilters();
   drawSidebar();
+  drawLinks();
+}
+
+// Reads the buckets again, for the links of the filter's bucket and the links view's Bucket related. Only the latest read
+// is kept.
+async function loadBuckets() {
+  const mine = ++bucketReads;
+  const answer = await getBuckets();
+  if (mine !== bucketReads) return;
+  ({ buckets, version: bucketsVersion } = answer);
+  drawFilters();
   drawLinks();
 }
 
@@ -358,10 +387,16 @@ async function loadView() {
   drawLinks();
 }
 
-// Reads the current view (and the settings when they are shown) and the labels again, and the open task by
-// `reloadDetail`.
+// Reads the current view (and the settings when they are shown), the labels, and the buckets again, and the open task
+// by `reloadDetail`.
 async function refresh(reloadDetail) {
-  await Promise.all([loadView(), loadLabels(), reloadDetail(), view === "settings" ? settings.reload() : null]);
+  await Promise.all([
+    loadView(),
+    loadLabels(),
+    loadBuckets(),
+    reloadDetail(),
+    view === "settings" ? settings.reload() : null,
+  ]);
 }
 
 // Reads the open detail panel (the task's or the note's) again, unless something typed there is unsaved: after a write
@@ -568,8 +603,11 @@ const linksView = createLinksView(document.getElementById("links"), {
   onOpen: openDetail,
   onLabel: filterByLabel,
   onEditLabel: (name) => pressView("settings", () => settingsHash({ kind: "label", name })),
+  onBucket: (name) => go({ filter: withConditions(filter, { bucket: name }) }),
+  onEditBucket: (name) => pressView("settings", () => settingsHash({ kind: "bucket", name })),
   onOpenTaskLink: openTaskLinkOf,
   onOpenLabelLink: openLink,
+  onOpenBucketLink: openBucketLinkOf,
   onPage: (page) => go({ filter: { ...filter, page: page > 1 ? page : null } }),
   onMoreClosed: () => go({ filter: withConditions(filter, { status: "closed" }) }),
 });
@@ -600,4 +638,5 @@ document.getElementById("settings-button").addEventListener("click", () =>
 window.addEventListener("hashchange", onHashChange);
 showView();
 loadLabels().catch((error) => showError(error.message));
+loadBuckets().catch((error) => showError(error.message));
 watchServerStatus(document.getElementById("sidebar-footer"));

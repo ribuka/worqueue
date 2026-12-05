@@ -114,6 +114,7 @@
       </svg>
     </button>
   </div>
+  <div id="bucket-links" class="label-links" hidden></div>
   <div id="label-links" class="label-links" hidden></div>
   <div id="error" class="error" role="alert" hidden></div>
 
@@ -173,6 +174,11 @@
     </section>
 
     <section id="links" class="links-view" hidden>
+      <details id="links-buckets" class="links-section" open>
+        <summary>Bucket related（<span class="links-count">0</span>）</summary>
+        <div class="links-items"></div>
+        <p class="links-empty muted" hidden></p>
+      </details>
       <details id="links-labels" class="links-section" open>
         <summary>Label related（<span class="links-count">0</span>）</summary>
         <div class="links-items"></div>
