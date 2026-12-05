@@ -102,12 +102,17 @@ def test_a_row_opens_the_note_to_read_and_the_hash_names_it(
 def test_the_hash_opens_the_note_and_a_missing_one_shows_an_error(
     page: Page, server: str, note: None
 ) -> None:
-    """Loading #notes?note=1 opens note 1; #notes?note=9 shows the error and no panel."""
+    """Loading #notes?note=1 opens note 1; loading #notes?note=9 shows the error and no panel.
+
+    #notes?note=9 is loaded from another page, not by going to it and reloading: the page that showed note 1 reads
+    note 9 on the hashchange and, closing the panel, drops it from the hash, which can come before the reload, which
+    then loads #notes (Issue #140).
+    """
     page.goto(f"{server}#notes?note=1")
     expect(page.locator("#note-title")).to_contain_text("定例")
 
+    page.goto("about:blank")
     page.goto(f"{server}#notes?note=9")
-    page.reload()
     expect(page.locator("#error")).to_have_text("メモ 9 がありません")
     expect(page.locator("#note-detail")).to_be_hidden()
 
