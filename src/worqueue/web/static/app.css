@@ -64,7 +64,15 @@ h3,
 h4,
 h5,
 h6 {
+  font-weight: var(--weight-bold);
   line-height: var(--leading-heading);
+}
+
+/* The browser's own bold (700) is --weight-bold too, so that every bold is of one weight. */
+b,
+strong,
+th {
+  font-weight: var(--weight-bold);
 }
 
 body {
@@ -1610,7 +1618,6 @@ button.primary:hover {
 
 .markdown :is(h1, h2, h3, h4, h5, h6) {
   margin: var(--space-4) 0 var(--space-2);
-  font-weight: var(--weight-bold);
 }
 
 .markdown :is(h1, h2) {
@@ -1750,10 +1757,6 @@ button.primary:hover {
   max-width: 100%;
   overflow: auto;
   border-collapse: collapse;
-}
-
-.markdown th {
-  font-weight: var(--weight-bold);
 }
 
 /* A cell is at least 5em wide: Japanese breaks between any two characters, so without it the cells of a table with

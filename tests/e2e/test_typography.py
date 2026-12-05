@@ -28,6 +28,18 @@ def test_the_page_is_in_the_japanese_font_at_15px(page: Page, server: str, data:
     assert (style(body, "fontSize"), style(body, "lineHeight")) == ("15px", "24px")
 
 
+def test_every_bold_is_600(page: Page, server: str, data: Path, now: datetime) -> None:
+    """The headings and the body's bold, which the browser makes 700, are 600 as the rest of the bold."""
+    add_task(data, NewTask(title="太字のタスク", kind="implement", body="# 見出し\n\n**太字**"), now)
+
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    expect(page.locator("#detail-body h1")).to_have_text("見出し")
+
+    shown = [".bar h1", "#detail-title", "#detail-body h1", "#detail-body strong"]
+    assert [style(page.locator(selector), "fontWeight") for selector in shown] == ["600"] * len(shown)
+
+
 def test_the_headings_are_in_the_sizes_of_their_steps(page: Page, server: str, data: Path, now: datetime) -> None:
     """The panel's title and the top bar's Worqueue are 17px; the body's h1 to h6 are 20, 17, 17, 15, 13, and 13px."""
     body = "\n\n".join(f"{'#' * level} 見出し{level}" for level in range(1, 7))

@@ -727,7 +727,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   | `--text-md` | `15px` | 既定（`:root` の `font-size`）：本文、一覧の 1 行目、ボタン、入力欄、Markdown の本文、詳細パネルの小見出しと ID、図のノードの 1 行目 |
   | `--text-lg` | `17px` | 見出し：上の帯の `Worqueue`、詳細パネルのタイトル、ダイアログの見出し、設定の画面の節の見出し、Markdown の h2・h3 |
   | `--text-xl` | `20px` | 大見出し：設定の画面の見出し（h1）、Markdown の h1 |
-  | `--weight-regular`・`--weight-bold` | `400`・`600` | 太さは 2 つだけ。太字はすべて `600` |
+  | `--weight-regular`・`--weight-bold` | `400`・`600` | 太さは 2 つだけ。太字はすべて `600`（ブラウザの既定で太字の `h1`〜`h6`・`b`・`strong`・`th` にも付ける） |
   | `--leading-body` | `1.6` | 本文の行の高さ（`:root`・`.markdown`・本文のエディタ） |
   | `--leading-heading` | `1.3` | 見出しの行の高さ（`h1`〜`h6`、`#history-section > summary`） |
   | `--leading-control` | `1.4` | ボタン・入力欄・`select`・`textarea` と、ボタンの形の `details.task-menu > summary` の行の高さ |
@@ -891,14 +891,14 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 開いている間の状態（`todo`・`doing`・`waiting`）は編集モードの `状態` の選択で変え、閉じるのはボタンだけ。理由：GitHub と同じく、閉じることを状態の選択と分けて、理由を書いて閉じる形にする。
   - 閉じたタスクの編集モード：`状態` の選択（`#edit-status`）を隠し、その場所に閲覧モードと同じ文字（`#edit-status-closed`、例：`✓ done（完了）`）を出す。保存で `status` を送らない。ほかの項目は開いているタスクと同じく編集できる。
 - `.markdown` の見た目（`app.css`。2026-11-30 決定。Issue #57）：GitHub の `.markdown-body`（基準 14px）の比を、幅 420px のパネルに合わせて縮める。色は `light-dark()` で明るい配色と暗い配色の両方。`.markdown` の `font-size: var(--text-md)`（15px）・`line-height: var(--leading-body)`（1.6）・`overflow-wrap: anywhere`、最初の子の `margin-top: 0`・最後の子の `margin-bottom: 0`。
-  - 見出し：`font-weight: var(--weight-bold)`・行の高さ `--leading-heading`（`h1`〜`h6` すべてに付ける規則）・`margin: 16px 0 8px`。大きさは h1 `--text-xl`（20px）・h2 と h3 `--text-lg`（17px）・h4 `--text-md`（15px）・h5 と h6 `--text-sm`（13px。h6 は `var(--muted)` の色）。h1 と h2 は `padding-bottom: 0.3em` と下線（`1px solid var(--border)`）。h2 と h3 は下線の有無で見分ける。理由：ユーザーの判断。GitHub と同じ値では幅 420px のパネルで大きく間延びし、パネルの見出し以下の大きさでは階層が分からない。h1 がパネルの見出し（17px）より大きくなるのは受け入れる。5 段階の文字の大きさ（上の「Web UI の見た目の基準」）に収めるため、h2 と h3 が同じ大きさになるのは受け入れる（2026-12-05。Issue #127）。
+  - 見出し：`font-weight: var(--weight-bold)`・行の高さ `--leading-heading`（どちらも `h1`〜`h6` すべてに付ける規則）・`margin: 16px 0 8px`。大きさは h1 `--text-xl`（20px）・h2 と h3 `--text-lg`（17px）・h4 `--text-md`（15px）・h5 と h6 `--text-sm`（13px。h6 は `var(--muted)` の色）。h1 と h2 は `padding-bottom: 0.3em` と下線（`1px solid var(--border)`）。h2 と h3 は下線の有無で見分ける。理由：ユーザーの判断。GitHub と同じ値では幅 420px のパネルで大きく間延びし、パネルの見出し以下の大きさでは階層が分からない。h1 がパネルの見出し（17px）より大きくなるのは受け入れる。5 段階の文字の大きさ（上の「Web UI の見た目の基準」）に収めるため、h2 と h3 が同じ大きさになるのは受け入れる（2026-12-05。Issue #127）。
   - ブロックの間：`p`・`ul`・`ol`・`pre`・`blockquote`・`table`・`.markdown-alert` は `margin: 0 0 12px`。
   - 区切り線（`hr`）：高さ `0.25em`（15px の本文で 3.75px）の帯（`border: 0`・`background: light-dark(#d1d9e0, #3d444d)`・`margin: 16px 0`）。
   - 箇条書き：`padding-left: 2em`、`li + li` は `margin-top: 0.25em`。入れ子の番号付き（`ul ol`・`ol ol`）は `lower-roman`、その中の番号付きは `lower-alpha`。
   - タスクリスト：`.task-list-item` は黒丸なし、`.task-list-item-checkbox` は `margin: 0 0.2em 0.25em -1.4em; vertical-align: middle`、押せるもの（`:not(:disabled)`）は `cursor: pointer`。
   - 引用：`padding: 0 1em`・`var(--muted)` の色・左の線 `0.25em solid light-dark(#d1d9e0, #3d444d)`。
   - コード：`code` は `padding: 0.2em 0.4em`・`font-size: 85%`・`border-radius: 6px`・背景 `light-dark(#818b981f, #656c7633)`・等幅。`pre` は `padding: 12px`・`font-size: 85%`・`line-height: 1.45`・`border-radius: 6px`・背景 `light-dark(#f6f8fa, #151b23)`（`pre code` は背景なし・余白なし・`font-size: 100%`）。
-  - 表：`display: block; width: max-content; max-width: 100%; overflow: auto;` で、パネルより広い表はその表だけが横にスクロールする（GitHub と同じ。2026-12-04 決定。Issue #91）。`th`・`td` は `min-width: 5em`（理由：日本語はどの 2 文字の間でも折り返せるので、これが無いと列の多い表は横にスクロールせず、セルが 1〜2 文字の幅に潰れる。2026-12-04 確認：8 列の表で `scrollWidth` と `clientWidth` が同じだった）。`th` は `font-weight: var(--weight-bold)`、`th`・`td` は `padding: var(--space-2) var(--space-3)`（8px 12px）と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
+  - 表：`display: block; width: max-content; max-width: 100%; overflow: auto;` で、パネルより広い表はその表だけが横にスクロールする（GitHub と同じ。2026-12-04 決定。Issue #91）。`th`・`td` は `min-width: 5em`（理由：日本語はどの 2 文字の間でも折り返せるので、これが無いと列の多い表は横にスクロールせず、セルが 1〜2 文字の幅に潰れる。2026-12-04 確認：8 列の表で `scrollWidth` と `clientWidth` が同じだった）。`th` は `font-weight: var(--weight-bold)`（`b`・`strong` と共通の規則）、`th`・`td` は `padding: var(--space-2) var(--space-3)`（8px 12px）と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
   - 画像：`max-width: 100%`。リンクの色は `light-dark(#0969da, #4493f8)`。
   - アラート：`.markdown-alert` は `padding: 8px 16px` と左の線 `0.25em solid <種類の色>`、見出し（`.markdown-alert-title`）は `display: flex`・`align-items: center`・`gap: 8px`・`font-weight: var(--weight-bold)`・`line-height: 1`・`margin-bottom: 4px`・種類の色、アイコンは 16×16。中の最初と最後の子の外側の余白は 0。種類の色（明るい配色, 暗い配色。GitHub と同じ）：note `#0969da, #4493f8`、tip `#1a7f37, #3fb950`、important `#8250df, #ab7df8`、warning `#9a6700, #d29922`、caution `#d1242f, #f85149`。
 - 閲覧モードのまま直す形は持たない。編集モードの本文の欄の見せ方は下の「Web UI の本文のエディタ」。
