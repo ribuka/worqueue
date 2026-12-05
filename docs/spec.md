@@ -2569,7 +2569,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
 - E2E（2026-11-25 決定）：`tests/e2e`（マーカー `e2e`）が Playwright と、入っている Chrome（`--browser-channel chrome`）で Web UI を操作する。`pyproject.toml` の `addopts` の `-m "not e2e"` で既定の `uv run -m pytest` からは外し、`-m e2e` で走らせる。windows-latest には Chrome が入っている。
   - 理由：エージェントが画面の動きを自分で確かめられる（ddviz と同じ道具）。既定から外すのは、Chrome の無い環境でも既定のテストを走らせられるようにするため。
   - ドラッグは Playwright の `drag_to` の合成のマウス操作で、OS のドラッグそのものは通らない。
-    - Playwright（Chrome）の合成のドラッグでは、ポインタが別の要素に入る移動では `dragenter`・`dragleave` だけが出て、`dragover` は出ない。同じ要素の中での移動で出る（2026-12-01 確認）。そのため `tests/e2e/test_drag_scroll.py` は、最後に同じ要素の中で 1px 動かす。縦のドラッグ（`drag_to_y`）の最後の 1px は横に動かす（2026-12-05。Issue #127：行の高さが変わり、縦の 1px が行の境目をまたいで `dragover` が出なかった）。
+    - Playwright（Chrome）の合成のドラッグでは、ポインタが別の要素に入る移動では `dragenter`・`dragleave` だけが出て、`dragover` は出ない。同じ要素の中での移動で出る（2026-12-01 確認）。そのため `tests/e2e/test_drag_scroll.py` は、最後に同じ要素の中で 1px 動かす。縦のドラッグ（`drag_to_y`）の最後の 1px は横に動かす（2026-12-05。Issue #127：行の高さが変わり、縦の 1px が行の境目をまたいで `dragover` が出なかった）。横のドラッグ（`drag_to_x`）の最後の 1px は同じ理由で縦に動かし、かんばんの列の境目をまたがない（2026-12-05。Issue #141）。
     - 合成のドラッグでも、画面の端から約 20px の帯ではブラウザ自身のスクロールが起きる（2026-12-01 確認）。`tests/e2e/test_drag_scroll.py` は、自前のスクロールを確かめるため、ポインタをその帯の外に置く。
   - クリップボード：`page.context.grant_permissions(["clipboard-read", "clipboard-write"])` の後なら、ヘッドレスの Chrome でも、`navigator.clipboard.write` で書いた `image/png` を `navigator.clipboard.read` で同じ型・大きさで読み戻せる（2026-12-04 確認。Issue #105）。読み戻しはブラウザの中だけで、OS のクリップボードを通した別のアプリへの貼り付けは通らない。
     - ヘッドレスの Chrome のクリップボードはブラウザのプロセスごとで、OS のクリップボードに書かれない（2026-12-04、`navigator.clipboard.writeText` の後に PowerShell の `Get-Clipboard` に出ないことを確認。Issue #116）。同じブラウザ（pytest-xdist の同じワーカー）の後のテストには残る：テストはクリップボードを読む前に自分で書く（並列のワーカーどうしでは混ざらない）。
