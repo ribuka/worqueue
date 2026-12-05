@@ -7,10 +7,11 @@ import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import uvicorn
-from playwright.sync_api import Locator, Page, Position, Route
+from playwright.sync_api import Locator, Page, Position, Response, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from worqueue.store import writing
@@ -23,6 +24,8 @@ EXPECT_TIMEOUT_SECONDS = 5
 EXPECT_POLL_MS = 50
 # How long hold_reads waits for a read to hold.
 HOLD_TIMEOUT_MS = 5000
+# How long wait_for_write waits for the server to answer a write of the page.
+WRITE_TIMEOUT_MS = 30_000
 # The requests of the API the server answered, with their times (see timed): pytest shows them for a failed test.
 SERVER_LOG = logging.getLogger("e2e.server")
 SERVER_LOG.setLevel(logging.INFO)
@@ -72,19 +75,29 @@ def skipped_on[**P, R](thread: int, function: Callable[P, R], skipped: Callable[
 
 
 @pytest.fixture(autouse=True)
-def git_in_store_writes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the store's writes called on the test's thread run no git; the server's writes still commit.
+def git_in_store_writes(git_in_store_writes: bool, monkeypatch: pytest.MonkeyPatch) -> bool:
+    """Make the store's writes run git only for the page, in a test where ``tests/conftest.py`` lets them run it.
 
-    This replaces the fixture of the same name in ``tests/conftest.py``, which decides by the ``git`` fixture.
-    A test prepares its data with the store's operations, and each starts git four times (checking it, adding, and
+    This extends the fixture of the same name in ``tests/conftest.py``, which lets the writes run git only in a test
+    that requests ``git`` or is marked ``real_git``; in the other tests, neither the test's writes nor the page's
+    (the server's) run git. In a test where they run it, the writes called on the test's thread run no git: a test
+    prepares its data with the store's operations, and each starts git four times (checking it, adding, and
     committing), which took about 4 of every 10 seconds of the E2E tests. The server runs its writes on other
     threads, so what the page writes is committed as without the tests. ``writing`` imported the names from
     ``repo``, so they are replaced in ``writing``.
+
+    Returns
+    -------
+    bool
+        Whether the page's writes run git.
     """
+    if not git_in_store_writes:
+        return False
     thread = threading.get_ident()
     monkeypatch.setattr(writing, "check_git", skipped_on(thread, writing.check_git, lambda: None))
     monkeypatch.setattr(writing, "ensure_repo", skipped_on(thread, writing.ensure_repo, list))
     monkeypatch.setattr(writing, "commit", skipped_on(thread, writing.commit, lambda: None))
+    return True
 
 
 @pytest.fixture
@@ -256,6 +269,26 @@ def hold_reads(page: Page) -> Callable[[re.Pattern[str], Callable[[], None]], Ca
         raise AssertionError(f"no read of {url.pattern} was held")
 
     return hold
+
+
+@pytest.fixture
+def wait_for_write(page: Page) -> Callable[[str, Callable[[], None]], None]:
+    """Return the function that runs the action given and waits until the server answers the page's write to a path.
+
+    The function takes the path of the API (e.g. ``/api/tasks/1``) and the action that makes the page write to it
+    (any method but ``GET``), and fails if no answer comes in 30 seconds. A check that follows a write waits for it
+    with this first: a write that commits to data/'s git took over 5 seconds, Playwright's wait for ``expect``, on
+    CI's slow runners (Issue #151), and ``expect``'s wait stays 5 seconds for the other checks.
+    """
+
+    def wait(path: str, action: Callable[[], None]) -> None:
+        def is_write(response: Response) -> bool:
+            return response.request.method != "GET" and urlsplit(response.url).path == path
+
+        with page.expect_response(is_write, timeout=WRITE_TIMEOUT_MS):
+            action()
+
+    return wait
 
 
 @pytest.fixture

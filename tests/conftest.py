@@ -51,20 +51,21 @@ def commit_nothing(data: Path, paths: list[Path], message: str) -> None:
 
 
 @pytest.fixture(autouse=True)
-def git_in_store_writes(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the store's writes run git only in a test that requests ``git`` or is marked ``real_git``.
+def git_in_store_writes(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> bool:
+    """Make the store's writes run git only in a test that requests ``git`` or is marked ``real_git``; return whether they do.
 
     Each write starts git four times (checking it, adding, and committing), which took 9 of every 10 seconds of the
     tests. A test that checks the commits reads them with the ``git`` fixture, so the other tests' writes commit
     nothing: their files are written, and data/ does not become a git repository. A test that checks git's own
     behavior without reading the commits is marked ``real_git``. ``writing`` imported the names from ``repo``, so
-    they are replaced in ``writing``. The E2E tests replace this fixture with their own of the same name.
+    they are replaced in ``writing``. The E2E tests extend this fixture with their own of the same name.
     """
     if "git" in request.fixturenames or request.node.get_closest_marker(REAL_GIT_MARKER):
-        return
+        return True
     monkeypatch.setattr(writing, "check_git", check_nothing)
     monkeypatch.setattr(writing, "ensure_repo", make_no_repo)
     monkeypatch.setattr(writing, "commit", commit_nothing)
+    return False
 
 
 @pytest.fixture
