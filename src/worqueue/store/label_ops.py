@@ -16,6 +16,7 @@ from worqueue.store.list_edit import (
     edited_list,
     link_change,
     link_conflict,
+    merged_links,
     resolved_links,
 )
 from worqueue.store.lock import LOCK_TIMEOUT_SECONDS
@@ -423,9 +424,7 @@ def _renamed(labels: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:
 
 def _merged(kept: LabelSettings, merged: LabelSettings) -> LabelSettings:
     """Return ``kept`` with the links of ``merged`` whose location it lacks, and the color of ``merged`` if it has none."""
-    locations = {link.url for link in kept.links}
-    links = kept.links + tuple(link for link in merged.links if link.url not in locations)
-    return LabelSettings(links, merged.color if kept.color is None else kept.color)
+    return LabelSettings(merged_links(kept.links, merged.links), merged.color if kept.color is None else kept.color)
 
 
 def _label_files_change(

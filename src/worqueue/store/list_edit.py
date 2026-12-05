@@ -1,4 +1,7 @@
-"""How an edit changes a list field (dependencies, labels, or links): items added and removed, or the whole list replaced."""
+"""How an edit changes a list field (dependencies, labels, or links): items added and removed, or the whole list replaced.
+
+It also holds how merging two names (labels or buckets) joins their links.
+"""
 
 from collections.abc import Callable
 from dataclasses import Field, dataclass, replace
@@ -234,3 +237,22 @@ def edited_list[T, K](current: tuple[T, ...], change: ListEdit[T, K]) -> tuple[T
     kept = () if change.clear else tuple(added.get(change.key(i), i) for i in current if change.key(i) not in change.remove)
     kept_keys = {change.key(i) for i in kept}
     return kept + tuple(item for key, item in added.items() if key not in kept_keys)
+
+
+def merged_links(kept: tuple[Link, ...], merged: tuple[Link, ...]) -> tuple[Link, ...]:
+    """Return the links of a name merged into another: those of ``kept``, then those of ``merged`` whose location ``kept`` lacks.
+
+    Parameters
+    ----------
+    kept : tuple of Link
+        The links of the name that stays.
+    merged : tuple of Link
+        The links of the name merged into it.
+
+    Returns
+    -------
+    tuple of Link
+        The links after the merge.
+    """
+    locations = {link_location(link) for link in kept}
+    return kept + tuple(link for link in merged if link_location(link) not in locations)
