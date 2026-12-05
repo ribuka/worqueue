@@ -25,6 +25,7 @@ import { createLinkRows, showLinks } from "./links.js";
 import { archivedMark } from "./notes.js";
 import { createPanelFold } from "./panelfold.js";
 import { kindLabel } from "./queue.js";
+import { selectAllWithin } from "./selectwithin.js";
 import { closedName, isClosed, statusText } from "./status.js";
 import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
@@ -521,6 +522,7 @@ export function createDetail(run, showError) {
     toggleBox(box);
   });
   showImagesOnClick(field("detail-body"));
+  selectAllWithin(field("detail-body"));
   // A table shown is saved at once (as a checkbox of the body), from the body as the task was opened.
   wireBodyTables({
     editor: bodyEditor,

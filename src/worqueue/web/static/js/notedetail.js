@@ -18,6 +18,7 @@ import { labelChips } from "./labels.js";
 import { createLinkRows, showLinks } from "./links.js";
 import { archivedMark } from "./notes.js";
 import { createPanelFold } from "./panelfold.js";
+import { selectAllWithin } from "./selectwithin.js";
 import { statusText } from "./status.js";
 import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
@@ -395,6 +396,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     if (body !== null) write(() => editNote(current.id, { version: current.version, body }), []);
   });
   showImagesOnClick(field("note-body"));
+  selectAllWithin(field("note-body"));
   wireBodyTables({
     editor: bodyEditor,
     button: tableButton,

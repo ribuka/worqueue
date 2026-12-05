@@ -3,6 +3,7 @@
 The body's HTML includes its frame and look, and its checkboxes, which write the body.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime
@@ -203,6 +204,71 @@ def test_an_empty_body_is_in_the_frame_too(
     body = page.locator("#detail-body")
     expect(body.locator("p.muted")).to_have_text("本文はありません")
     assert style(body, "borderTopWidth") == "1px"
+
+
+def test_ctrl_a_after_a_click_on_the_body_selects_only_the_body(
+    page: Page, server: str, data: Path, now: datetime, selection: Callable[[Locator], tuple[str, bool]]
+) -> None:
+    """Ctrl+A (⌘+A) after a click on the body selects its content and nothing outside it, such as the title."""
+    add_task(data, NewTask(title="選ぶタスク", kind="implement", body="一つ目の段落\n\n二つ目の段落"), now)
+    open_task(page, server, 1)
+    body = page.locator("#detail-body")
+
+    body.get_by_text("二つ目の段落").click()
+    page.keyboard.press("ControlOrMeta+a")
+
+    text, within = selection(body)
+    assert text == re.sub(r"\s+", "", body.inner_text())
+    assert within
+    assert "選ぶタスク" not in text
+
+
+def test_ctrl_a_on_a_checkbox_of_the_body_selects_only_the_body(
+    page: Page, server: str, data: Path, now: datetime, selection: Callable[[Locator], tuple[str, bool]]
+) -> None:
+    """With the focus on a checkbox of the body (focused, as a click would write the body), Ctrl+A selects the body."""
+    add_task(data, NewTask(title="選ぶタスク", kind="implement", body="手順\n\n- [ ] 一つ目\n- [x] 二つ目"), now)
+    open_task(page, server, 1)
+    body = page.locator("#detail-body")
+
+    body.locator("input.task-list-item-checkbox").first.focus()
+    page.keyboard.press("ControlOrMeta+a")
+
+    text, within = selection(body)
+    assert text == re.sub(r"\s+", "", body.inner_text())
+    assert within
+    assert "選ぶタスク" not in text
+
+
+def test_ctrl_a_with_the_focus_outside_the_body_selects_the_page(
+    page: Page, server: str, data: Path, now: datetime, selection: Callable[[Locator], tuple[str, bool]]
+) -> None:
+    """After a click on the body and then on the title, Ctrl+A is the browser's: it selects the title too."""
+    add_task(data, NewTask(title="選ぶタスク", kind="implement", body="一つ目の段落\n\n二つ目の段落"), now)
+    open_task(page, server, 1)
+    body = page.locator("#detail-body")
+
+    body.get_by_text("二つ目の段落").click()
+    page.locator("#detail-title").click()
+    page.keyboard.press("ControlOrMeta+a")
+
+    text, within = selection(body)
+    assert "選ぶタスク" in text
+    assert not within
+
+
+def test_a_click_on_the_body_draws_no_focus_ring(
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
+) -> None:
+    """The body takes the focus by a click without an outline, so it looks as before."""
+    add_task(data, NewTask(title="選ぶタスク", kind="implement", body="一つ目の段落"), now)
+    open_task(page, server, 1)
+    body = page.locator("#detail-body")
+
+    body.get_by_text("一つ目の段落").click()
+
+    expect(body).to_be_focused()
+    assert style(body, "outlineStyle") == "none"
 
 
 def test_a_checkbox_of_the_body_checks_its_item_in_the_body(page: Page, server: str, data: Path, now: datetime) -> None:

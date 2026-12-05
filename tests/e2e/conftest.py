@@ -53,6 +53,14 @@ SELECT = """async (element, [from, to]) => {
   view.focus();
   view.dispatch({ selection: { anchor: from, head: to } });
 }"""
+# The page's selection with whitespace removed, and whether both of its ends are in the element given.
+READ_SELECTION = """(element) => {
+  const selection = window.getSelection();
+  return {
+    text: selection.toString().replace(/\\s+/g, ""),
+    within: element.contains(selection.anchorNode) && element.contains(selection.focusNode),
+  };
+}"""
 
 
 def skipped_on[**P, R](thread: int, function: Callable[P, R], skipped: Callable[[], R]) -> Callable[P, R]:
@@ -142,6 +150,24 @@ def style() -> Callable[[Locator, str], str]:
         property's name in camel case (e.g. `"fontSize"`).
     """
     return lambda locator, name: locator.evaluate("(element, name) => getComputedStyle(element)[name]", name)
+
+
+@pytest.fixture
+def selection(page: Page) -> Callable[[Locator], tuple[str, bool]]:
+    """Return the function that reads the page's selection in relation to an element.
+
+    Returns
+    -------
+    Callable[[Locator], tuple[str, bool]]
+        A function that returns the text selected in the page with whitespace removed, and whether both ends of the
+        selection (its anchor and focus) are in the element of the locator.
+    """
+
+    def read(locator: Locator) -> tuple[str, bool]:
+        found = locator.evaluate(READ_SELECTION)
+        return found["text"], found["within"]
+
+    return read
 
 
 @pytest.fixture

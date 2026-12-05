@@ -9,11 +9,12 @@ What the panel saves is checked in the note's file (``read_note``) and the task'
 import base64
 import datetime as dt
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from worqueue.store.note import note_path, read_note
 from worqueue.store.note_ops import NewNote, NoteEdit, add_note, edit_note
@@ -254,6 +255,22 @@ def test_a_checkbox_of_the_body_is_saved(
 
     expect(page.locator("#note-body input.task-list-item-checkbox")).to_be_checked()
     assert read_note(data, 1).body.startswith("- [x] 宿題")
+
+
+def test_ctrl_a_after_a_click_on_the_body_selects_only_the_body(
+    page: Page, server: str, note: None, selection: Callable[[Locator], tuple[str, bool]]
+) -> None:
+    """Ctrl+A (⌘+A) after a click on the note's body selects its content and nothing outside it, such as the title."""
+    open_note(page, server)
+    body = page.locator("#note-body")
+
+    body.get_by_text("合意した").click()
+    page.keyboard.press("ControlOrMeta+a")
+
+    text, within = selection(body)
+    assert text == re.sub(r"\s+", "", body.inner_text())
+    assert within
+    assert "定例" not in text
 
 
 def test_unsaved_changes_are_asked_before_another_note_or_view(
