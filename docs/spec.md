@@ -2645,25 +2645,32 @@ Bucket related（2026-12-05 決定。Issue #157）：
 
 ## CI（2026-11-25 決定）
 
-GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフロー名 `CI`、ジョブ `test` と `e2e`）で lint と型検査とテストを走らせ、結果を PR のチェックとして見せる。
+GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフロー名 `CI`、ジョブ `test` と `e2e`。どちらも matrix で組に分ける）で lint と型検査とテストを走らせ、結果を PR のチェックとして見せる。
 
 - 契機：すべての `pull_request` と、`main` への `push` だけ。PR ごとの確認と、マージ後の `main` の確認の両方が要るため。他のブランチへの push だけでは走らせない。
 - 同じ PR（`main` では同じブランチ）の古い実行は `concurrency`（`group: ci-${{ github.event.pull_request.number || github.ref }}`、`cancel-in-progress: true`）で取り消す。レビューの修正で続けて push しても、最後の head の結果だけを待てばよいため。
 - `runs-on: windows-latest` だけで走らせる。ユーザーは Windows で使い、テストは Windows のファイルロックと git for Windows の動きを前提にしているため。ubuntu でだけ壊れる変更は見落とすが、ユーザーの使い方では問題にならないので受け入れる。
-- 手順：どちらのジョブも `actions/checkout` → `astral-sh/setup-uv`（`enable-cache: true`）→ `uv sync --locked` で準備し、その後に次を走らせる。`timeout-minutes: 15`、`permissions: contents: read`。
-  - `test`：`uv run -m ruff check .` → `uv run -m ty check` → `uv run -m pytest --tb=short -q -n auto`
-  - `e2e`：matrix（`shard: [1, 2, 3]`）の 3 つのジョブ `e2e (1/3)`・`e2e (2/3)`・`e2e (3/3)` で、`uv run -m pytest -m e2e --shard <i>/<n> --tb=short -q -n auto --tracing retain-on-failure` → 落ちたときだけ `actions/upload-artifact@v7` で `test-results/` を上げる（名前は `e2e-test-results-<github.run_attempt>-<i>`。再実行の回ごと・組ごとに分けるため）。下の「E2E が落ちたときの記録」。
+- 手順：どのジョブも `actions/checkout` → `astral-sh/setup-uv`（`enable-cache: true`）→ `uv sync --locked` で準備し、その後に次を走らせる。`timeout-minutes: 15`、`permissions: contents: read`。
+  - `test`：matrix（`shard: [1, 2]`）の 2 つのジョブ `test (1/2)`・`test (2/2)` で、`uv run -m ruff check .` → `uv run -m ty check`（この 2 つは `test (1/2)` だけ。`if: matrix.shard == 1`）→ `uv run -m pytest --shard <i>/<n> --tb=short -q -n auto`。
+    - `test` も組に分ける（2026-12-06 決定。Issue #171）：e2e を 3 組にした後は、e2e の最も遅い組と `test` がほぼ同じ長さで、全体はそのどちらかで決まっていたため。組の数と測った値は下の e2e の項。
+  - `e2e`：matrix（`shard: [1, 2, 3, 4, 5]`）の 5 つのジョブ `e2e (1/5)`〜`e2e (5/5)` で、`uv run -m pytest -m e2e --shard <i>/<n> --tb=short -q -n auto --tracing retain-on-failure` → 落ちたときだけ `actions/upload-artifact@v7` で `test-results/` を上げる（名前は `e2e-test-results-<github.run_attempt>-<i>`。再実行の回ごと・組ごとに分けるため）。下の「E2E が落ちたときの記録」。
     - e2e を組に分ける（2026-12-06 決定。Issue #169）：e2e のテストが 2 日ほどで 237 件から 476 件に増え、CI 全体の時間（中央値 490 s。`main` の直近 20 回）がほぼ毎回 `e2e` で決まっていたため。手元で測ると、時間は全体に散らばっていて（476 件で計 674 秒、最も重いファイルでも 6%）、一部のテストを速くしても縮まない。
     - `--shard I/N`（`tests/conftest.py`）：`-m`・`-k` で選ばれた後のテストを集めた順に 0 から数え、`N` で割った余りが `I - 1` のものだけを走らせる（`trylast` の `pytest_collection_modifyitems`。外したものは `pytest_deselected` で知らせる）。集めた順はどの実行・どの xdist のワーカーでも同じなので、`1/N`〜`N/N` はテストを重ならず漏れなく分け、同じファイルの隣り合うテストは別の組に入る。値が `I/N`（整数、`1 <= I <= N`）でなければ `pytest.UsageError`（終了コード 4）。`tests/test_shard.py` が確かめる。
       - 記録した時間で振り分ける案（pytest-split など）は採らない。依存と時間の記録ファイルの保守が増え、手元ではファイルごとの 1 件の平均が 1.0〜3.4 秒と近く、件数で分ければほぼ揃うため。組の間の差が大きくなったら見直す。
-    - 組の数は 3 にする。1 組は準備の約 20 s と pytest の 462 s ÷ 3 で約 185 s と見込み、`test`（中央値 190 s）と並ぶ。2 組では約 250 s で e2e が全体を決め続け、4 組以上では `test` が全体を決めるので短くならない。組の数は `matrix.shard` の並びにだけ書き、名前とコマンドの `N` は `strategy.job-total` から取る。
-    - CI の所要時間（最初のジョブの開始から最後のジョブの完了まで。待ち時間は含めない）：分ける前は `main` の直近 20 回で中央値 490 s（360〜542 s）。`e2e` は中央値 483 s、`test` は中央値 190 s。分けた後は 3 回とも 3 分強になった。
+    - 組の数は e2e が 5、`test` が 2（2026-12-06 決定。Issue #171）。組の数は `matrix.shard` の並びにだけ書き、名前とコマンドの `N` は `strategy.job-total` から取る。
+      - 見込み：ジョブの決まった分（準備と後片付けの約 20 s、pytest の立ち上がり（ワーカーを立てて集め終わるまで）の `test` 約 7 s・e2e 約 13 s）に、残りの pytest の時間を組の数で割った分を足す。e2e を 3 組にした CI 4 回で、`test` の pytest の手順は中央値 159 s、e2e の 3 組の pytest の手順の和は平均約 464 s。`test` の 1 組は約 20 + 7 + (159 − 7) ÷ 2 ≈ 103 s、e2e の 1 組は約 20 + 13 + (464 − 39) ÷ 5 ≈ 118 s で、組ごとのばらつき（約 ±15%）で最も遅い組が約 130 s。
+      - e2e を 4 組にすると 1 組が約 139 s で、6 組にすると約 104 s で `test` の 2 組と並ぶが、1 回の実行のジョブが 8 個になる。`test` を 3 組にしても全体は e2e で決まるので縮まない。
+      - 同時に走るジョブ：1 回の実行は 7 ジョブ。GitHub Free の同時に走るジョブの上限は 20 で、3 本の実行が重なると 21 個になり、1 つのジョブがほかの終わりを待つ。過去 200 回の CI（2026-11-29 以降）で 3 本重なったのは動いている時間の 1.6%（1 本が 83.1%、2 本が 15.3%）なので受け入れる。重なりが増えて待ちが目立つようになったら組の数を見直す。
+      - 弱いところ：決まった分（約 33 s）が組ごとにかかるので、1 回の実行のランナーの時間の和は約 740 s から約 840 s に増える。public リポジトリでは Actions の時間に費用がかからないので受け入れる。
+      - 採らなかった案：xdist のワーカー数を増やす（4 コアで e2e は Chrome、`test` は git の起動で CPU を使い、効くかを CI で何度も試す必要がある）。準備の手順を削る（合わせて約 15 s で、縮められても数秒）。`git` fixture を求めるテストの用意の git を減らす（手元で `test` のワーカーの時間の 54% が setup で、ほぼその用意だが、下の「e2e 以外のテストの git」で一度採らなかった案で、分けるほうが変更が小さい）。
+      - Issue #169 では e2e を 3 組にした。1 組は準備の約 20 s と pytest の 462 s ÷ 3 で約 185 s と見込み、`test`（中央値 190 s）と並ぶため。
+    - CI の所要時間（最初のジョブの開始から最後のジョブの完了まで。待ち時間は含めない）：分ける前は `main` の直近 20 回で中央値 490 s（360〜542 s）。`e2e` は中央値 483 s、`test` は中央値 190 s。e2e を 3 組に分けた後は、下の 3 回と `main` の実行 `47578139577`（185 s）など、4 回の中央値 192.5 s（185〜208 s）。
       - PR #170 の `f50f545`（`tests/` を変えた最後のコミット）の実行 `47577010094`：208 s。`e2e (1/3)` 168 s・`e2e (2/3)` 190 s・`e2e (3/3)` 206 s、`test` 177 s。pytest は 159・159・158 件（計 476 件。同じ head で `-m e2e --collect-only` が集めた件数と同じ）で、142〜183 s。
       - PR #170 の `678615c` の実行 `47576366211`：194 s。`e2e (1/3)` 171 s・`e2e (2/3)` 173 s・`e2e (3/3)` 194 s、`test` 185 s。pytest は 159・159・158 件（計 476 件。同じ head で `-m e2e --collect-only` が集めた件数と同じ）で、146〜171 s。
       - PR #170 の `98af277` の実行 `47575978439`：192 s。`e2e` の 3 組が 166〜192 s、`test` が 137 s。
       - 全体は e2e の最も遅い組と `test` が近く、どちらかで決まる。
     - `--shard` の値は `pytest_configure` でも確かめる。集めるときにしか確かめないと、xdist のワーカーで `UsageError` が起き、親が `INTERNALERROR`（終了コード 1）で止まったため（PR #170 のレビューで分かった）。
-    - `fail-fast: false`：1 つの組が落ちても、ほかの組は最後まで走らせる。すべての失敗と trace を 1 回の実行で残すため。
+    - `fail-fast: false`（`test` も e2e も）：1 つの組が落ちても、ほかの組は最後まで走らせる。すべての失敗と trace を 1 回の実行で残すため。
     - ジョブの名前は `<job> (<i>/<n>)` の形にする（ci-trimmer が分けたジョブの群として読む形）。`main` にブランチの保護は無いので、必須のチェックの名前は無い。
     - CI だけで付けている `--tracing retain-on-failure` は残す。手元で付けると約 27% 遅くなった（なし 123.7 s・121.1 s、あり 153.4 s・158.1 s）が、まれに落ちる E2E を後から調べるため（Issue #140）。
   - pytest は pytest-xdist（dev の依存、版を固定）の `-n auto` で、ランナーのコア数だけのプロセスに分けて並列に走らせる（2026-12-01 決定、Issue #72）。テストはどれも `tmp_path` の下にデータを作り、e2e のサーバーは空いているポートで立つので、互いに独立しているため。`--dist` は既定（`load`）のまま。
@@ -2672,7 +2679,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
     - CI の所要時間：xdist を入れる前は、2 つのジョブの CI 3 回（PR #71 の `b4afcea`・`0d22335`、`main` の `93a4230`）が 7 分 19 秒・6 分 02 秒・7 分 28 秒で、中央値 7 分 19 秒。入れた後は 3 分 23 秒（PR #73 の `37fe8d5` の実行。`test` が 2 分 50 秒（うち pytest 2 分 24 秒）、`e2e` が 3 分 18 秒（うち pytest 2 分 55 秒）で、長いほうの `e2e` で決まる）。
   - `test` と `e2e` のジョブは `needs` を付けずに同時に走らせる（2026-12-01 決定、Issue #70）。1 つのジョブで直列に走らせると、所要時間が 2 つの pytest の和になり、`timeout-minutes: 15` に近づいていたため。片方が落ちても、もう片方は最後まで走る。lint が落ちても e2e がランナーの時間を使うが、自分専用のリポジトリなので受け入れる。
   - 準備の 3 手順は、2 つのジョブにそれぞれ書く（YAML のアンカーや再利用のワークフローには切り出さない）。3 手順だけで、そのほうが読みやすいため。準備を変えるときは 2 か所を直す。
-  - ruff と ty は 2 秒ほどで終わるので、3 つ目のジョブにはせず `test` に置く（ジョブを分けると準備の時間とランナーが増えるだけのため）。
+  - ruff と ty は 2 秒ほどで終わるので、別のジョブにはせず `test` に置く（ジョブを分けると準備の時間とランナーが増えるだけのため）。`test (1/2)` だけで走らせる（2026-12-06 決定。Issue #171）。リポジトリ全体を見る検査で、組ごとに走らせても同じ結果を 2 回出すだけのため。lint の誤りで `test (1/2)` の pytest が走らなくても、`test (2/2)` の pytest は走る。
   - 所要時間（実行の `createdAt` から `updatedAt` まで）：分ける前は、2026-11-30 の `main` への push の 5 回が中央値 12 分 41 秒（11 分 05 秒〜13 分 13 秒）。うち e2e 以外の pytest が 4〜7 分、e2e が 4〜6 分で、準備は約 15 秒、ruff と ty は約 2 秒。分けた後は 7 分 19 秒（PR #71 の `b4afcea` の実行。`test` が 7 分 13 秒（うち pytest 6 分 50 秒）、`e2e` が 5 分 18 秒（うち pytest 4 分 59 秒）で、長いほうの `test` で決まる）。
   - Python は `uv sync --locked` に任せ、`.python-version` の 3.13 を uv が入れる（`actions/setup-python` は使わない）。`--locked` なので、`uv.lock` が `pyproject.toml` と合っていなければ失敗する。
   - git の設定（`user.name` など）は足さない。テストは `tests/conftest.py` の autouse の fixture で、`WORQUEUE_DATA` を一時ディレクトリにし、git をユーザーの設定から切り離し、コミットする人を環境変数で渡すため。`data/` はチェックアウトに無く、`.githooks` も有効にしない。
