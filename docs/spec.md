@@ -822,7 +822,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
   - 本文のエディタ（`.body-editor`）も入力欄と同じ枠・角・背景にし、フォーカス（`:focus-within`）も枠を `--accent`、`box-shadow: var(--focus-ring)` にする。理由：エディタは `textarea` のように見せる部品で、入力欄だけ変えると並べたときに違って見える。
   - チェックボックスとラジオボタンは `accent-color: var(--accent)`。
 - アイコンのボタン（`.icon-button`）：形は今のまま（ふだんは枠も背景も透明）。押したとき（`:active:not(:disabled)`）に背景 `--control-bg-active`、キーボードのフォーカスに `box-shadow: var(--focus-ring)` を足す。`transition` は `.btn` と同じ。
-- E2E（`tests/e2e/test_controls.py`）：一覧・かんばん・設定の画面（ラベルの編集の欄を開く）・詳細パネルの編集モード・表のダイアログ・確認のダイアログ、メモの見方・閲覧・編集モードで、見えている `button` のうち、上の対象の外のもの（`.icon-button`・`.menu-item`・`.picker-create`・`.label`・`.format-letter`・`.color-swatch`・`.table-handle`・`.table-add`・`.link-open`・`.link-folder`・`.sidebar-row`・`.sidebar-label-filter`・`.sidebar-task`・`.link-button`・`.person > button` と `#image-viewer` の中のもの）がすべて `btn` を持つことを確かめる。後からボタンを足すときも、文字のボタンなら `.btn` を付ける。
+- E2E（`tests/e2e/test_controls.py`）：一覧・かんばん・設定の画面（ラベルの編集の欄を開く）・詳細パネルの編集モード・表のダイアログ・確認のダイアログ、メモの見方・閲覧・編集モードで、見えている `button` から、上の対象の外のもの（`.icon-button`・`.menu-item`・`.picker-create`・`.label`・`.format-letter`・`.color-swatch`・`.table-handle`・`.table-add`・`.link-open`・`.link-folder`・`.sidebar-row`・`.sidebar-label-filter`・`.sidebar-task`・`.link-button`・`.person > button` と `#image-viewer` の中のもの）を除いた残りがすべて `btn` を持つことを確かめる。後からボタンを足すときも、文字のボタンなら `.btn` を付ける。
 
 ### Web UI のアイコン（2026-12-02 ユーザー判断）
 
