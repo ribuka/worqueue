@@ -329,3 +329,29 @@ def test_opening_another_task_while_saving_ends_the_progress(page: Page, server:
 
     expect_toast(page, "保存しました")
     assert read_task(data, 1).title == "新しいタイトル"
+
+
+def test_what_is_typed_in_another_task_opened_while_saving_is_kept(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The title typed in task 2, opened while task 1's PATCH is held, stays once the save is done; the queue reads it."""
+    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    add_task(data, NewTask(title="別のタスク", kind="implement"), now)
+    open_editing(page, server)
+    patches = hold(page, "**/api/tasks/1", "PATCH")
+    page.fill("#edit-title", "新しいタイトル")
+    page.click("#edit-save")
+    wait_held(page, patches)
+    page.locator('#queue li[data-id="2"] .issue-title').click()
+    page.click("#confirm-proceed")  # the title typed is still unsaved while it is sent
+    expect(page.locator("#detail-title")).to_have_text("別のタスク #2")
+    page.click("#detail-edit")
+    page.fill("#edit-title", "別のタスク（改）")
+
+    patches[0].continue_()
+
+    expect_toast(page, "保存しました")  # told once the page is read again
+    expect(page.locator('#queue li[data-id="1"] .issue-title')).to_have_text("新しいタイトル")
+    expect(page.locator("#detail-title")).to_have_text("別のタスク #2")
+    expect(page.locator("#edit-form")).to_be_visible()
+    expect(page.locator("#edit-title")).to_have_value("別のタスク（改）")
