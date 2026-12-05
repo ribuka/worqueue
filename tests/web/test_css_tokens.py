@@ -24,6 +24,9 @@ FONT_WEIGHT = re.compile(r"var\(--weight-(?:regular|bold)\)")
 RADIUS_PART = re.compile(rf"0|50%|{RADIUS}")
 SPACE_PART = re.compile(rf"0|auto|{SPACE}|{SPACE_CALC}")
 SPACE_PART_IN_MARKDOWN = re.compile(rf"0|auto|{SPACE}|{SPACE_CALC}|-?{NUMBER}em")
+# The rules that draw Markdown as .markdown does: .markdown's, and those of the body editor's live preview (its em
+# values follow .markdown's).
+MARKDOWN_SELECTOR = re.compile(r"\.markdown|\.body-editor \.cm-editor \.cm-md-")
 SPACE_PROPERTIES = re.compile(r"(?:margin|padding)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|(?:row-|column-)?gap")
 # The shadows: none, a step of the tokens, the focus ring, or a line of the accent (a drop target's mark, a marked row).
 LENGTH = r"0|-?\d+px"
@@ -108,7 +111,7 @@ def is_allowed(selector: str, name: str, value: str) -> bool:
     if name == "border-radius":
         return all(RADIUS_PART.fullmatch(part) for part in parts(value))
     if SPACE_PROPERTIES.fullmatch(name):
-        allowed = SPACE_PART_IN_MARKDOWN if selector.startswith(".markdown") else SPACE_PART
+        allowed = SPACE_PART_IN_MARKDOWN if MARKDOWN_SELECTOR.match(selector) else SPACE_PART
         return all(allowed.fullmatch(part) for part in parts(value))
     if name == "box-shadow":
         return BOX_SHADOW.fullmatch(value) is not None
@@ -154,6 +157,7 @@ def test_app_css_follows_the_token_rules() -> None:
         ".x { padding-left: 13px; }",
         ".x { gap: 2px; }",
         ".x { margin: 0.2em; }",
+        ".body-editor .x { margin: 0.2em; }",
         ".x { padding: calc(var(--space-2) + 3px); }",
         ".x { background: Canvas; }",
         ".x { background-color: Canvas; }",
@@ -177,6 +181,7 @@ def test_a_value_off_the_tokens_is_found(rule: str) -> None:
         ".x { padding-right: calc(var(--detail-width) + 2 * var(--space-3) + 2 * 1px + var(--space-4)); }",
         ".x { border-radius: var(--radius-md) var(--radius-md) 0 0; }",
         ".markdown li { margin: 0 0.2em 0.25em -1.4em; }",
+        ".body-editor .cm-editor .cm-md-x { padding-bottom: 0.3em; }",
         ".x { font-size: calc(17em / 15); }",
         ".x { line-height: 18px; }",
         ".x { box-shadow: none; }",
