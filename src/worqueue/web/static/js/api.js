@@ -63,14 +63,26 @@ export const getGraph = () => request("GET", "/api/graph");
 // (#rrggbb or null); and the version of labels.yml.
 export const getLabels = () => request("GET", "/api/labels");
 
-// Returns {buckets: [{name, count}]}: every bucket of the tasks (closed ones too), in the order of the names, with how
-// many tasks have it.
+// Returns {buckets: [{name, count, note_count, links}], version}: every bucket of the tasks and the notes (closed and
+// archived ones too) and of buckets.yml (a count of 0 when no task has it), in the order of the names, with how many
+// tasks and notes have it and its links ([{url, title}]); and the version of buckets.yml.
 export const getBuckets = () => request("GET", "/api/buckets");
 
+// The path of a bucket's routes: its name percent-encoded, "/" too, as a label's.
+const bucketPath = (name) => `/api/buckets/${encodeURIComponent(name)}`;
+
+// Changes a bucket's links in buckets.yml read at `version` to `links` ([{url, title}], whole); returns {name, links}.
+export const editBucket = (name, version, links) => request("PATCH", bucketPath(name), { version, links });
+
 // Renames a bucket on every task, merging it into `newName` when `merge` is true and that is a bucket; returns
-// {bucket, tasks}. Its name is percent-encoded, "/" too, as a label's.
+// {bucket, tasks, notes}.
 export const renameBucket = (name, newName, merge) =>
-  request("POST", `/api/buckets/${encodeURIComponent(name)}/rename`, { name: newName, merge });
+  request("POST", `${bucketPath(name)}/rename`, { name: newName, merge });
+
+// Asks the server to open a bucket's local link (its index in buckets.yml, read at `version`), as openLink does a
+// task's; returns {opened}.
+export const openBucketLink = (name, version, index, action) =>
+  request("POST", `${bucketPath(name)}/links/${index}/open`, { version, action });
 
 // The path of a label's routes: its name percent-encoded, "/" too (the server takes the name as a path).
 const labelPath = (name) => `/api/labels/${encodeURIComponent(name)}`;

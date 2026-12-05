@@ -3,13 +3,16 @@
 import json
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from playwright.sync_api import Locator, Page, Request, Route, expect
 
+from worqueue.store.bucket_ops import BucketEdit, edit_bucket
+from worqueue.store.buckets import read_buckets
 from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task, close_task
-from worqueue.store.task import read_task
+from worqueue.store.task import Link, read_task
 
 pytestmark = pytest.mark.e2e
 
@@ -45,6 +48,12 @@ def record_renames(page: Page) -> list[tuple[str, dict]]:
 
     page.on("request", record)
     return renames
+
+
+def buckets_answer(name: str) -> str:
+    """Return the body of GET /api/buckets with one bucket without links, `name`."""
+    bucket = {"name": name, "count": 1, "note_count": 0, "links": []}
+    return json.dumps({"buckets": [bucket], "version": "none"})
 
 
 def open_settings(page: Page, server: str) -> None:
@@ -136,7 +145,9 @@ def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: st
 
     dialog = page.locator("#confirm-dialog")
     expect(dialog.locator("#confirm-title")).to_have_text("「案件A」はもうあります")
-    expect(dialog.locator("#confirm-message")).to_have_text("「案件B」の 2 件のタスクと 0 件のメモを「案件A」にまとめます")
+    expect(dialog.locator("#confirm-message")).to_have_text(
+        "「案件B」の 2 件のタスクと 0 件のメモを「案件A」にまとめ、リンクも合わせます"
+    )
     expect(page.locator("#confirm-back")).to_have_text("やめる")
     expect(page.locator("#confirm-back")).to_be_focused()
     expect(page.locator("#confirm-proceed")).to_have_text("まとめる")
@@ -186,6 +197,8 @@ def test_a_rename_reads_the_list_and_the_sidebar_again(page: Page, server: str) 
 def test_only_the_latest_read_of_the_buckets_is_drawn(page: Page, server: str) -> None:
     """A read started when the settings were opened, answered after a later one, is dropped."""
     held: list[Route] = []
+    page.goto(server)
+    page.wait_for_load_state("networkidle")  # the page's own read of the buckets, for the filter bar's links
     page.route("**/api/buckets", lambda route: held.append(route))
     page.goto(f"{server}#settings")
     page.goto(f"{server}#settings?edit=x")
@@ -195,10 +208,10 @@ def test_only_the_latest_read_of_the_buckets_is_drawn(page: Page, server: str) -
         page.wait_for_timeout(50)
     assert len(held) == 2
 
-    held[1].fulfill(content_type="application/json", body='{"buckets": [{"name": "新しい", "count": 1}]}')
+    held[1].fulfill(content_type="application/json", body=buckets_answer("新しい"))
     expect(bucket_row(page, "新しい")).to_have_count(1)
     with page.expect_response("**/api/buckets"):
-        held[0].fulfill(content_type="application/json", body='{"buckets": [{"name": "古い", "count": 1}]}')
+        held[0].fulfill(content_type="application/json", body=buckets_answer("古い"))
     page.wait_for_timeout(300)  # the late answer would have been drawn by now
     expect(page.locator("#bucket-table tr")).to_have_count(1)
     expect(bucket_row(page, "新しい")).to_have_count(1)
@@ -226,7 +239,7 @@ def test_the_bucket_table_counts_the_notes_and_links_to_them(
     bucket_row(page, "案件B").locator(".bucket-name").fill("案件A")
     rename_button(page, "案件B").click()
     expect(page.locator("#confirm-message")).to_have_text(
-        "「案件B」の 2 件のタスクと 2 件のメモを「案件A」にまとめます"
+        "「案件B」の 2 件のタスクと 2 件のメモを「案件A」にまとめ、リンクも合わせます"
     )
     page.click("#confirm-back")
 
@@ -234,3 +247,147 @@ def test_the_bucket_table_counts_the_notes_and_links_to_them(
     expect(page.locator("#notes")).to_be_visible()
     expect(page.locator("#note-bucket > summary")).to_have_text("バケット: 案件B")
     expect(page.locator("#note-list > li")).to_have_count(2)
+
+
+def hash_of(page: Page) -> str:
+    """Return the URL's hash, decoded."""
+    return unquote(page.evaluate("location.hash"))
+
+
+def bucket_editor(page: Page) -> Locator:
+    """Return the open editor of a bucket."""
+    return page.locator("#bucket-table .bucket-editor")
+
+
+def links_count(page: Page, name: str) -> Locator:
+    """Return the cell of how many links a bucket has."""
+    return bucket_row(page, name).locator("td").nth(2)
+
+
+@pytest.mark.usefixtures("buckets")
+def test_the_bucket_editor_adds_renames_opens_and_removes_links_writing_each_time(
+    page: Page, server: str, data: Path, tmp_path: Path, opened: list[tuple[str, str]]
+) -> None:
+    """編集 opens the editor in the hash; 追加 (a location already there renames it) and 外す write buckets.yml at once."""
+    document = tmp_path / "見積.xlsx"
+    document.write_bytes(b"")
+    open_settings(page, server)
+    expect(links_count(page, "案件B")).to_have_text("リンク 0")
+    toggle = bucket_row(page, "案件B").locator(".bucket-edit")
+    expect(toggle).to_have_attribute("type", "button")
+
+    toggle.click()
+
+    assert hash_of(page) == "#settings?bucket=案件B"
+    expect(page.locator("#bucket-table tr").nth(3)).to_have_class("bucket-editor-row")
+    expect(bucket_editor(page).locator("h3")).to_have_text("リンク")
+    expect(bucket_editor(page).locator(".links")).to_have_text("なし")
+    expect(bucket_editor(page).locator(".bucket-link-title")).to_have_attribute("placeholder", "表示名（任意）")
+    bucket_editor(page).locator(".bucket-link-url").fill("https://example.com/x")
+    bucket_editor(page).locator(".bucket-link-title").fill("ポータル")
+    bucket_editor(page).get_by_role("button", name="追加").click()
+    expect(links_count(page, "案件B")).to_have_text("リンク 1")
+    bucket_editor(page).locator(".bucket-link-url").fill(str(document))
+    bucket_editor(page).locator(".bucket-link-url").press("Enter")
+
+    expect(links_count(page, "案件B")).to_have_text("リンク 2")
+    expect(bucket_editor(page).locator(".links a")).to_have_text("ポータル")
+    expect(bucket_editor(page).locator(".links .link-name")).to_have_text(str(document))
+    expect(bucket_editor(page).locator(".links li > :last-child")).to_have_text(["外す", "外す"])
+    expect(bucket_row(page, "案件B").locator(".bucket-edit")).to_have_text("閉じる")
+    assert read_buckets(data)["案件B"] == (Link("https://example.com/x", "ポータル"), Link(str(document)))
+
+    bucket_editor(page).locator(".bucket-link-url").fill("https://example.com/x")
+    bucket_editor(page).locator(".bucket-link-title").fill("新しい名前")
+    bucket_editor(page).get_by_role("button", name="追加").click()
+    expect(bucket_editor(page).locator(".links a")).to_have_text("新しい名前")
+    assert read_buckets(data)["案件B"] == (Link("https://example.com/x", "新しい名前"), Link(str(document)))
+
+    with page.expect_response(lambda r: "/api/buckets/%E6%A1%88%E4%BB%B6B/links/1/open" in r.url):
+        bucket_editor(page).locator(".link-open").click()
+    assert opened == [("open", str(document.resolve()))]
+
+    page.reload()
+    bucket_editor(page).get_by_role("button", name="外す").first.click()
+    expect(links_count(page, "案件B")).to_have_text("リンク 1")
+    expect(bucket_editor(page).locator(".links .link-name")).to_have_text(str(document))
+    assert read_buckets(data)["案件B"] == (Link(str(document)),)
+    bucket_editor(page).get_by_role("button", name="外す").click()
+
+    expect(links_count(page, "案件B")).to_have_text("リンク 0")
+    expect(bucket_editor(page).locator(".links")).to_have_text("なし")
+    assert "案件B" not in read_buckets(data)
+    expect(page.locator("#error")).to_be_hidden()
+
+    bucket_row(page, "案件B").locator(".bucket-edit").click()
+    assert hash_of(page) == "#settings"
+    expect(bucket_editor(page)).to_have_count(0)
+
+
+@pytest.mark.usefixtures("buckets")
+def test_one_editor_of_a_label_or_a_bucket_is_open_at_a_time(page: Page, server: str, data: Path, now: datetime) -> None:
+    """編集 of a label closes the editor of a bucket, and back; an unknown bucket in the hash opens none."""
+    add_task(data, NewTask(title="f", kind="implement", labels=("バグ",)), now)
+    page.goto(f"{server}#settings?bucket=案件A")
+    expect(bucket_editor(page)).to_have_count(1)
+
+    page.locator('#label-table tr[data-name="バグ"] .label-edit').click()
+
+    assert hash_of(page) == "#settings?edit=バグ"
+    expect(page.locator("#label-table .label-editor")).to_have_count(1)
+    expect(bucket_editor(page)).to_have_count(0)
+    bucket_row(page, "a/b").locator(".bucket-edit").click()
+
+    assert hash_of(page) == "#settings?bucket=a/b"
+    expect(bucket_editor(page)).to_have_count(1)
+    expect(page.locator("#bucket-table tr").nth(1)).to_have_class("bucket-editor-row")
+    expect(page.locator("#label-table .label-editor")).to_have_count(0)
+
+    page.goto(f"{server}#settings?bucket=無い")
+    expect(page.locator("#bucket-table tr")).to_have_count(3)
+    expect(bucket_editor(page)).to_have_count(0)
+
+
+@pytest.mark.usefixtures("buckets")
+def test_renaming_a_bucket_whose_editor_is_open_keeps_it_open(page: Page, server: str, data: Path) -> None:
+    """The editor of a bucket renamed moves to the new name in the hash, and stays open."""
+    edit_bucket(data, "案件A", BucketEdit(add_links=(Link("https://a"),)))
+    page.goto(f"{server}#settings?bucket=案件A")
+    expect(bucket_editor(page).locator(".links a")).to_have_text("https://a")
+
+    bucket_row(page, "案件A").locator(".bucket-name").fill("案件Z")
+    rename_button(page, "案件A").click()
+
+    expect(bucket_row(page, "案件Z").locator(".bucket-edit")).to_have_text("閉じる")
+    assert hash_of(page) == "#settings?bucket=案件Z"
+    expect(bucket_editor(page).locator(".links a")).to_have_text("https://a")
+    assert read_buckets(data) == {"案件Z": (Link("https://a"),)}
+
+
+@pytest.mark.usefixtures("buckets")
+def test_merging_buckets_says_the_links_are_merged_too(page: Page, server: str) -> None:
+    """The question before merging names the links."""
+    open_settings(page, server)
+    bucket_row(page, "案件B").locator(".bucket-name").fill("案件A")
+    rename_button(page, "案件B").click()
+
+    expect(page.locator("#confirm-message")).to_have_text(
+        "「案件B」の 2 件のタスクと 0 件のメモを「案件A」にまとめ、リンクも合わせます"
+    )
+
+
+@pytest.mark.usefixtures("buckets")
+def test_adding_a_link_after_buckets_yml_changed_shows_the_error_and_reads_again(
+    page: Page, server: str, data: Path
+) -> None:
+    """buckets.yml changed after the settings read it: nothing is written (409), and the links written are drawn."""
+    page.goto(f"{server}#settings?bucket=案件A")
+    expect(bucket_editor(page).locator(".links")).to_have_text("なし")
+    edit_bucket(data, "案件A", BucketEdit(add_links=(Link("https://from-the-test"),)))
+
+    bucket_editor(page).locator(".bucket-link-url").fill("https://from-the-page")
+    bucket_editor(page).get_by_role("button", name="追加").click()
+
+    expect(page.locator("#error")).to_have_text("buckets.yml は画面を読み込んだ後に変わりました。読み込み直してください")
+    expect(bucket_editor(page).locator(".links a")).to_have_text("https://from-the-test")
+    assert read_buckets(data) == {"案件A": (Link("https://from-the-test"),)}

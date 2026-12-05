@@ -1,7 +1,7 @@
-// Draws the links view: the links of the labels of the tasks that match the filter (Label related), then those of
-// the tasks themselves (Job related: the open tasks, then the closed ones of the page read), each section folding
-// with whether it is open kept in localStorage. It only opens links; they are edited in the detail panel and the
-// settings.
+// Draws the links view: the links of the buckets of the tasks that match the filter (Bucket related), then those of
+// their labels (Label related), then those of the tasks themselves (Job related: the open tasks, then the closed ones
+// of the page read), each section folding with whether it is open kept in localStorage. It only opens links; they are
+// edited in the detail panel and the settings.
 
 import { createPager } from "./closed.js";
 import { isClosedFilter, isFiltered, matches, settingsHash, showsStatus } from "./filter.js";
@@ -12,6 +12,7 @@ import { isClosed, OPEN_STATUSES, statusMark } from "./status.js";
 // The sections that fold, by the id of their `details`, with the key of localStorage that keeps whether each is
 // open ("open") or folded ("collapsed").
 const SECTIONS = {
+  "links-buckets": "worqueue.links.buckets",
   "links-labels": "worqueue.links.labels",
   "links-jobs": "worqueue.links.jobs",
   "links-open": "worqueue.links.open",
@@ -49,6 +50,12 @@ function labelsWithLinks(tasks, labels) {
   return labels.filter((label) => names.has(label.name) && label.links.length > 0);
 }
 
+// Returns the buckets (of GET /api/buckets, in their order) that have links and that one of `tasks` is in.
+function bucketsWithLinks(tasks, buckets) {
+  const names = new Set(tasks.map((task) => task.bucket));
+  return buckets.filter((bucket) => names.has(bucket.name) && bucket.links.length > 0);
+}
+
 // Returns the line of the open tasks without a task to show: the queue empty, none that matches, or none of those
 // with links.
 function openEmptyText(queueTasks, matching) {
@@ -66,13 +73,14 @@ function closedEmptyText(filter, closed) {
 }
 
 // Wires the view (`root`, the section #links) once and returns {render(read)}. `read` is what was read for one
-// drawing: {filter, queue, closed, labels}: `filter` the one of the hash, `queue` the open tasks with their versions
-// ({tasks, taskVersions}), `closed` one page of GET /api/closed with its versions ({tasks, total, counts, page,
-// per_page, taskVersions}), and `labels` from GET /api/labels. The handlers: onOpen(id) on a task's title,
-// onLabel(name) on a chip, onEditLabel(name) on このラベルを編集, onOpenTaskLink(id, version, index, action) and
-// onOpenLabelLink(name, index, action) on a local link's 開く ("open") or フォルダを開く ("folder") (`version` the one
-// of the task's file as drawn), onPage(page) on the pager of the closed tasks, and onMoreClosed() on the line of the
-// closed tasks beyond the first page.
+// drawing: {filter, queue, closed, buckets, labels}: `filter` the one of the hash, `queue` the open tasks with their
+// versions ({tasks, taskVersions}), `closed` one page of GET /api/closed with its versions ({tasks, total, counts, page,
+// per_page, taskVersions}), `buckets` from GET /api/buckets, and `labels` from GET /api/labels. The handlers:
+// onOpen(id) on a task's title, onBucket(name) on a bucket's name, onLabel(name) on a chip, onEditBucket(name) on
+// このバケットを編集, onEditLabel(name) on このラベルを編集, onOpenTaskLink(id, version, index, action),
+// onOpenBucketLink(name, index, action), and onOpenLabelLink(name, index, action) on a local link's 開く ("open") or
+// フォルダを開く ("folder") (`version` the one of the task's file as drawn), onPage(page) on the pager of the closed
+// tasks, and onMoreClosed() on the line of the closed tasks beyond the first page.
 export function createLinksView(root, handlers) {
   const sections = Object.fromEntries(Object.keys(SECTIONS).map((id) => [id, root.querySelector(`#${id}`)]));
   for (const [id, key] of Object.entries(SECTIONS)) keepFolding(sections[id], key);
@@ -90,13 +98,34 @@ export function createLinksView(root, handlers) {
     line.textContent = empty;
   }
 
+  // Returns one bucket with its name (which narrows to it), このバケットを編集, and its links.
+  function bucketItem(bucket) {
+    const article = element("article", "links-bucket");
+    article.dataset.name = bucket.name;
+    const head = element("div", "links-head");
+    const name = element("button", "links-bucket-name", bucket.name);
+    name.type = "button";
+    name.addEventListener("click", () => handlers.onBucket(bucket.name));
+    const edit = element("a", "links-bucket-edit", "このバケットを編集");
+    edit.href = settingsHash({ kind: "bucket", name: bucket.name });
+    edit.addEventListener("click", (event) => {
+      event.preventDefault();
+      handlers.onEditBucket(bucket.name);
+    });
+    head.append(name, edit);
+    const list = element("ul", "links");
+    showLinks(list, bucket.links, (index, action) => handlers.onOpenBucketLink(bucket.name, index, action));
+    article.append(head, list);
+    return article;
+  }
+
   // Returns one label with its chip, このラベルを編集, and its links.
   function labelItem(label) {
     const article = element("article", "links-label");
     article.dataset.name = label.name;
     const head = element("div", "links-head");
     const edit = element("a", "links-label-edit", "このラベルを編集");
-    edit.href = settingsHash(label.name);
+    edit.href = settingsHash({ kind: "label", name: label.name });
     edit.addEventListener("click", (event) => {
       event.preventDefault();
       handlers.onEditLabel(label.name);
@@ -149,14 +178,16 @@ export function createLinksView(root, handlers) {
     more.textContent = `ほか ${beyond} 件の閉じたタスクは closed で絞ると見られます`;
   }
 
-  function render({ filter, queue, closed, labels }) {
+  function render({ filter, queue, closed, buckets, labels }) {
     // As the board shows its columns: both by default, only the open tasks for an open status, only the closed ones
     // for a closed status.
     const showsOpen = OPEN_STATUSES.some((status) => showsStatus(filter.status, status));
     const showsClosed = showsStatus(filter.status, "closed");
     const matching = showsOpen ? queue.tasks.filter((task) => matches(task, filter)) : [];
     const closedTasks = showsClosed ? closed.tasks : [];
-    fill("links-labels", labelsWithLinks([...matching, ...closedTasks], labels).map(labelItem), "リンクのあるラベルはありません");
+    const shown = [...matching, ...closedTasks];
+    fill("links-buckets", bucketsWithLinks(shown, buckets).map(bucketItem), "リンクのあるバケットはありません");
+    fill("links-labels", labelsWithLinks(shown, labels).map(labelItem), "リンクのあるラベルはありません");
     sections["links-open"].hidden = !showsOpen;
     fill("links-open", taskItems(matching, queue.taskVersions), openEmptyText(queue.tasks, matching));
     sections["links-closed"].hidden = !showsClosed;

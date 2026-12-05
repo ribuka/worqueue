@@ -1073,13 +1073,15 @@ details.task-menu > .menu-body {
   color: light-dark(#1b7c83, #39c5cf);
 }
 
-/* The widths the links of the label panel and the label editor are cut at: a popup and a table cell grow to fit
+/* The widths the links of the label and bucket panels and editors are cut at: a popup and a table cell grow to fit
    what they hold. */
-#label-panel {
+#label-panel,
+#bucket-panel {
   max-width: 320px;
 }
 
-.label-editor .links {
+.label-editor .links,
+.bucket-editor .links {
   max-width: 480px;
 }
 
@@ -2419,25 +2421,29 @@ details.task-menu > .menu-body {
   vertical-align: middle;
 }
 
-.label-editor {
+.label-editor,
+.bucket-editor {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-1) 0 var(--space-2) var(--space-4);
 }
 
-.label-editor h3 {
+.label-editor h3,
+.bucket-editor h3 {
   margin: 0;
   font-size: var(--text-md);
 }
 
-.label-link-add {
+.label-link-add,
+.bucket-link-add {
   display: grid;
   grid-template-columns: 3fr 2fr auto;
   gap: var(--space-1);
 }
 
-.label-link-add input {
+.label-link-add input,
+.bucket-link-add input {
   min-width: 0;
 }
 
@@ -2459,8 +2465,9 @@ details.task-menu > .menu-body {
   margin-top: var(--space-2);
 }
 
-/* The label chips of the detail panel to read: each opens the label panel under it. */
-details.label-menu {
+/* The label chips and the bucket of the detail panel to read: each opens its panel under it. */
+details.label-menu,
+details.bucket-menu {
   display: inline-block;
 }
 
@@ -2473,12 +2480,15 @@ details.label-menu > summary::after {
   content: none;
 }
 
-.label-panel-head {
+.label-panel-head,
+.bucket-panel-head {
   margin: 0 0 var(--space-2);
 }
 
 .label-panel-notes,
-.label-panel-edit {
+.label-panel-edit,
+.bucket-panel-notes,
+.bucket-panel-edit {
   display: block;
   margin-top: var(--space-2);
 }
@@ -2518,7 +2528,8 @@ details.label-menu > summary::after {
   gap: var(--space-2);
 }
 
-.links-task-title {
+.links-task-title,
+.links-bucket-name {
   padding: 0;
   border: none;
   background: none;
@@ -2528,12 +2539,14 @@ details.label-menu > summary::after {
   cursor: pointer;
 }
 
-.links-task-title:hover {
+.links-task-title:hover,
+.links-bucket-name:hover {
   color: var(--accent);
   text-decoration: underline;
 }
 
-.links-label-edit {
+.links-label-edit,
+.links-bucket-edit {
   font-size: var(--text-sm);
 }
 

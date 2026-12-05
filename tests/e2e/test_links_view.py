@@ -1,4 +1,4 @@
-"""E2E tests of the links view: its sections, which tasks and labels it shows for the filter, and what its links do."""
+"""E2E tests of the links view: its sections, which tasks, labels, and buckets it shows, and what its links do."""
 
 from dataclasses import replace
 from datetime import datetime
@@ -8,6 +8,7 @@ from urllib.parse import unquote
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from worqueue.store.bucket_ops import BucketEdit, edit_bucket
 from worqueue.store.label_ops import LabelEdit, edit_label
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import Link, read_task, write_task
@@ -272,3 +273,82 @@ def test_more_than_a_page_of_closed_tasks(page: Page, server: str, data: Path, n
     assert hash_of(page) == "#links?status=closed&page=2"
     expect(pager.locator(".pager-range")).to_have_text("101–150 / 全 150 件")
     expect_ids(closed, [2, 1])
+
+
+@pytest.fixture
+def buckets(data: Path, now: datetime, document: Path) -> None:
+    """Make 1 in 案件A (links), 2 in 案件B (none), the closed 3 in 案件C (links), and 案件D (links) on no task."""
+    add_task(data, NewTask(title="見積を出す", kind="manage", bucket="案件A"), now)
+    add_task(data, NewTask(title="調べる", kind="implement", bucket="案件B"), now)
+    add_task(data, NewTask(title="出した", kind="implement", bucket="案件C"), now)
+    close_task(data, 3, "done", None, now)
+    edit_bucket(data, "案件A", BucketEdit(add_links=(Link("https://example.com/a", "ポータル"), Link(str(document)))))
+    edit_bucket(data, "案件C", BucketEdit(add_links=(Link("https://example.com/c"),)))
+    edit_bucket(data, "案件D", BucketEdit(add_links=(Link("https://example.com/d"),)))
+
+
+@pytest.mark.usefixtures("buckets")
+def test_bucket_related_comes_first_with_the_buckets_with_links_of_the_matching_tasks(
+    page: Page, server: str, document: Path
+) -> None:
+    """Bucket related, before Label related, has 案件A and 案件C (not 案件B without links, nor 案件D on no task)."""
+    open_page(page, f"{server}#links")
+
+    sections = page.locator("#links > details")
+    assert sections.evaluate_all("sections => sections.map(s => s.id)") == ["links-buckets", "links-labels", "links-jobs"]
+    expect(page.locator("#links-buckets > summary")).to_have_text("Bucket related（2）")
+    items = page.locator("#links-buckets .links-bucket")
+    assert items.evaluate_all("items => items.map(i => i.dataset.name)") == ["案件A", "案件C"]
+    first = items.nth(0)
+    expect(first.locator(".links-bucket-name")).to_have_text("案件A")
+    expect(first.locator(".links-bucket-edit")).to_have_text("このバケットを編集")
+    expect(first.locator(".links-bucket-edit")).to_have_attribute("href", "#settings?bucket=%E6%A1%88%E4%BB%B6A")
+    expect(first.locator(".links a")).to_have_text("ポータル")
+    expect(first.locator(".link-name")).to_have_text(str(document))
+    expect(first.locator(".link-remove")).to_have_count(0)
+
+    open_page(page, f"{server}#links?status=todo")
+    assert items.evaluate_all("items => items.map(i => i.dataset.name)") == ["案件A"]
+
+    open_page(page, f"{server}#links?bucket=案件B")
+    expect(items).to_have_count(0)
+    expect(page.locator("#links-buckets > summary")).to_have_text("Bucket related（0）")
+    expect(page.locator("#links-buckets .links-empty")).to_have_text("リンクのあるバケットはありません")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_bucket_related_folds_and_stays_folded(page: Page, server: str) -> None:
+    """Folding Bucket related keeps it in worqueue.links.buckets, folded after a reload."""
+    open_page(page, f"{server}#links")
+    expect(page.locator("#links-buckets")).to_have_attribute("open", "")
+
+    page.click("#links-buckets > summary")
+    page.wait_for_function("localStorage.getItem('worqueue.links.buckets') === 'collapsed'")
+    page.reload()
+    page.wait_for_load_state("networkidle")
+
+    expect(page.locator("#links-buckets")).not_to_have_attribute("open", "")
+    expect(page.locator("#links-labels")).to_have_attribute("open", "")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_bucket_name_narrows_to_it_and_its_links_open(
+    page: Page, server: str, document: Path, opened: list[tuple[str, str]]
+) -> None:
+    """The name sets the bucket, keeping the other conditions; 開く asks the server; このバケットを編集 opens its editor."""
+    open_page(page, f"{server}#links?kind=manage")
+    bucket = page.locator('#links-buckets .links-bucket[data-name="案件A"]')
+    press_and_wait(page, bucket.locator(".link-open"))
+    assert opened == [("open", str(document.resolve()))]
+    expect(page.locator("#bucket-links")).to_be_hidden()
+
+    bucket.locator(".links-bucket-name").click()
+
+    expect(page.locator("#filter-bucket > summary")).to_have_text("バケット: 案件A")
+    assert hash_of(page) == "#links?bucket=案件A&kind=manage"
+    expect(page.locator("#bucket-links")).to_be_hidden()
+
+    bucket.locator(".links-bucket-edit").click()
+    expect(page.locator("#settings")).to_be_visible()
+    assert hash_of(page) == "#settings?bucket=案件A"
+    expect(page.locator("#bucket-table .bucket-editor .links a")).to_have_text("ポータル")

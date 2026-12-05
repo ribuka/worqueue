@@ -186,7 +186,7 @@
 
 ### バケットのリンク（2026-12-05 決定。Issue #156）
 
-- バケットは、ラベルと同じ形（場所と任意の表示名。`check_link` の決まり）のリンクを持てる。CLI（`wq bucket edit`）と Web UI の API（下の「Web UI の API」）で付け外しし、API で開ける。Web UI は Issue #157。
+- バケットは、ラベルと同じ形（場所と任意の表示名。`check_link` の決まり）のリンクを持てる。CLI（`wq bucket edit`）と Web UI の API（下の「Web UI の API」）で付け外しし、API で開ける。Web UI（2026-12-05 決定。Issue #157）は設定の画面で付け外しし（下の「設定の画面のバケット」）、詳細パネルのバケットのパネル（下の「詳細パネルのバケット」）・絞り込みの帯の下（下の「絞り込みの帯の下のバケットのリンク」）・リンクの見方の Bucket related（下の「Web UI のリンクの一覧」）から開く。
   - 理由：バケットは顧客・案件・チームで分ける上位のグループなので、その案件の共通の資料（案件のポータル、共有フォルダ）こそバケットに 1 回だけ持たせたい（ユーザーの要望）。
 - 置き場は `data/buckets.yml` の 1 ファイル。リンクを持つバケットだけを書く。キーはバケットの名前、値は `links` だけを持つマッピング。
 
@@ -722,9 +722,9 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 | キューの一覧 | 並び順の一覧。各行に状態・種別・担当・期限・ラベル・指摘を出し、ドラッグで並べ替える。管理と実装の比率と指摘の件数は左のサイドバーに出す（下の「Web UI のサイドバー」。2026-12-04 決定。Issue #95）。状態の絞り込みで closed を選ぶと、閉じたタスクを 100 件ごとのページで出す（下の「Web UI のキューの一覧」の「閉じたタスクの一覧」。2026-11-29 決定。Issue #29） |
 | かんばん | 状態（`todo`・`doing`・`waiting`）ごとの列と、閉じたタスク（`done`・`canceled`）の closed の列。列の中はキューの順。列の中の上下の移動でキューの並び順が、列の間の移動で状態が変わる。かんばんの上の「列: 状態 / バケット / 担当」で、列をバケットごと・担当ごとにも切り替えられ、その列の間の移動ではバケット・担当が変わる（2026-12-05 決定。Issue #117）。「列: 状態」のときは「行: なし / バケット / 担当」で、状態の列を横切る行（スイムレーン）をバケットごと・担当ごとに分けられ、同じ行の中の横の移動で状態が、同じ列の中の縦の移動でバケット・担当が変わる（2026-12-05 決定。Issue #118）（下の「Web UI のかんばん」） |
 | 依存関係の図 | タスクをノード、依存を矢印で描く。詰まっているところを見る |
-| リンク | 絞り込みに合うタスクに付いたラベルのリンク（Label related）と、タスクのリンク（Job related の Open と Closed）を、折り畳める節に分けて一望する（下の「Web UI のリンクの一覧」。2026-12-04 決定。Issue #104） |
+| リンク | 絞り込みに合うタスクのバケットのリンク（Bucket related。2026-12-05 決定。Issue #157）とラベルのリンク（Label related）と、タスクのリンク（Job related の Open と Closed）を、折り畳める節に分けて一望する（下の「Web UI のリンクの一覧」。2026-12-04 決定。Issue #104） |
 | メモ | メモを絞り込んで日付の新しい順に一覧し、右のメモの詳細パネルで読む・作る・編集する・アーカイブする・削除する・タスクを作る（下の「Web UI のメモ」。2026-12-05 決定。Issue #124） |
-| 設定 | ラベルの一覧と、ラベルのリンクの編集（下の「Web UI の設定の画面」。2026-11-29 決定。Issue #31）。上の帯の ⚙ から開き、見方の切り替えのボタンには足さない |
+| 設定 | ラベルの一覧と、ラベルのリンクの編集（下の「Web UI の設定の画面」。2026-11-29 決定。Issue #31）。バケットの一覧と、名前の変更とリンクの編集（2026-12-04 決定。Issue #109。リンクは 2026-12-05 決定。Issue #157）。上の帯の ⚙ から開き、見方の切り替えのボタンには足さない |
 
 - 既定で開く見方は、キューの一覧。優先順位を決めるのが Worqueue の中心なので。
 - 依存関係の図は、ライブラリを使わず JS で SVG を組み立てて描く（2026-11-29 決定。Issue #14。下の「Web UI の依存関係の図」）。
@@ -737,12 +737,12 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
     - 左右は画面の端まで：`margin: 0 -16px` と左右の `padding: 16px`（上下の `padding: 12px` と下の罫線は今のまま）。理由：`body` の左右の `padding: 16px` の隙間から下の内容が見えないように。`body` の `padding` は変えないので、他の要素の配置は変わらない。
     - `z-index: 20`。理由：今ある最大の `10`（`.menu-body` の絞り込みなどのポップアップ）より上にし、スクロールした内容のポップアップが帯の上に出ないように。`<dialog>` の確認（`showModal()` の最前面）はこれより上のまま。
     - 狭い幅では帯の中身を折り返す（`flex-wrap: wrap`）。帯が 2 行以上になり固定する高さが増えるのは受け入れる（横にはみ出すより読める）。
-    - 固定するのは上の帯と詳細パネル（`position: fixed`。下の「Web UI の詳細パネル」の「パネルの置き方」。2026-12-01 決定。Issue #77）。絞り込みの帯・ラベルのリンク・エラーの帯はスクロールで流れる。理由：固定する高さを小さくして、一覧の見える行を減らさない。
+    - 固定するのは上の帯と詳細パネル（`position: fixed`。下の「Web UI の詳細パネル」の「パネルの置き方」。2026-12-01 決定。Issue #77）。絞り込みの帯・バケットのリンク（Issue #157）・ラベルのリンク・エラーの帯はスクロールで流れる。理由：固定する高さを小さくして、一覧の見える行を減らさない。
     - Tab で移ったフォーカスが帯の下に隠れる場合の対処（`scroll-padding-top` など）はしない。理由：マウスでの操作が中心で、帯の高さが折り返しで変わるため値を決めにくい。
   - 上の帯（件数。どの見方でもキューのタスクから数える。ただし一覧とリンクの見方で閉じたタスクの条件のときは閉じたタスクの件数。下の「閉じたタスクの一覧」・「Web UI のリンクの一覧」）、左のサイドバー（どの見方でも出す。下の「Web UI のサイドバー」。2026-12-04 決定。Issue #95）、絞り込みの帯（依存関係の図では見えなくして場所は残し、`#detail-expand` だけ出す。設定の画面では行ごと隠す。下の「Web UI の絞り込みとラベル」の「絞り込みの帯」。2026-12-02 決定。Issue #81）、エラーの帯は共通。
   - 見方（hash の `<見方>`。`list`・`board`・`graph`・`links`・`notes`・`settings`）が今出している見方から変わると、詳細パネルを閉じる（2026-11-30 決定。Issue #60）。メモの詳細パネルも同じく閉じる（未保存の変更があれば先に確認。2026-12-05 決定。Issue #124。`js/app.js` の `closePanels`）。`閉じる` と同じ動き（`js/detail.js` の `close()`：パネルを隠し、下書きを捨て、読み込み中の `open` の応答は捨てる）。閉じた後に元の見方に戻っても開き直さない。パネルを畳んでいても同じく閉じ（未保存の変更があればパネルが見えなくても確認を出す）、畳んだ状態も解ける（`#detail-expand` は `disabled` に戻る。2026-12-02 決定。Issue #81。理由：「見方が変わったら閉じる」の 1 つの決まりのまま。畳んだパネルだけ残すと、見えない下書きが残る）。
-    - 経路は問わない：見方の切り替えのボタン、上の帯の ⚙、詳細パネルのラベルのパネルの `このラベルを編集`、ブラウザの戻る・進む、手で書いた hash。
-    - 閉じないもの（確認も出さない）：見方が同じままの hash の変更（絞り込みの条件、閉じたタスクの一覧の `page`、設定の画面の中の `edit`）と、今の見方のボタンをもう一度押すこと。
+    - 経路は問わない：見方の切り替えのボタン、上の帯の ⚙、詳細パネルのラベルのパネルの `このラベルを編集`（バケットのパネルの `このバケットを編集` も）、ブラウザの戻る・進む、手で書いた hash。
+    - 閉じないもの（確認も出さない）：見方が同じままの hash の変更（絞り込みの条件、閉じたタスクの一覧の `page`、設定の画面の中の `edit`・`bucket`）と、今の見方のボタンをもう一度押すこと。
     - 未保存の変更があれば、先に確認を出す（下の「詳細パネルの未保存の変更」の「確認を出す操作」）。`編集に戻る` なら見方も URL も変えない。
     - 理由：見方を変えるのは別の見方で全体を見たいときで、前の見方で開いたタスクのパネルが残ると、新しい見方の横幅が狭くなり、どのタスクを見ているかの文脈もずれる（ユーザーの要望）。「見方が変わったら閉じる」の 1 つの決まりにして、経路で分けない。
 
@@ -834,7 +834,7 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
 
 - 文字のボタン（`.btn`。対象のボタンに `btn` のクラスを明示して付ける）：
   - 対象：文字だけのボタンで、メニューの項目・チップ・リンク・書式ツールバー・表のダイアログのハンドルと `＋`・画像のビューアの中のボタン・サイドバーの行（`.sidebar-row`・`.sidebar-label-filter`・`.sidebar-task`）でないもの。`button` の要素全部に当てないのは、メニューの項目などの特別な見た目を打ち消す規則が要るため（自動の判断）。
-  - 2026-12-05 時点の対象：見方の切り替え（`#view-list`・`#view-board`・`#view-graph`・`#view-links`・`#view-notes`）、`#add-button`（主ボタン）、閉じたタスクとリンクの見方の `前へ`・`次へ`（`.pager-prev`・`.pager-next`）、`.links-closed-more`、かんばんの列と行の選択（`#board-columns-choice`・`#board-rows-choice` のボタン）、詳細パネルの `#add-link`・`#edit-save`・`#edit-cancel`・`#log-submit`・`#close-done`・`#close-cancel`・`#reopen`、メモの詳細パネルの `#note-make-task`・`#note-archive`・`#note-delete`・`#note-add-person`・`#note-add-link`・`#note-save`・`#note-cancel`、リンクの入力の `挿入`、`#table-ok`（主ボタン）・`#table-cancel`、`#confirm-back`・`#confirm-proceed`（破棄）、`js/settings.js` の `button()` で作るもの（`label-edit`・`label-delete`（破棄）・`label-rename`・`label-color-auto`・`bucket-rename`・`label-link-submit`）、`js/links.js` の `link-remove`。
+  - 2026-12-05 時点の対象：見方の切り替え（`#view-list`・`#view-board`・`#view-graph`・`#view-links`・`#view-notes`）、`#add-button`（主ボタン）、閉じたタスクとリンクの見方の `前へ`・`次へ`（`.pager-prev`・`.pager-next`）、`.links-closed-more`、かんばんの列と行の選択（`#board-columns-choice`・`#board-rows-choice` のボタン）、詳細パネルの `#add-link`・`#edit-save`・`#edit-cancel`・`#log-submit`・`#close-done`・`#close-cancel`・`#reopen`、メモの詳細パネルの `#note-make-task`・`#note-archive`・`#note-delete`・`#note-add-person`・`#note-add-link`・`#note-save`・`#note-cancel`、リンクの入力の `挿入`、`#table-ok`（主ボタン）・`#table-cancel`、`#confirm-back`・`#confirm-proceed`（破棄）、`js/settings.js` の `button()` で作るもの（`label-edit`・`label-delete`（破棄）・`label-rename`・`label-color-auto`・`bucket-rename`・`bucket-edit`・`label-link-submit`・`bucket-link-submit`）、`js/links.js` の `link-remove`。
   - 形：`display: inline-flex`（中を縦横の中央に、間は `--space-2`）、`min-height: var(--control-height)`、`padding: 0 var(--space-3)`、枠 `1px solid var(--control-border)`、`--radius-md`、背景 `--control-bg`、文字は `CanvasText` の `--weight-regular`、`cursor: pointer`、折り返さない。
   - マウスを乗せたとき（`:hover:not(:disabled)`）は背景 `--control-bg-hover`。押したとき（`:active:not(:disabled)`）は背景 `--control-bg-active` と `translateY(1px)`（押した感じを形でも示す。自動の判断）。キーボードのフォーカス（`:focus-visible`）は `outline: none` と `box-shadow: var(--focus-ring)`。
   - 押せないとき（`:disabled`）：`opacity: 0.5` と `cursor: not-allowed`。マウスを乗せても押しても変わらない。理由：前の `color: GrayText` は `--muted` とほぼ同じ灰色で、押せるかどうかが分かりにくかった（自動の判断）。
@@ -1007,6 +1007,11 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 詳細パネルのバケット（2026-12-04 決定。Issue #109。`js/detail.js`）：
 
+- 閲覧モードの `#detail-fields` の `バケット` の値は、バケットがあれば `<details class="menu bucket-menu">`（`<summary>` はバケットの名前。選択の一覧と同じ枠と `▾`）。押すとその下にバケットのパネル（`<div id="bucket-panel" class="menu-body">`）を出す。外のクリックと Esc で閉じる（`js/menu.js`）。バケットが無ければ `None` の文字だけ（押せない）。2026-12-05 決定。Issue #157。
+  - 理由：ラベルのチップがラベルのパネルを開くのと同じ形にする（同じ閉じ方・同じ部品で済む。自動の判断）。
+  - パネルの中身と読み方はラベルのパネル（下の「詳細パネルのラベルのパネル」）と同じ部品（`js/linkpanel.js` の `createLinkPanel("bucket", …)`）：見出し `<名前> のリンク`（`.bucket-panel-head`）、リンクの一覧（開くだけ。`外す` なし。無ければ `なし`）、そのバケットの `note_count` が 1 以上なら `このバケットのメモ（<m> 件）`（`<a class="bucket-panel-notes" href="#notes?bucket=<名前>">`。`GET /api/buckets` を読むまでは隠す）、一番下に `このバケットを編集`（`<a class="bucket-panel-edit" href="#settings?bucket=<名前>">`）。どちらのリンクも押すとパネルは閉じる。
+  - 開くたびに `GET /api/buckets` を読む（最後に開いたものの応答だけを描く）。ローカルのリンクは開く API（`POST /api/buckets/{name}/links/{index}/open`）に読んだときの `buckets.yml` の版を送り、開いても読み直さない。
+  - 編集モードとメモの詳細パネルは変えない（メモの詳細パネルにはラベルのパネルも無い。自動の判断）。
 - 編集モードと下書きのフォームの `担当` の入力の前に `<label>バケット <input id="edit-bucket" list="bucket-options" autocomplete="off"></label>` と `<datalist id="bucket-options">`。
   - 理由：新しい名前も打て、既存の名前は候補から選べて打ち間違いが減る（ユーザーの判断）。
 - 候補：編集モードに入るたび（空の下書きともとにしたタスクからの下書きも。`setMode` が `view` 以外にするとき）に `GET /api/buckets` を読み、名前の順に `<option value="<名前>">` で並べる（`createBucketOptions`）。読み込みは世代を進め、最後に始めたものの応答だけを使う。失敗したらエラーの帯に出し、候補なしで続ける（入力はできる）。
@@ -1519,22 +1524,24 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 ### Web UI のリンクの一覧（2026-12-04 決定。Issue #104）
 
-絞り込みに合うタスクのリンクと、そのタスクに付いたラベルのリンクを、1 画面で見て開く見方（`js/linksview.js`）。hash は `#links?<クエリ>`（クエリは一覧と同じ絞り込みの条件。`page` は閉じたタスクの条件のときだけ読む）。中身は `<section id="links" class="links-view">`。
+絞り込みに合うタスクのリンクと、そのタスクのバケットとラベルのリンクを、1 画面で見て開く見方（`js/linksview.js`）。hash は `#links?<クエリ>`（クエリは一覧と同じ絞り込みの条件。`page` は閉じたタスクの条件のときだけ読む）。中身は `<section id="links" class="links-view">`。
 
 - 理由：タスクのリンクは詳細パネルでしか見られず、案件それぞれの資料の場所を見渡すには 1 件ずつ開くしかなかった（ユーザーの要望）。一覧・かんばんの行やカードにはリンクを出さない決まり（上の「リンク」）は変えず、別の見方にした。
-- 絞り込みの帯は一覧と同じく出して、その条件で絞る（`filtersView()`）。帯の下のラベルのリンク（`#label-links`）は出さない（Label related に同じリンクが出るため）。上の帯の件数は一覧と同じ（閉じたタスクの条件なら `closed <total> 件`）。サイドバーの担当・ラベルを押すと、一覧と同じく条件を切り替える。
+- 絞り込みの帯は一覧と同じく出して、その条件で絞る（`filtersView()`）。帯の下のバケットのリンク（`#bucket-links`）とラベルのリンク（`#label-links`）は出さない（Bucket related と Label related に同じリンクが出るため）。上の帯の件数は一覧と同じ（閉じたタスクの条件なら `closed <total> 件`）。サイドバーの担当・ラベルを押すと、一覧と同じく条件を切り替える。
 - まとめ方はタスクごと（ユーザーの判断）。理由：Worqueue の単位がタスクで、「この案件の資料はどこか」を見る目的に合う。種類での並べ替えや、同じ場所を貼ったタスクの逆引きはできないが受け入れる。
 
 節（どれも `<details>` で折り畳める。上からこの順）：
 
 | 節 | `details` の id | `summary` | localStorage のキー |
 | --- | --- | --- | --- |
+| Bucket related | `links-buckets` | `Bucket related（<出したバケットの数>）` | `worqueue.links.buckets` |
 | Label related | `links-labels` | `Label related（<出したラベルの数>）` | `worqueue.links.labels` |
 | Job related | `links-jobs` | `Job related` | `worqueue.links.jobs` |
 | Job related の中の Open | `links-open` | `Open（<出したタスクの数>）` | `worqueue.links.open` |
 | Job related の中の Closed | `links-closed` | `Closed（<出したタスクの数>）` | `worqueue.links.closed` |
 
-- ラベルのリンクも出し、タスクのリンクと節を分けて、Label related を先頭に置く（ユーザーの判断）。理由：ラベル共通の資料も一望したいが、タスクの資料と混ざると「どのタスクの資料か」がぼやける。
+- ラベルのリンクも出し、タスクのリンクと節を分けて、Label related を Job related の前に置く（ユーザーの判断）。理由：ラベル共通の資料も一望したいが、タスクの資料と混ざると「どのタスクの資料か」がぼやける。
+- バケットのリンクの節 Bucket related は先頭（Label related の前）に置く（2026-12-05 決定。Issue #157）。理由：サイドバーと絞り込みの帯の順（バケット・担当・ラベル）とそろえ、大きな分け方を先にする（自動の判断）。
 - 開閉は節ごとに localStorage に `open` か `collapsed` で覚える（`toggle` のたび。既定は `open`。読み書きは `try`/`catch` で包み、失敗しても動く）。サイドバーの `worqueue.sidebar` と同じ扱い。`toggle` のイベントは `open` の属性が変わった後に非同期で届くので、e2e では localStorage に書かれるのを待ってから読み直す。
 - Open と Closed の出し分けは、かんばんの「出す列」と同じ（`showsStatus`）：状態の絞り込みが既定なら両方、`todo`・`doing`・`waiting` なら Open だけ、`closed`・`done`・`canceled` なら Closed だけ。出さない節は `hidden`。理由：既定で流れ全体を見せる、かんばんの決まりにそろえる。
 
@@ -1557,9 +1564,16 @@ Label related：
 - 1 つのラベル（`<article class="links-label" data-name>`）：見出しの行にチップ（押すと絞り込みに足す）と `このラベルを編集`（`<a class="links-label-edit" href="#settings?edit=<名前>">`。押すとサイドバーの鉛筆と同じ `pressView` で設定の画面のそのラベルの編集の欄へ）。その下にラベルのリンク（`showLinks`。`外す` なし）。ローカルのリンクは、帯の下のラベルのリンクと同じく、最後に読んだ `labels.yml` の版で開く API を呼ぶ。
 - 無ければ `リンクのあるラベルはありません`。データは `loadLabels` が読む `GET /api/labels` を使い、API の呼び出しは足さない。
 
+Bucket related（2026-12-05 決定。Issue #157）：
+
+- 出すバケット：Job related に出しうるタスク（Label related と同じ範囲）のバケットのうち、`buckets.yml` にリンクを持つもの。並びは `GET /api/buckets` の順（名前の順）。どのタスクにも無いバケット（`buckets.yml` にだけあるもの）と、範囲の外のタスクだけのバケットは出さない。
+- 1 つのバケット（`<article class="links-bucket" data-name>`）：見出しの行に名前のボタン（`.links-bucket-name`。押すと条件のバケットをその名前にする。ほかの条件は残し、1 ページ目）と `このバケットを編集`（`<a class="links-bucket-edit" href="#settings?bucket=<名前>">`。押すと `pressView` で設定の画面のそのバケットの編集の欄へ）。その下にバケットのリンク（`showLinks`。`外す` なし）。ローカルのリンクは、帯の下のバケットのリンクと同じく、最後に読んだ `buckets.yml` の版で開く API を呼ぶ。
+  - 名前のボタンは条件を置き換える（ラベルのチップは「足す」が、バケットの条件は 1 つだけ）。サイドバーの `toggleBucket` と違い、押しても外さない。理由：Bucket related に出ているのは今の条件に合うタスクのバケットで、押す目的が「このバケットだけを見る」ため（自動の判断）。
+- 無ければ `リンクのあるバケットはありません`。データは `loadBuckets`（下の「絞り込みの帯の下のバケットのリンク」）が読む `GET /api/buckets` を使う。
+
 編集：
 
-- この見方ではリンクを付け外ししない（ユーザーの判断）。タスクのリンクはタイトルから開く詳細パネルで、ラベルのリンクは `このラベルを編集` から移る設定の画面で直す。理由：編集の流れ（未保存の確認・409・保存の単位）をこれ以上増やさない。その場で外したくなったら後から足せる。
+- この見方ではリンクを付け外ししない（ユーザーの判断）。タスクのリンクはタイトルから開く詳細パネルで、ラベルとバケットのリンクは `このラベルを編集`・`このバケットを編集` から移る設定の画面で直す。理由：編集の流れ（未保存の確認・409・保存の単位）をこれ以上増やさない。その場で外したくなったら後から足せる。
 - リンクの文字での絞り込みと、CLI のコマンドは持たない（エージェントは `wq list --json` の `links` を読む）。
 
 ### Web UI のメモ（2026-12-05 決定。Issue #124）
@@ -1762,7 +1776,7 @@ Label related：
 
 置き方：
 
-- `header.bar` の後ろを `<div class="page">`（`display: flex`・`gap: 16px`）で包み、左に `#sidebar`、右に `<div class="content">`（`flex: 1`・`min-width: 0`。中は `#toolbar`・`#label-links`・`#error`・`main.layout`）を置く。`.content` の子は字下げを変えない（他の変更とぶつかりにくいように）。
+- `header.bar` の後ろを `<div class="page">`（`display: flex`・`gap: 16px`）で包み、左に `#sidebar`、右に `<div class="content">`（`flex: 1`・`min-width: 0`。中は `#toolbar`・`#bucket-links`・`#label-links`・`#error`・`main.layout`）を置く。`.content` の子は字下げを変えない（他の変更とぶつかりにくいように）。
 - `.sidebar`：開いているときは `width: 240px`。`position: sticky`・`top: var(--bar-height)`・`height: calc(100vh - var(--bar-height))` で上の帯の下に残り、中身が高ければサイドバーの中でスクロールする（`overflow-y: auto`・`overscroll-behavior: contain`）。背景はアプリの地（`--surface-app`）、右の縁に罫線。
   - `--bar-height` は上の帯の `offsetHeight`。`js/app.js` の `followDetailTop()` が `--detail-top` と同じ契機（`scroll` と `body` の `ResizeObserver`）で書く。理由：上の帯が折り返して高くなっても合わせ直す。
   - `margin: 0 0 -16px -16px`：左は `body` の左の `padding` の上まで出して画面の左端に付ける。下は、サイドバーの高さに `body` の下の `padding` が足されて、短いページでもスクロールが出るのを防ぐ。
@@ -1842,20 +1856,20 @@ Label related：
 
 ### Web UI の設定の画面（2026-11-29 決定。Issue #31）
 
-ラベルを編集する入口（ユーザーの判断）。バケットの名前の変更もここに置く（2026-12-04 決定。Issue #109。下の「設定の画面のバケット」）。どのタスクにも付いていないラベルも編集でき、名前・色・削除（Issue #34）も同じ場所に置く（一覧・かんばん・詳細パネルからは変えない）。
+ラベルを編集する入口（ユーザーの判断）。バケットの名前の変更とリンクの編集もここに置く（2026-12-04 決定。Issue #109。リンクは 2026-12-05 決定。Issue #157。下の「設定の画面のバケット」）。どのタスクにも付いていないラベルも編集でき、名前・色・削除（Issue #34）も同じ場所に置く（一覧・かんばん・詳細パネルからは変えない）。
 
 - 入口：上の帯（`header.bar`）の右端、`追加` の右の `<button id="settings-button" type="button" class="icon-button" aria-label="設定" title="設定">`。押すと hash を `#settings` にする。
   - 中身は SVG の歯車のアイコンだけ（線の描き方は詳細パネルのアイコンのボタンと同じ。`18px`。2026-12-01 決定。Issue #74）。枠と背景はふだん透明で、ホバーで `.icon-button:hover` の薄い枠と文字色。理由：前の文字の `⚙` はブラウザ標準のボタンの枠つきで野暮ったい（ユーザーの判断）。文字の `⚙` はフォントで見た目が変わるので SVG にした。大きさは上の帯の見出し（18px）に合わせた。
 - 見方の 1 つ（`js/filter.js` の `HASH_VIEWS` の `settings`）。見方の切り替えのボタン（一覧・かんばん・図・リンク）には足さない（どれも `aria-pressed="false"` になる）。理由：再読み込みで同じ画面が開き、ふだん使う見方のボタンを増やさない。
   - 絞り込みの帯（`#toolbar` の行ごと。`#detail-expand` も）・帯の下のラベルのリンク・上の帯の `追加` を隠す。上の帯は共通（キューの全体で数える）。詳細パネルは設定の画面に移ると閉じ（上の「Web UI の画面」の「見方の切り替え」。2026-11-30 決定。Issue #60）、設定の画面にはタスクを開く操作が無いので、設定の画面ではいつも閉じている。
-  - hash は絞り込みの条件（#29 の `page` も）を持たない：`#settings` に移ると条件は外れ、見方のボタンで戻ると条件なしで開く。ブラウザの戻るで前の hash（条件付き）に戻れる。開いている編集の欄は `edit` に持つ：`#settings?edit=<名前>`（`URLSearchParams`。`js/filter.js` の `settingsHash`）。知らない名前の `edit` は無視する。理由：条件は一覧とかんばんのもので、hash の `?` は `edit` に使う。
+  - hash は絞り込みの条件（#29 の `page` も）を持たない：`#settings` に移ると条件は外れ、見方のボタンで戻ると条件なしで開く。ブラウザの戻るで前の hash（条件付き）に戻れる。開いている編集の欄は、ラベルのものは `edit`、バケットのもの（2026-12-05 決定。Issue #157）は `bucket` に持つ：`#settings?edit=<名前>`・`#settings?bucket=<名前>`（`URLSearchParams`。`js/filter.js` の `parseHash` が `editor: {kind, name}` に読み、`settingsHash(editor)` が書く）。開ける欄はラベルとバケットを合わせて同時に 1 つ（hash は `edit` か `bucket` のどちらか 1 つを持つ。手で両方を書いたら `edit` を使う）。知らない名前の `edit`・`bucket` は無視する。理由：条件は一覧とかんばんのもので、hash の `?` は編集の欄に使う。ラベルとバケットに同じ名前があっても区別でき、今の `#settings?edit=<ラベル>` のリンクと E2E を壊さない（自動の判断）。
 - 中身（`<section id="settings">`。`js/settings.js`）：見出し `設定`（`<h1>`）、その下に `ラベル`（`<h2>`）の節、その後に `バケット`（`<h2>`）の節（下の「設定の画面のバケット」）。
   - ラベルの一覧（`<table id="label-table">`）：`GET /api/labels` のすべてのラベル（`count` 0 のものも）を名前の順に 1 行ずつ（`<tr data-name="<名前>">`）。列はチップ（`labelChip`）・`タスク <n> 件・メモ <m> 件`（付いているタスクとメモの数。`m` が 1 以上なら `メモ <m> 件` を `#notes?label=<名前>`（名前は `encodeURIComponent`）へのリンク `<a class="note-count">` にする。2026-12-05 決定。Issue #124）・`リンク <n>`・`編集`（`.label-edit`、`type="button"`）。ラベルが 1 つも無ければ `ラベルはありません`（`#label-table-empty`）。
-  - `編集` を押すと hash を `#settings?edit=<名前>` にし、その行の下に編集の欄（`<tr class="label-editor-row">` の中の `.label-editor`）を開く。開けるのは同時に 1 つ（別の行の `編集` で閉じて移る）。開いている行のボタンの文字は `閉じる` で、押すと hash を `#settings` に戻して閉じる。
+  - `編集` を押すと hash を `#settings?edit=<名前>` にし、その行の下に編集の欄（`<tr class="label-editor-row">` の中の `.label-editor`）を開く。開けるのは同時に 1 つ（別の行の `編集` で閉じて移る。バケットの欄が開いていれば閉じる）。開いている行のボタンの文字は `閉じる` で、押すと hash を `#settings` に戻して閉じる。
   - 編集の欄は上から `名前`・`色`・`リンク`（それぞれ見出しの `<h3>`）と `削除`（2026-11-29 決定。Issue #34。下の「編集の欄の名前・色・削除」）。`リンク`：リンクの一覧（`<ul class="links">`）は詳細パネルのリンクと同じ表示（`js/links.js` の `showLinks`。ウェブは新しいタブのリンク、ローカルは `開く`・`フォルダを開く` のアイコンのボタン。どのリンクも先頭に種類のアイコン。Issue #67）で、各行の最後、アイコンの右に文字のボタンの `外す`（`.link-remove`、`type="button"`、`margin-left: var(--space-2)`）。無ければ `なし`。下に足す欄（`.label-link-add`）：場所（`.label-link-url`）・表示名（`.label-link-title`、placeholder `表示名（任意）`）・`追加`（`type="button"`。どちらかの入力で Enter でも同じ）。`追加` は今のリンクの後ろに足す。場所がもうあれば、その位置のまま表示名をこの値（空なら表示名なし）に置き換える（`wq label edit --add-link` と同じ。PR #41 のレビュー）。
   - `外す`・`追加` は押すたびに `PATCH /api/labels/{name}` を送る（リンクの全体。1 回 1 コミット）。理由：タスクの編集のフォームとは別のファイルを書くので、`保存` にまとめない。今の書き込みと同じ `run` の流れ：成功したらラベルを読み直して一覧を描き直す（開いている欄は開いたまま）。エラーはエラーの帯に出し、入力は残す。409 なら読み直す。
   - ローカルのリンクの `開く`・`フォルダを開く` は開く API（`POST /api/labels/{name}/links/{index}/open`）に、読んだときの `labels.yml` の版を送る。何も書かないので読み直さない（エラーはエラーの帯）。
-- 読み込み：設定の画面を開くたび（`hashchange`）と、書き込みの成功の後に `GET /api/labels` と `GET /api/buckets`（2026-12-04 決定。Issue #109）を一緒に読む。読み込みは世代を進め、最後に始めたものの応答だけを描く。
+- 読み込み：設定の画面を開くたび（`hashchange`）と、書き込みの成功の後に `GET /api/labels` と `GET /api/buckets`（2026-12-04 決定。Issue #109）を一緒に読む（409 の後も読み直す）。読み込みは世代を進め、最後に始めたものの応答だけを描く。
 
 編集の欄の名前・色・削除（2026-11-29 決定。Issue #34）：
 
@@ -1869,14 +1883,18 @@ Label related：
 
 設定の画面のバケット（2026-12-04 決定。Issue #109。`js/settings.js` の `createBucketTable`）：
 
-- バケットの一覧（`<table id="bucket-table">`）：`GET /api/buckets` のすべてのバケットを名前の順に 1 行ずつ（`<tr data-name="<名前>">`）。列は名前・`タスク <n> 件・メモ <m> 件`（閉じたタスクとアーカイブしたメモも含む数。`m` が 1 以上なら `メモ <m> 件` を `#notes?bucket=<名前>`（`encodeURIComponent`）へのリンクにする。2026-12-05 決定。Issue #124）・名前の入力（`.bucket-name`。初めは今の名前）・`名前を変える`（`.bucket-rename`、`type="button"`）。バケットが 1 つも無ければ `バケットはありません`（`#bucket-table-empty`）。
-  - 理由：バケットには名前のほかに編集するものが無いので、ラベルのような開閉する編集の欄を持たず、行の中に入力を置く（ユーザーの判断）。hash（`#settings?edit=<ラベル>`）には何も足さない。
+- バケットの一覧（`<table id="bucket-table">`）：`GET /api/buckets` のすべてのバケット（`buckets.yml` にだけあるものも数 0 で）を名前の順に 1 行ずつ（`<tr data-name="<名前>">`）。列は名前・`タスク <n> 件・メモ <m> 件`（閉じたタスクとアーカイブしたメモも含む数。`m` が 1 以上なら `メモ <m> 件` を `#notes?bucket=<名前>`（`encodeURIComponent`）へのリンクにする。2026-12-05 決定。Issue #124）・`リンク <n>`・名前の入力（`.bucket-name`。初めは今の名前）・`名前を変える`（`.bucket-rename`、`type="button"`）・`編集`（`.bucket-edit`、`type="button"`。`リンク <n>` と `編集` は 2026-12-05 決定。Issue #157）。バケットが 1 つも無ければ `バケットはありません`（`#bucket-table-empty`）。
+  - 名前の変更は行の中の入力のまま（ユーザーの判断。Issue #109）。リンクは `編集` で開閉する欄に置く（Issue #157）。理由：名前の変更を欄に移すと今の E2E と hash の決まりが大きく変わり、リンクの欄はラベルと同じ操作にすれば覚えることが増えない（自動の判断）。
+- `編集` を押すと hash を `#settings?bucket=<名前>` にし、その行の下に編集の欄（`<tr class="bucket-editor-row">` の中の `.bucket-editor`）を開く。開いている行のボタンの文字は `閉じる` で、押すと hash を `#settings` に戻して閉じる。開ける欄はラベルとバケットを合わせて同時に 1 つ（上の hash の決まり）。2026-12-05 決定。Issue #157。
+- 編集の欄の中身は見出し `リンク`（`<h3>`）と、ラベルの編集の欄の `リンク` と同じもの（`js/settings.js` の `linkFields`）：リンクの一覧（`showLinks`。各行の最後に `外す`（`.link-remove`）。無ければ `なし`）と足す欄（`.bucket-link-add`：場所 `.bucket-link-url`・表示名 `.bucket-link-title`（placeholder `表示名（任意）`）・`追加`（`.bucket-link-submit`。どちらかの入力で Enter でも同じ））。もうある場所の `追加` は、その位置のまま表示名を置き換える（`wq bucket edit --add-link` と同じ）。
+  - `外す`・`追加` は押すたびに `PATCH /api/buckets/{name}`（名前は `encodeURIComponent`）にリンクの全体と、最後に読んだ `GET /api/buckets` の `version` を送る（1 回 1 コミット）。ラベルのリンクと同じ `run` の流れ：成功したらバケットを読み直して一覧を描き直す（開いている欄は開いたまま）。エラーはエラーの帯に出し、入力は残す。409（`buckets.yml は画面を読み込んだ後に変わりました。読み込み直してください`）なら読み直す。
+  - ローカルのリンクの `開く`・`フォルダを開く` は `POST /api/buckets/{name}/links/{index}/open` に、読んだときの `buckets.yml` の版を送る。読み直さない（エラーはエラーの帯）。
 - `名前を変える` は、入力の前後の空白を除いた値が空か今の名前と同じなら押せない（`input` のたびに描き直す）。押すと：
-  - 新しい名前が最後に読んだ一覧にあれば、確認のダイアログ（`confirmAction`）：見出し `「<新>」はもうあります`、文 `「<旧>」の <n> 件のタスクと <m> 件のメモを「<新>」にまとめます`（メモの件数は 2026-12-05 決定。Issue #124）、ボタン `やめる`（`autofocus`）と `まとめる`（`class="danger"`）。`まとめる` で `merge: true` を送る。理由：CLI の `--merge` と同じく、まとめるのは確かめてから（ユーザーの判断）。
+  - 新しい名前が最後に読んだ一覧にあれば、確認のダイアログ（`confirmAction`）：見出し `「<新>」はもうあります`、文 `「<旧>」の <n> 件のタスクと <m> 件のメモを「<新>」にまとめ、リンクも合わせます`（メモの件数は 2026-12-05 決定。Issue #124。リンクは 2026-12-05 決定。Issue #157。ラベルと同じく、リンクも合わさることを知らせる）、ボタン `やめる`（`autofocus`）と `まとめる`（`class="danger"`）。`まとめる` で `merge: true` を送る。理由：CLI の `--merge` と同じく、まとめるのは確かめてから（ユーザーの判断）。
   - 無ければ確認せずに送る（`merge: false`）。
-  - `POST /api/buckets/{name}/rename`（名前は `encodeURIComponent`。`/` も `%2F`）を `run` の流れで送る。成功したら、バケットの一覧・見方（サイドバーと絞り込みの帯も）・詳細パネル（未保存の変更が無いときだけ）を読み直す（`run` の `refresh`）。エラー（名前の誤り・`バケット <新> はもうあります` など）はエラーの帯に出し、入力は残す（一覧を描き直さない）。版を送らないので 409 は無い（下の「Web UI の API」）。
+  - `POST /api/buckets/{name}/rename`（名前は `encodeURIComponent`。`/` も `%2F`）を `run` の流れで送る。成功したら、バケットの一覧・見方（サイドバーと絞り込みの帯も）・詳細パネル（未保存の変更が無いときだけ）を読み直す（`run` の `refresh`）。その行の編集の欄が開いていれば hash を `#settings?bucket=<新>` にする（ラベルの名前の変更と同じ。Issue #157）。エラー（名前の誤り・`バケット <新> はもうあります` など）はエラーの帯に出し、入力は残す（一覧を描き直さない）。版を送らないので 409 は無い（下の「Web UI の API」）。
 
-詳細パネルのラベルのパネル（`js/labelpanel.js`）：
+詳細パネルのラベルのパネル（`js/linkpanel.js`）：
 
 - 閲覧モードの `#detail-fields` の `ラベル` のチップは、1 つずつ `<details class="menu label-menu">` の `<summary>`（チップと同じ塗り方。`paintChip`）。押すと、そのチップの下にラベルのパネル（`<div id="label-panel" class="menu-body">`。1 つを開いたチップの中へ移して使う）を出す。外のクリックと Esc で閉じる（`js/menu.js` が `details.menu` を閉じるのと同じ）。理由：選択の一覧と同じ閉じ方を、同じ処理で得る。
   - 中身：見出し `<チップ> のリンク`（`.label-panel-head`）、リンクの一覧（開くだけ。表示は設定の画面と同じで `外す` は無い。無ければ `なし`。パネルの幅は `max-width: 320px` まで。上の「詳細パネルのリンク」）、その下に、そのラベルの `note_count` が 1 以上なら `このラベルのメモ（<m> 件）`（`<a class="label-panel-notes" href="#notes?label=<名前>">`。名前は `encodeURIComponent`。押すとメモの見方がそのラベルで絞り込んで開き、パネルは閉じる。`GET /api/labels` を読むまでは隠す。2026-12-05 決定。Issue #124）、一番下に `このラベルを編集`（`<a class="label-panel-edit" href="#settings?edit=<名前>">`）。押すと設定の画面でそのラベルの編集の欄が開き、パネルは閉じる。
@@ -1887,6 +1905,13 @@ Label related：
 
 - 一覧とかんばんで、条件のラベルがちょうど 1 つで、そのラベルにリンクがあれば、絞り込みの帯の下に `<div id="label-links">`：`<チップ> のリンク:`（`.label-links-head`）に続けて、そのリンクを横に並べる（開くだけ。`js/links.js` の `inlineLinks`）。どのリンクも先頭（`.inline-link` の最初の子）に、詳細パネルと同じ種類のアイコン（上の「詳細パネルのリンク」。2026-11-30 決定。Issue #67）。ウェブのリンクは新しいタブのリンク、ローカルのリンクは表示名か場所のボタン（`.link-open`、`title` 属性に場所）で `open`、その横の小さな `フォルダ`（`.link-folder`）で `folder`。開く API には最後に読んだ `GET /api/labels` の版を送り、開いても読み直さない。それ以外（ラベルが 0 か 2 つ以上、リンクが無い、依存関係の図とリンクの見方と設定の画面）では隠す。リンクの見方で隠す理由：Label related に同じリンクが出るため（Issue #104）。
 - 状態の選択（#29）は帯の中にあり、`#label-links` は帯の下（どちらの決まりも変わらない）。
+
+絞り込みの帯の下のバケットのリンク（2026-12-05 決定。Issue #157）：
+
+- 一覧とかんばんで、条件のバケットが名前（`None` でない）で、そのバケットにリンクがあれば、絞り込みの帯の下に `<div id="bucket-links" class="label-links">`：`<名前> のリンク:`（`.label-links-head`）に続けて、そのリンクを横に並べる（`js/filter.js` の `drawBucketLinks`。`inlineLinks` で開くだけ。見た目はラベルのリンクと同じ）。開く API（`POST /api/buckets/{name}/links/{index}/open`）には最後に読んだ `GET /api/buckets` の版を送り、開いても読み直さない。
+- `#label-links` の前（上）に置く。理由：サイドバーと絞り込みの帯の順（バケット・担当・ラベル）とそろえ、大きな分け方を先にする（自動の判断）。
+- それ以外（バケットの条件が無いか `None`、リンクが無い、依存関係の図・リンクの見方・メモの見方・設定の画面）では隠す（`#label-links` と同じく `viewFilter()` で、リンクの見方では条件なしとして描く）。
+- `GET /api/buckets` は `js/app.js` の `loadBuckets` が、`loadLabels` と同じとき（ページを開いたとき・書き込みの成功の後の読み直し（`refresh`））に読む。読み込みは世代を進め、最後に始めたものの応答だけを使う。リンクの見方の Bucket related も同じ読み込みを使う。
 
 ### Web UI の変更の見分け方（2026-11-25 決定）
 
@@ -2743,15 +2768,15 @@ src/worqueue/
     palette.py     本文の書式の色の一覧（static/palette.json）を読む（文字色と背景色の light → dark の辞書 TEXT_COLORS・BACKGROUND_COLORS）
     opener.py      タスクとラベルのローカルのリンクをこの PC で開く（open_link の確かめ、Opener と本物の SystemOpener）
     static/        index.html、app.css、favicon.svg（タブのアイコン）、palette.json（本文の書式の色の一覧。サーバーと画面が読む）、js/（素の ES モジュール。ビルド工程・npm・CDN なし）、vendor/（ビルド済みのライブラリ。上の「技術スタック」）
-      js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、書き込みのエラーと読み直し
+      js/app.js    画面の組み立て、見方（設定の画面も）と絞り込みの切り替え、ラベルとバケットの読み込み、書き込みのエラーと読み直し
       js/api.js    fetch の呼び出しとエラー
       js/status.js タスクの状態（開いている状態 todo・doing・waiting と閉じた状態 done・canceled）と、その出し方（印と見出し）
-      js/filter.js 絞り込みの条件（hash の読み書き。設定の画面の hash と、メモの見方の条件（メモの条件）と開いているメモの hash も。タスクが合うか、選べるバケットと担当の並びと担当の呼び名、GET /api/closed と GET /api/closed/groups のクエリ）と絞り込みの帯、帯の下のラベルのリンク
+      js/filter.js 絞り込みの条件（hash の読み書き。設定の画面の hash（開いている編集の欄）と、メモの見方の条件（メモの条件）と開いているメモの hash も。タスクが合うか、選べるバケットと担当の並びと担当の呼び名、GET /api/closed と GET /api/closed/groups のクエリ）と絞り込みの帯、帯の下のバケットとラベルのリンク
       js/labels.js ラベルのチップと色（色の表）、ラベルの選択の一覧（帯と詳細パネルで共有。メモの帯は人の選択にも使う）
       js/dependencies.js 詳細パネルの依存先のチップと候補の一覧（入力の比べ方、閉じたタスクの検索）
-      js/links.js  タスクとラベルのリンクの表示（閲覧のリンクと開くボタン、横に並べる形、タスクの編集モードの行）
-      js/labelpanel.js 詳細パネルのラベルのチップが開くラベルのパネル（リンク・そのラベルのメモへのリンク・編集へのリンク。labels.js と filter.js の両方を使うので、循環しないように分ける）
-      js/settings.js 設定の画面（ラベルの一覧と、名前・色・リンク・削除の編集の欄。バケットの一覧と名前の変更。どちらもタスクとメモの件数）
+      js/links.js  タスクとラベルとバケットのリンクの表示（閲覧のリンクと開くボタン、横に並べる形、タスクの編集モードの行）
+      js/linkpanel.js 詳細パネルのラベルのチップとバケットが開くパネル（リンク・そのラベルかバケットのメモへのリンク・編集へのリンク。labels.js と filter.js の両方を使うので、循環しないように分ける）
+      js/settings.js 設定の画面（ラベルの一覧と、名前・色・リンク・削除の編集の欄。バケットの一覧と名前の変更、リンクの編集の欄。どちらもタスクとメモの件数。開ける編集の欄は合わせて 1 つ）
       js/notes.js  メモの見方（メモの帯と、条件に合うメモの一覧）
       js/notedetail.js メモの詳細パネル（閲覧モードと編集モード、空の下書き、アーカイブ・削除・タスクを作る、人の欄とその候補、未保存の変更）
       js/sidebar.js 左のサイドバー（キューの全体の指摘・バケット・担当・ラベル・比率の節と、その畳み）
@@ -2774,7 +2799,7 @@ src/worqueue/
       js/groupboard.js かんばんの値の列（バケットごと・担当ごと。出す値と並び、閉じたタスクのアコーディオンとその開閉の覚え方、ドラッグでの項目の変更と並べ替え）
       js/boardcard.js かんばんのカード（項目・ラベルのチップ・⋯ のメニュー・指摘の行・クリック・ドラッグ）
       js/columndrop.js かんばんの列への落とし先（ドラッグ中の列の枠とカードの間の線、落とす位置）
-      js/linksview.js リンクの見方（Label related と Job related の Open・Closed の節、その畳みの覚え方、ラベルとタスクのリンクを開く）
+      js/linksview.js リンクの見方（Bucket related と Label related と Job related の Open・Closed の節、その畳みの覚え方、バケットとラベルとタスクのリンクを開く）
       js/graph.js  依存関係の図（段数と並びと循環を決める関数、SVG での描画）
       js/svg.js    SVG の要素の組み立て（依存関係の図と、線のアイコン：リンクのボタンと種類、表の編集のボタン）
       js/detail.js 詳細パネル（閲覧モードと編集モード、依存先・ラベル・リンクの付け外し・追記・完了、空の下書きともとにしたタスクとメモからの下書き、タスクのメモの欄、未保存の変更）

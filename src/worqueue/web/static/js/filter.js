@@ -1,6 +1,7 @@
 // Keeps the filter of the list, the board, and the links: reads and writes it with the view in the URL's hash
-// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar with the links of its label. The graph
-// keeps the filter in its hash without narrowing by it; the settings keep no filter, only the label they edit. The
+// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar with the links of its bucket and its label.
+// The graph keeps the filter in its hash without narrowing by it; the settings keep no filter, only the editor (of a
+// label or a bucket) open. The
 // notes keep a filter of their own (the notes' filter) and the note open, in the hash as the others keep theirs.
 
 import { createLabelPicker, labelChip } from "./labels.js";
@@ -86,10 +87,10 @@ export function showsStatus(filterStatus, status) {
 // Returns {view, filter, edit, noteFilter, note} from a hash: "board" for `#kanban`, "graph" for `#graph`, "links"
 // for `#links`, "notes" for `#notes`, "settings" for `#settings`, "list" otherwise. Unknown keys, a kind or status not
 // among its values, blank values, and a page that is not an integer of 2 or more (or that is given with the open
-// tasks) are ignored. The settings have no filter, and `edit` (the label whose editor is open, from `edit`; null for
-// none and in the other views). The notes have no filter of the tasks, but the notes' filter `noteFilter` (see
-// parseNoteFilter; NO_NOTE_FILTER in the other views) and `note` (the ID of the note open, from `note`: a positive
-// integer, else null; null in the other views).
+// tasks) are ignored. The settings have no filter, and `editor` (the editor open, see editorOf; null in the other
+// views). The notes have no filter of the tasks, but the notes' filter `noteFilter` (see parseNoteFilter;
+// NO_NOTE_FILTER in the other views) and `note` (the ID of the note open, from `note`: a positive integer, else null;
+// null in the other views).
 export function parseHash(hash) {
   const text = hash.startsWith("#") ? hash.slice(1) : hash;
   const at = text.indexOf("?");
@@ -97,9 +98,9 @@ export function parseHash(hash) {
   const name = at < 0 ? text : text.slice(0, at);
   const view = Object.hasOwn(HASH_VIEWS, name) ? HASH_VIEWS[name] : "list";
   const notes = { noteFilter: NO_NOTE_FILTER, note: null };
-  if (view === "settings") return { view, filter: NO_FILTER, edit: params.get("edit"), ...notes };
+  if (view === "settings") return { view, filter: NO_FILTER, editor: editorOf(params), ...notes };
   if (view === "notes") {
-    return { view, filter: NO_FILTER, edit: null, noteFilter: parseNoteFilter(params), note: noteIdOf(params) };
+    return { view, filter: NO_FILTER, editor: null, noteFilter: parseNoteFilter(params), note: noteIdOf(params) };
   }
   const kind = params.get("kind");
   const status = params.get("status");
@@ -113,7 +114,21 @@ export function parseHash(hash) {
     page: null,
   };
   const page = isClosedFilter(filter) ? pageOf(params.get("page")) : null;
-  return { view, filter: { ...filter, page }, edit: null, ...notes };
+  return { view, filter: { ...filter, page }, editor: null, ...notes };
+}
+
+// The key of the settings' hash that names the editor open, by its kind: a label's or a bucket's (the editor of one
+// label or one bucket opens at a time).
+const EDITOR_KEYS = { label: "edit", bucket: "bucket" };
+
+// Returns the editor the settings' hash's query (`params`) names: {kind, name}, `kind` "label" (from `edit`) or "bucket"
+// (from `bucket`), a label's when both are given; null for none.
+function editorOf(params) {
+  for (const [kind, key] of Object.entries(EDITOR_KEYS)) {
+    const name = params.get(key);
+    if (name !== null) return { kind, name };
+  }
+  return null;
 }
 
 // The states of the notes the notes' filter shows (as GET /api/notes takes them): the notes not archived, the archived
@@ -215,10 +230,11 @@ export function hashOf(view, filter) {
   return `#${name}${query === "" ? "" : `?${query}`}`;
 }
 
-// Returns the hash of the settings with the editor of the label `edit` open (none for null), e.g.
-// "#settings?edit=バグ" (percent-encoded).
-export function settingsHash(edit) {
-  return edit === null ? "#settings" : `#settings?${new URLSearchParams({ edit })}`;
+// Returns the hash of the settings with `editor` ({kind, name}, as parseHash gives it) open (none for null), e.g.
+// "#settings?edit=バグ" for a label's, "#settings?bucket=案件X" for a bucket's (percent-encoded).
+export function settingsHash(editor) {
+  if (editor === null) return "#settings";
+  return `#settings?${new URLSearchParams({ [EDITOR_KEYS[editor.kind]]: editor.name })}`;
 }
 
 // Returns the query of the conditions of a filter for the closed tasks (GET /api/closed and GET /api/closed/groups):
@@ -391,6 +407,21 @@ export function menuItem(menu, pressed, contents, className, onClick) {
 export function drawLabelLinks(root, filter, labels, onOpen) {
   const name = filter.labels.length === 1 ? filter.labels[0] : null;
   const links = labels.find((label) => label.name === name)?.links ?? [];
+  drawBarLinks(root, links, () => labelChip(name), (index, action) => onOpen(name, index, action));
+}
+
+// Draws the links of the filter's bucket below the filter bar in `root`: `<name> のリンク:` and the links in a row (see
+// inlineLinks), when the filter has a bucket by its name (not NO_BUCKET) and `buckets` (from GET /api/buckets) gives
+// it links; otherwise hides `root`. `onOpen(name, index, action)` opens a local link.
+export function drawBucketLinks(root, filter, buckets, onOpen) {
+  const name = filter.bucket === NO_BUCKET ? null : filter.bucket;
+  const links = buckets.find((bucket) => bucket.name === name)?.links ?? [];
+  drawBarLinks(root, links, () => name, (index, action) => onOpen(name, index, action));
+}
+
+// Draws `links` below the filter bar in `root`: `<name> のリンク:` (`name()` gives the name's node) and the links in a
+// row (see inlineLinks), each local one opened with `onOpen(index, action)`; hides `root` without a link.
+function drawBarLinks(root, links, name, onOpen) {
   root.hidden = links.length === 0;
   if (links.length === 0) {
     root.replaceChildren();
@@ -398,6 +429,6 @@ export function drawLabelLinks(root, filter, labels, onOpen) {
   }
   const head = document.createElement("span");
   head.className = "label-links-head";
-  head.append(labelChip(name), " のリンク:");
-  root.replaceChildren(head, ...inlineLinks(links, (index, action) => onOpen(name, index, action)));
+  head.append(name(), " のリンク:");
+  root.replaceChildren(head, ...inlineLinks(links, onOpen));
 }

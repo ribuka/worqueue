@@ -1,4 +1,4 @@
-"""E2E tests of the bucket in the detail panel: shown to read, offered from GET /api/buckets, saved only when changed.
+"""E2E tests of the bucket in the detail panel: to read with its panel, offered from GET /api/buckets, saved if changed.
 
 The popup the browser shows for the ``<datalist>`` is not driven: a value typed in the field stands for one picked.
 """
@@ -6,12 +6,15 @@ The popup the browser shows for the ``<datalist>`` is not driven: a value typed 
 import json
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from playwright.sync_api import Locator, Page, Request, Route, expect
 
+from worqueue.store.bucket_ops import BucketEdit, edit_bucket
+from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task, close_task
-from worqueue.store.task import read_task
+from worqueue.store.task import Link, read_task
 
 pytestmark = pytest.mark.e2e
 
@@ -187,8 +190,9 @@ def test_a_failed_read_of_the_buckets_shows_its_error_and_offers_none(page: Page
 def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str) -> None:
     """A read started on an earlier entry into the form, answered after a later one, is dropped."""
     held: list[Route] = []
-    page.route("**/api/buckets", lambda route: held.append(route))
     open_task(page, server, 1)
+    page.wait_for_load_state("networkidle")  # the page's own read of the buckets, for the filter bar's links
+    page.route("**/api/buckets", lambda route: held.append(route))
     page.click("#detail-edit")
     page.click("#edit-cancel")
     page.click("#detail-edit")
@@ -204,3 +208,65 @@ def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str)
         held[0].fulfill(content_type="application/json", body='{"buckets": [{"name": "古い", "count": 1}]}')
     page.wait_for_timeout(300)  # the late answer would have been drawn by now
     assert options(page).evaluate_all("items => items.map(o => o.value)") == ["新しい"]
+
+
+def test_the_bucket_opens_its_panel_with_its_links_notes_and_editor(
+    page: Page, server: str, data: Path, now: datetime, tmp_path: Path, opened: list[tuple[str, str]]
+) -> None:
+    """The bucket to read opens its links to open (no 外す), このバケットのメモ, and このバケットを編集; Esc closes it."""
+    document = tmp_path / "見積.xlsx"
+    document.write_bytes(b"")
+    add_task(data, NewTask(title="一つ目", kind="implement", bucket="案件B"), now)
+    edit_bucket(data, "案件B", BucketEdit(add_links=(Link("https://example.com/b", "ポータル"), Link(str(document)))))
+    add_note(data, NewNote(title="定例", bucket="案件B"), now)
+    open_task(page, server, 1)
+
+    menu = bucket_value(page).locator("details.bucket-menu")
+    expect(menu.locator("summary")).to_have_text("案件B")
+    menu.locator("summary").click()
+
+    panel = page.locator("#bucket-panel")
+    expect(panel).to_be_visible()
+    expect(panel).to_have_class("menu-body")
+    expect(panel.locator(".bucket-panel-head")).to_have_text("案件B のリンク")
+    expect(panel.locator(".links a")).to_have_text("ポータル")
+    expect(panel.locator(".link-name")).to_have_text(str(document))
+    expect(panel.locator(".link-remove")).to_have_count(0)
+    notes = panel.locator(".bucket-panel-notes")
+    expect(notes).to_have_text("このバケットのメモ（1 件）")
+    expect(notes).to_have_attribute("href", "#notes?bucket=%E6%A1%88%E4%BB%B6B")
+    expect(panel.locator(":scope > a")).to_have_text(["このバケットのメモ（1 件）", "このバケットを編集"])
+    with page.expect_response(lambda r: "/api/buckets/%E6%A1%88%E4%BB%B6B/links/1/open" in r.url):
+        panel.locator(".link-folder").click()
+    assert opened == [("reveal", str(document.resolve()))]
+    expect(panel).to_be_visible()
+    expect(page.locator("#error")).to_be_hidden()
+
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+    menu.locator("summary").click()
+    page.mouse.click(5, 5)
+    expect(panel).to_be_hidden()
+
+    menu.locator("summary").click()
+    page.locator("#bucket-panel .bucket-panel-edit").click()
+
+    assert unquote(page.evaluate("location.hash")) == "#settings?bucket=案件B"
+    expect(page.locator("#bucket-table .bucket-editor .links a")).to_have_text("ポータル")
+    expect(page.locator("#bucket-panel")).to_be_hidden()
+    expect(page.locator("#detail")).to_be_hidden()
+
+
+@pytest.mark.usefixtures("buckets")
+def test_a_bucket_without_links_or_notes_has_its_panel_with_none(page: Page, server: str) -> None:
+    """A bucket only of tasks has なし for its links and no このバケットのメモ; no bucket is only the text None."""
+    open_task(page, server, 1)
+    bucket_value(page).locator("summary").click()
+
+    expect(page.locator("#bucket-panel .links")).to_have_text("なし")
+    expect(page.locator("#bucket-panel .bucket-panel-edit")).to_be_visible()
+    expect(page.locator("#bucket-panel .bucket-panel-notes")).to_be_hidden()
+
+    page.locator('#queue li[data-id="2"] .issue-title').click()
+    expect(bucket_value(page)).to_have_text("None")
+    expect(bucket_value(page).locator("details, summary, button, a")).to_have_count(0)
