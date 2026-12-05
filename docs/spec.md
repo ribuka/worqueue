@@ -1555,6 +1555,8 @@ Label related：
   - `バケット`：1 つを選ぶ一覧（`すべて`、名前を `sort()` の順、最後に `None`。条件にあって一覧に無い名前も足す。タスクの帯のバケットと同じ `drawChoice`・`withBucket`）。
   - 選択の中身の元：条件の無い `GET /api/notes?state=all` を、見方を読むたびに条件付きの読み込みと一緒に読む。理由：条件で絞った結果からだと、選んだ値以外が選べなくなる。
 - 条件が変わるたびに hash を書き換え、`GET /api/notes` を条件付きで読み直す。読み込みは見方の読み込み（`loadView`）の世代に乗り、最後に始めたものの応答だけを描く。
+- 帯の操作（人・ラベル・バケット・状態・文字・`条件をクリア`）は、タスクの帯と同じく変更を帯が最後に変えた条件から作る（2026-12-05 決定。Issue #139。上の「Web UI の絞り込みとラベル」の「絞り込みの帯」）。
+  - 理由：メモの帯は読み込み（`GET /api/notes` の 2 本）の応答の後にしか描き直さないので、最後に描いた条件から作ると、読み込み中に選んだ 2 つ目が 1 つ目を hash から消した（E2E の `test_a_condition_of_the_bar_narrows_the_notes_as_the_api` が CI で時々落ちた原因）。
 
 #### メモの一覧（`<section id="notes">` の `<ul id="note-list" class="issues">`。`js/notes.js`）
 
@@ -1646,6 +1648,9 @@ Label related：
 - 条件は URL の hash に持つ：`#<見方>?<クエリ>`。クエリは `URLSearchParams` で `label`（繰り返し）・`bucket`・`assignee`・`kind`・`status`・`q`・`page`（書くときはこの順。`page` は一覧の閉じたタスクのページ。2026-11-29 決定。Issue #29。`bucket` は 2026-12-04 決定。Issue #109。`js/filter.js` の `CONDITION_KEYS` は `bucket` を先頭に）。例：`#kanban?label=バグ&label=調査&bucket=案件X&assignee=佐藤`、一覧なら `#?label=バグ`。
   - 理由：再読み込みやブックマークで同じ絞り込みが開く。見方を hash で持つ決まりとそろう。
   - 条件を変えたら hash を書き換え、`hashchange` での読み直しに任せる。見方を切り替えても条件のクエリは残す。
+  - 帯の操作（`js/filter.js` の `createFilterBar` のすべて。`条件をクリア` も）は、変更を帯が最後に変えた条件から作り、hash を書き換える前に帯の条件をそれにする（2026-12-05 決定。Issue #139）。帯の外から hash が変わったとき（戻る・進む、リンク、サイドバー）は、次の描画（`render`）が帯の条件を hash のものに入れ直す。
+    - 理由：最後に描いた条件から作ると、前の変更が描かれる前に次の変更をしたとき、前の変更が hash から消える。描き直しの前に hash が外から変わり、その間に帯を操作すると外からの変更が消えるが、受け入れる（次の描画で帯は hash に合う）。
+    - 確かめたこと（2026-12-05。Chrome、Playwright）：タスクの帯は `hashchange` のたびに `showView()` が同期で描き直す（`drawFilters()`）ので、キューの読み込み（`GET /api/queue`）を止めても、Issue #139 より前の作りで 2 つ目のラベルは 1 つ目を消さなかった。消えたのは、1 つ目の `hashchange` が届く前（同じタスクの中）に 2 つ目を選んだときだけ（`tests/e2e/test_filters.py` の `test_a_second_label_checked_before_the_hash_changes_keeps_the_first`）。
   - 見方の読み込み（キューと、一覧とかんばんとリンクの見方では条件で絞った閉じたタスク）は、始めるたびに世代を進め、最後に始めたものの応答だけを描く。理由：条件 A の読み込み中に条件 B へ変えると、遅れて届いた A の応答で閉じたタスクだけが A の結果になりうるため（PR #23 のレビュー）。
   - `bucket` の値は前後の空白を除く。`None` はバケットの無いタスク（`matches` は `task.bucket === null`）、それ以外の値はちょうどその名前（`task.bucket === <値>`。`js/filter.js` の `inBucket`）。条件があるか（`isFiltered`）・条件を変えたら 1 ページ目に戻る決まり・`条件をクリア` はほかの条件と同じ。
   - 知らないクエリのキー、`kind`・`status` の決まった値以外（`status=open` も無視して open にする）、前後の空白を除いて空の `label`・`bucket`・`assignee`・`q`、2 以上の整数でない `page` と state が open のときの `page` は無視する。同じ `label` は 1 つにする。理由：`GET /api/closed` は空の値を 400 にするので、手で書いた hash でエラーの帯を出さないため。

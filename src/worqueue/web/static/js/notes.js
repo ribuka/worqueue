@@ -51,8 +51,9 @@ export function archivedMark() {
 // Wires the filter bar of the notes inside `bar` and the list inside `root` once, and returns {render({notes, all,
 // filter, open}), mark(open)}: `notes` the notes that match `filter` (GET /api/notes with it), `all` every note (GET
 // /api/notes?state=all, whose values the menus offer), and `open` the ID of the note open in its panel (null for none),
-// whose row is marked; mark(open) marks another row. `onFilter(filter)` runs with the notes' filter a control sets;
-// `onOpen(id)` on a click of a row.
+// whose row is marked; mark(open) marks another row. `onFilter(filter)` runs with the notes' filter a control sets,
+// made from the filter the last change set (not the one drawn last, which lags while the notes load); `onOpen(id)` on
+// a click of a row.
 export function createNotesView(root, bar, { onFilter, onOpen }) {
   let filter = NO_NOTE_FILTER;
   const list = root.querySelector("#note-list");
@@ -60,7 +61,11 @@ export function createNotesView(root, bar, { onFilter, onOpen }) {
   const search = bar.querySelector("#note-search");
   const personMenu = bar.querySelector("#note-person");
   const labelMenu = bar.querySelector("#note-label");
-  const change = (changes) => onFilter({ ...filter, ...changes });
+  const set = (next) => {
+    filter = next;
+    onFilter(next);
+  };
+  const change = (changes) => set({ ...filter, ...changes });
   const toggled = (names, name, checked) => (checked ? [...names, name] : names.filter((n) => n !== name));
   const people = createLabelPicker(personMenu.querySelector(".picker"), {
     onToggle: (name, checked) => change({ people: toggled(filter.people, name, checked) }),
@@ -70,7 +75,7 @@ export function createNotesView(root, bar, { onFilter, onOpen }) {
     onToggle: (name, checked) => change({ labels: toggled(filter.labels, name, checked) }),
   });
   search.addEventListener("change", () => change({ q: search.value.trim() || null }));
-  bar.querySelector("#note-clear").addEventListener("click", () => onFilter(NO_NOTE_FILTER));
+  bar.querySelector("#note-clear").addEventListener("click", () => set(NO_NOTE_FILTER));
 
   function drawBar(all) {
     search.value = filter.q ?? "";

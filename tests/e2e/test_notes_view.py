@@ -1,6 +1,8 @@
 """E2E tests of the notes view: switching to it, its list of notes, and its filter bar and hash."""
 
 import datetime as dt
+import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode
@@ -202,6 +204,27 @@ def test_a_condition_of_the_bar_narrows_the_notes_as_the_api(
     expect(page.locator("#note-list > li")).to_have_count(len(expected))
     assert note_ids(page) == expected
     page.reload()
+    expect(page.locator("#note-list > li")).to_have_count(len(expected))
+    assert note_ids(page) == expected
+
+
+NOTE_READS = re.compile(r"/api/notes(\?|$)")
+
+
+def test_a_second_person_picked_while_the_notes_load_keeps_the_first(
+    page: Page,
+    server: str,
+    notes: None,
+    hold_reads: Callable[[re.Pattern[str], Callable[[], None]], Callable[[], None]],
+) -> None:
+    """Picking 鈴木 before the reads for 佐藤 answer keeps both in the hash and lists the notes of both."""
+    open_notes(page, server)
+    release = hold_reads(NOTE_READS, lambda: pick(page, "note-person", "佐藤"))
+    pick(page, "note-person", "鈴木")
+    release()
+
+    expect(page).to_have_url(server + "#notes?person=%E4%BD%90%E8%97%A4&person=%E9%88%B4%E6%9C%A8")
+    expected = api_ids(page, server, [("person", "佐藤"), ("person", "鈴木")])
     expect(page.locator("#note-list > li")).to_have_count(len(expected))
     assert note_ids(page) == expected
 

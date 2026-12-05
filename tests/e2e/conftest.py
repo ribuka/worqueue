@@ -1,5 +1,6 @@
 """E2E setup: the Web UI's server on a free port of 127.0.0.1, over the temporary data/ the test prepares without git."""
 
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from playwright.sync_api import Locator, Page, Position
+from playwright.sync_api import Locator, Page, Position, Route
 
 from worqueue.store import writing
 from worqueue.web.app import create_app
@@ -18,6 +19,8 @@ START_TIMEOUT_SECONDS = 10
 # How long expect_body waits for the text, as Playwright's expect does by default.
 EXPECT_TIMEOUT_SECONDS = 5
 EXPECT_POLL_MS = 50
+# How long hold_reads waits for a read to hold.
+HOLD_TIMEOUT_MS = 5000
 
 # The body field of the detail panel's edit form: the element of its CodeMirror editor, and the editable element in it
 # (which takes what is typed, filled, pasted and dropped).
@@ -151,6 +154,41 @@ def put_body_cursor(page: Page) -> Callable[[int], None]:
 def select_body(page: Page) -> Callable[[int, int], None]:
     """Return the function that focuses the body field and selects its characters [start, end) given."""
     return lambda start, end: page.locator(BODY_EDITOR).evaluate(SELECT, [start, end])
+
+
+@pytest.fixture
+def hold_reads(page: Page) -> Callable[[re.Pattern[str], Callable[[], None]], Callable[[], None]]:
+    """Return the function that holds the page's reads of the URLs given from before the action given runs.
+
+    It runs the action, waits until a read is held (failing after 5 seconds), and returns the function that lets the
+    held reads go, and every later one.
+    """
+
+    def hold(url: re.Pattern[str], action: Callable[[], None]) -> Callable[[], None]:
+        held: list[Route] = []
+        holding = True
+
+        def handle(route: Route) -> None:
+            if holding:
+                held.append(route)
+            else:
+                route.continue_()
+
+        def release() -> None:
+            nonlocal holding
+            holding = False
+            for route in held:
+                route.continue_()
+
+        page.route(url, handle)
+        action()
+        for _ in range(HOLD_TIMEOUT_MS // EXPECT_POLL_MS):
+            if held:
+                return release
+            page.wait_for_timeout(EXPECT_POLL_MS)
+        raise AssertionError(f"no read of {url.pattern} was held")
+
+    return hold
 
 
 @pytest.fixture
