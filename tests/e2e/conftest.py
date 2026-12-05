@@ -1,15 +1,17 @@
 """E2E setup: the Web UI's server on a free port of 127.0.0.1, over the temporary data/ the test prepares without git."""
 
+import logging
 import re
 import threading
 import time
 from collections.abc import Callable, Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 import uvicorn
 from playwright.sync_api import Locator, Page, Position, Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from worqueue.store import writing
 from worqueue.web.app import create_app
@@ -21,6 +23,9 @@ EXPECT_TIMEOUT_SECONDS = 5
 EXPECT_POLL_MS = 50
 # How long hold_reads waits for a read to hold.
 HOLD_TIMEOUT_MS = 5000
+# The requests of the API the server answered, with their times (see timed): pytest shows them for a failed test.
+SERVER_LOG = logging.getLogger("e2e.server")
+SERVER_LOG.setLevel(logging.INFO)
 
 # The body field of the detail panel's edit form: the element of its CodeMirror editor, and the editable element in it
 # (which takes what is typed, filled, pasted and dropped).
@@ -156,6 +161,55 @@ def select_body(page: Page) -> Callable[[int, int], None]:
     return lambda start, end: page.locator(BODY_EDITOR).evaluate(SELECT, [start, end])
 
 
+def timed(app: ASGIApp) -> ASGIApp:
+    """Return ``app`` made to log, for each request of the API, when it started and how long the server took to answer it.
+
+    The time is in UTC, as the lines of the CI log. The static files are not logged (the trace of the page has them).
+    The lines go to the logger ``e2e.server`` at INFO, which pytest shows under "Captured log call" of a failed test:
+    with the trace of the page, they tell a slow answer of the server from a page that did not ask or did not draw.
+
+    Parameters
+    ----------
+    app : ASGIApp
+        The app of the Web UI.
+
+    Returns
+    -------
+    ASGIApp
+        The app that runs ``app`` and logs each request once it is answered (or fails).
+    """
+
+    async def run(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            await app(scope, receive, send)
+            return
+        started = datetime.now(UTC)
+        start = time.perf_counter()
+        status = None
+
+        async def sending(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        try:
+            await app(scope, receive, sending)
+        finally:
+            query = scope["query_string"].decode()
+            SERVER_LOG.info(
+                "%s %s %s%s -> %s in %.0f ms",
+                started.strftime("%H:%M:%S.%f")[:-3],
+                scope["method"],
+                scope["path"],
+                f"?{query}" if query else "",
+                status,
+                (time.perf_counter() - start) * 1000,
+            )
+
+    return run
+
+
 @pytest.fixture
 def hold_reads(page: Page) -> Callable[[re.Pattern[str], Callable[[], None]], Callable[[], None]]:
     """Return the function that holds the page's reads of the URLs given from before the action given runs.
@@ -195,7 +249,7 @@ def hold_reads(page: Page) -> Callable[[re.Pattern[str], Callable[[], None]], Ca
 def server(data: Path, now: datetime, opener: Opener, memory_refresh_seconds: int) -> Iterator[str]:
     """Serve the app on ``data`` in a thread until the test ends, and return its URL."""
     app = create_app(data, lambda: now, opener, memory_refresh_seconds=memory_refresh_seconds)
-    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+    config = uvicorn.Config(timed(app), host="127.0.0.1", port=0, log_level="warning")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
