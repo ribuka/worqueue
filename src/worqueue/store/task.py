@@ -770,13 +770,26 @@ def bucket_field(value: object) -> str | None:
     """
     if value is None:
         return None
-    if not isinstance(value, str) or not _is_bucket_as_written(value):
+    if not isinstance(value, str) or not is_bucket_as_written(value):
         raise InvalidFileError(f"bucket は「,」と改行を含まず「.」「..」「None」でない空でない文字列か null にしてください: {value!r}")
     return value
 
 
-def _is_bucket_as_written(value: str) -> bool:
-    """Return whether ``check_bucket`` returns ``value`` unchanged."""
+def is_bucket_as_written(value: object) -> bool:
+    """Return whether ``value`` read from a YAML file is a bucket name as written.
+
+    Parameters
+    ----------
+    value : object
+        The value read.
+
+    Returns
+    -------
+    bool
+        Whether it is a string that ``check_bucket`` returns unchanged.
+    """
+    if not isinstance(value, str):
+        return False
     try:
         return check_bucket(value) == value
     except WorqueueError:

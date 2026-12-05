@@ -157,7 +157,7 @@
 - タスクはバケットを 0 か 1 つ持つ（任意。ユーザーの判断）。理由：重ならずに分けられ、レポートで同じタスクが 2 回出ない。
 - 特定の意味（顧客など）に限らない、汎用のグループ分け（ユーザーの判断。何で分けるかは使う人が決める）。
 - ラベルとは結び付けない。ラベルがバケットに属することはない（ユーザーの判断。バケットはラベルと別の、上位の分け方にする）。
-- バケットの名前の定義のファイルは持たない。どこかのタスク（閉じたものも）かメモ（アーカイブしたものも。上の「メモ」。2026-12-05 決定。Issue #123）に付いている名前がバケットである（ユーザーの判断。担当とラベルと同じく自由な文字列。打ち間違いは名前の変更でまとめる）。
+- バケットの名前の定義のファイルは持たない。どこかのタスク（閉じたものも）かメモ（アーカイブしたものも。上の「メモ」。2026-12-05 決定。Issue #123）に付いている名前と、`data/buckets.yml` にリンクを持つ名前（下の「バケットのリンク」。2026-12-05 決定。Issue #156）がバケットである（ユーザーの判断。担当とラベルと同じく自由な文字列。打ち間違いは名前の変更でまとめる）。
 - バケットの無いことは、JSON とファイルでは `null`、表示と絞り込みでは `None`（ユーザーの判断）。人向けの表と `wq show` の値は、ほかの項目と同じく `-`。
 - 名前の決まり（書くときも読むときも）：ラベルの決まり（上の「ラベル」）に `None` を足したもの。`store/task.py` の `check_bucket(name)` が前後の空白を除いてから、次の順に確かめる。どれも `WorqueueError`（終了コード 1、API は 400）。
   1. 空：`バケットが空です`
@@ -169,19 +169,49 @@
   - 理由：`None` はバケットの無いことを表す値として、表示と絞り込み（`--bucket None`）に使うため（ユーザーの判断）。`.`・`..` は、API のパスに名前を入れるのでラベルと同じ理由で禁じる。`,` も、将来の区切りに使えるようにラベルと同じく禁じる。
   - `None` を表す文字列は `store/task.py` の `NO_BUCKET`。
 - 絞り込めるバケットは 1 つだけ（ユーザーの判断。担当と同じ。「あるバケットの仕事だけを見る」使い方に合う）。`None` でバケットの無いタスクを絞り込める（ユーザーの判断。分け忘れを拾える）。ラベルの絞り込みの意味（AND）は変えない（ユーザーの判断。`--label` を使うエージェントへの影響を避ける）。
-- `wq bucket` のサブコマンドは `list` と `rename`（ユーザーの判断。削除は `wq edit --no-bucket` で 1 件ずつ外せば足りる）。バケットの色・リンク・定義のファイルは持たない。
+- `wq bucket` のサブコマンドは `list`・`show`・`edit`・`rename`（ユーザーの判断。削除は `wq edit --no-bucket` で 1 件ずつ外せば足りる。`show`・`edit` は 2026-12-05 決定。Issue #156）。バケットの色と削除のコマンドは持たない。リンクだけを持つバケットは `wq bucket edit <名前> --clear-links` で消える。
 - `store/bucket_ops.py`：
-  - `Bucket`：`name` と `count`（それを持つタスクの数。閉じたものも）と `note_count`（それを持つメモの数。アーカイブしたものも。2026-12-05 決定。Issue #123）、`summary()` は `{"name", "count", "note_count"}`。
-  - `list_buckets(data)`：すべてのタスクのファイル（閉じたものも）とメモのファイル（アーカイブしたものも）のバケットと数。名前の Python の文字列の順。バケットの無いタスクとメモは数えない。読むだけで、ロックを取らず、何も作らない（`data/` が無ければ `[]`）。
-  - `show_bucket(data, name)`：`check_bucket` で確かめ、1 つのバケットを返す。どのタスクにもメモにも無い名前は `count`・`note_count` 0。
+  - `Bucket`：`name` と `count`（それを持つタスクの数。閉じたものも）と `note_count`（それを持つメモの数。アーカイブしたものも。2026-12-05 決定。Issue #123）と `links`（`buckets.yml` のリンク。2026-12-05 決定。Issue #156）、`summary()` は `{"name", "count", "note_count", "links"}`（各リンクは `Link.summary()`）。
+  - `list_buckets(data)`：すべてのタスクのファイル（閉じたものも）とメモのファイル（アーカイブしたものも）のバケットと数に加えて、`buckets.yml` にだけあるバケットも `count`・`note_count` 0 で返す（Issue #156）。名前の Python の文字列の順。バケットの無いタスクとメモは数えない。読むだけで、ロックを取らず、何も作らない（`data/` が無ければ `[]`）。
+  - `show_bucket(data, name)`：`check_bucket` で確かめ、1 つのバケットをリンクとともに返す。どのタスクにもメモにも `buckets.yml` にも無い名前は `count`・`note_count` 0・リンクなし（エラーにしない）。
   - `rename_bucket(data, old, new, merge, lock_timeout=...)`：`rename_label` と同じ手順（`writing.write_locked`）。
     - `old` と `new` は `check_bucket` で確かめる。同じ名前なら何もしない（書かず、コミットもしない。戻り値は `([], [], False)`）。
-    - ロックの下ですべてのタスクとメモのファイルを読み直す。`old` を持つタスクもメモも無ければ `バケット <old> がありません`。`new` を持つタスクかメモがあって `merge` が偽なら `BucketExistsError`（`store/errors.py`。`WorqueueError` の下位）`バケット <new> はもうあります`（CLI は `。まとめるには --merge を付けてください` を足す）。
-    - `old` を持つタスクとメモのバケットを `new` にし（メモは 2026-12-05 決定。Issue #123）、1 コミット：`bucket rename <old> → <new>`、まとめたとき（`new` がもうあったとき）は `bucket merge <old> → <new>`（`merge` が真でも `new` が無かったときは rename）。
+    - ロックの下ですべてのタスクとメモのファイルと `buckets.yml` を読み直す。`old` がどのタスクにもメモにも `buckets.yml` にも無ければ `バケット <old> がありません`。`new` がどこか（タスクかメモか `buckets.yml`）にあって `merge` が偽なら `BucketExistsError`（`store/errors.py`。`WorqueueError` の下位）`バケット <new> はもうあります`（CLI は `。まとめるには --merge を付けてください` を足す）。
+    - `buckets.yml` に `old` があれば、そのリンクを `new` に移す（2026-12-05 決定。Issue #156）。まとめるとき（`new` がもうあったとき）は、`new` のリンクの後ろに、`old` のリンクのうち場所が `new` に無いものを続ける（`rename_label` と同じ。残す方の設定を壊さない。`store/list_edit.py` の `merged_links` を共有する）。`buckets.yml` に `old` が無ければ書かない。
+    - `old` を持つタスクとメモのバケットを `new` にし（メモは 2026-12-05 決定。Issue #123）、書いたファイル（タスク・メモ・`buckets.yml`）を 1 コミット：`bucket rename <old> → <new>`、まとめたとき（`new` がもうあったとき）は `bucket merge <old> → <new>`（`merge` が真でも `new` が無かったときは rename）。
     - タスクの履歴には書かない（`rename_label` と同じ理由）。時刻を使わないので `now` は受け取らない。
-    - 版の照合はしない（`expected` を受け取らない）。理由：定義のファイルが無く、ロックの下でタスクのファイルを読み直すので、書いた内容は一貫する（`rename_label` もタスクのファイルの版は照合しない）。詳細パネルで同じタスクを編集している最中なら、そのタスクの保存は今の決まりどおり 409 になる。
+    - 版の照合はしない（`expected` を受け取らない）。理由：ロックの下でタスクとメモのファイルと `buckets.yml` を読み直すので、書いた内容は一貫する（`rename_label` もタスクのファイルの版は照合しない）。`buckets.yml` の版の照合を足すと API の本体が変わり、Web UI（Issue #157）の範囲も広がる（2026-12-05 決定。Issue #156）。詳細パネルで同じタスクを編集している最中なら、そのタスクの保存は今の決まりどおり 409 になる。
     - 戻り値は `(変えたタスクの ID の並び（小さい順）, 変えたメモの ID の並び（小さい順）, まとめたか)`。
 - 取り消しは持たない（`data/` の git で戻す）。
+
+### バケットのリンク（2026-12-05 決定。Issue #156）
+
+- バケットは、ラベルと同じ形（場所と任意の表示名。`check_link` の決まり）のリンクを持てる。CLI（`wq bucket edit`）と Web UI の API（下の「Web UI の API」）で付け外しし、API で開ける。Web UI は Issue #157。
+  - 理由：バケットは顧客・案件・チームで分ける上位のグループなので、その案件の共通の資料（案件のポータル、共有フォルダ）こそバケットに 1 回だけ持たせたい（ユーザーの要望）。
+- 置き場は `data/buckets.yml` の 1 ファイル。リンクを持つバケットだけを書く。キーはバケットの名前、値は `links` だけを持つマッピング。
+
+  ```yaml
+  案件X:
+    links:
+    - {url: 'https://example.com/projects/x', title: 案件Xのポータル}
+    - {url: 'C:\work\projects\x'}
+  ```
+
+  - 理由：ラベルのリンクの読み書き・確かめ・コミットの流れをそのまま使え、ファイル名に使えない文字の名前も扱える。`labels.yml` に同居させると名前の衝突と読み方の分岐が増える（自動の判断）。
+  - 値の型は `LabelSettings` のような dataclass を作らず `tuple[Link, ...]` にする（リンクしか持たないため。色を足すときに dataclass にする。自動の判断）。
+- 書き方（`store/buckets.py` の `write_buckets(data, buckets: dict[str, tuple[Link, ...]]) -> Path`）：`labels.yml` と同じ（`yaml.safe_dump(..., sort_keys=False, allow_unicode=True, default_flow_style=None)`、バケットは名前の Python の文字列の順、リンクは `link_fields`、リンクの無いバケットは書かない、どのバケットも無くなったらファイルは `{}` の 1 行で消さない、UTF-8・LF・一時ファイル + `os.replace`（`write_text_atomic`））。
+- 読み方（`read_buckets(data) -> dict[str, tuple[Link, ...]]`。リンクを持つバケットだけを、ファイルの順に）：ファイルが無ければ空。次はどれも `buckets.yml` で始まる `WorqueueError`（終了コード 1、API は 400）：
+  - UTF-8 でない：`buckets.yml: UTF-8 として読めません`。YAML の誤り：`buckets.yml: YAML を読めません: <詳細>`。
+  - トップレベルがマッピングでない（空のファイルと `null` も）：`buckets.yml: バケットの名前とその項目の組ではありません`。
+  - 名前が `check_bucket` の決まりに合わない（文字列でない・前後に空白がある・空・改行や `,` を含む・ちょうど `.`・`..`・`None`。`store/task.py` の `is_bucket_as_written`）：`buckets.yml: バケットの名前は前後に空白が無く「,」と改行を含まず「.」「..」「None」でない空でない文字列にしてください: <名前の repr>`。
+  - 値がマッピングでないか `links` 以外のキーを持つ：`buckets.yml: <名前>: links だけを持つマッピングにしてください: <値の repr>`。`links` の誤り（タスクのファイルの `links` と同じ決まり。`links_as_written`）：`buckets.yml: <名前>: links は url と任意の title を持つマッピングのリスト（url の重複なし）にしてください: <値の repr>`。
+  - 手で書いた `links: []` や `links` の無いバケットは、無いものとして読む（エラーにしない）。
+- 書く操作は `store/bucket_ops.py` の `edit_bucket(data, name, change: BucketEdit, lock_timeout=..., *, expected=()) -> tuple[tuple[Link, ...], bool]`。`edit_label` と同じ手順（git の確認 → ロック → 版の照合 → `buckets.yml` を読み直す → 書く → コミット）。戻り値は変えた後のリンクと、変わったか。
+  - `BucketEdit`（frozen dataclass）は `add_links`・`remove_links`・`clear_links`・`links`（全体。API の `PATCH` が使う）。意味と排他は `LabelEdit` のリンクと同じ（`store/list_edit.py` の `check_list_options`・`edited_list`・`link_change`・`link_conflict`・`resolved_links`）。
+  - 名前は `check_bucket` で確かめる（どのタスクにも付いていない名前でもよい）。リンクと外す場所は `check_link` で確かめ、同じ場所を足しつつ外すと `リンク <場所> を足しつつ外すことはできません`。
+  - 変わらなければ書かず、コミットもしない。コミットのメッセージは `bucket <名前>: リンクを変更`。書くのは `buckets.yml` だけで、タスクの履歴には書かない（`now` は受け取らない）。
+- `buckets.yml` にだけあるバケットは、一覧（`list_buckets`）に数 0 で出し、名前の変更の対象にする（ラベルと同じ。どのタスクにも付いていないバケットのリンクも見て消せるように。打ち間違いの名前でリンクを付けると数 0 のバケットが残るが、`--clear-links` で消えるので受け入れる。自動の判断）。
+- タスクとメモの JSON（`wq show`・`wq list` など）にはバケットのリンクを入れない（タスクごとに同じリンクが重なり、エージェントの JSON の決まりを変えずに済む。エージェントは `wq bucket show --json` で読む。自動の判断）。CLI でリンクを開くコマンドは持たない（タスクとラベルと同じ）。
 
 ### 本文の画像（2026-12-02 決定。Issue #83）
 
@@ -476,6 +506,7 @@ data/
   .git/           data/ のリポジトリ（最初の書き込みで作る）
   .gitignore      中身は ".lock" の 1 行（最初の書き込みで作る）
   .lock           書き込みのロック（追跡しない。下の「同時の書き込み」）
+  buckets.yml     バケットのリンク（リンクを持つバケットだけ。最初にバケットのリンクを書くときに作る。上の「バケットのリンク」）
   config.toml     設定（任意。wq は作らない。下の「設定」）
   images/         本文の画像（Web UI で最初に画像を保存するときに作る。下の「本文の画像」）
     20261202T153012.png
@@ -1862,7 +1893,7 @@ Label related：
 - ファイルの版は、中身のバイト列の SHA-256（ファイルが無ければ `"none"`。`store/versions.py` の `file_version`）。
   - 理由：mtime は粒度と、エディタの書き戻しで見逃しうる。中身を比べれば、エディタでの変更も確実に見分けられる。
 - 画面は読んだときの版を持ち、書き込みで渡す。`edit_task`・`log_task`・`close_task`・`move_task` はキーワード引数 `expected`（`FileVersion` の並び）を受け取り、ロックを取った直後、読む前に照合する。違えば何も書かずに `StaleError`（`WorqueueError` の子）：`<data/ からの相対パス> は画面を読み込んだ後に変わりました。読み込み直してください`。CLI は渡さない。
-- 照合するファイル：編集・追記・完了（かんばんでの状態の変更と完了を含む）はそのタスクのファイル。並べ替え（かんばんの列の中の移動を含む）は `queue.md` だけ。ラベルのリンクと色の変更（`edit_label`）と開くことは `labels.yml`（2026-11-29 決定。Issue #31）。ラベルの名前の変更と削除も `labels.yml` だけ（タスクのファイルはロックの下で読み直す。2026-11-29 決定。Issue #34）。
+- 照合するファイル：編集・追記・完了（かんばんでの状態の変更と完了を含む）はそのタスクのファイル。並べ替え（かんばんの列の中の移動を含む）は `queue.md` だけ。ラベルのリンクと色の変更（`edit_label`）と開くことは `labels.yml`（2026-11-29 決定。Issue #31）。ラベルの名前の変更と削除も `labels.yml` だけ（タスクのファイルはロックの下で読み直す。2026-11-29 決定。Issue #34）。バケットのリンクの変更（`edit_bucket`）と開くことは `buckets.yml`（2026-12-05 決定。Issue #156）。バケットの名前の変更は照合しない（上の「バケット」の `rename_bucket`）。
   - 理由：並べ替えは行き先を位置ではなく `before`（行の ID）で指すので、他のタスクの状態が変わっても狙った行の前に入る。行き先が閉じていれば `move_task` のエラーになる。他のタスクを編集するたびに並べ替えが 409 にならないようにするため。
 - 読む API は、版を先に読み、それから中身を読む。間で変わっても版が古くなるだけ（409 になるだけで、上書きはしない）。
 
@@ -1884,8 +1915,10 @@ Label related：
 | `POST /api/labels/{name}/rename` | `version`（`labels.yml` の版）・`name`（新しい名前。どちらも必須）、`merge`（既定 `false`） | `{"label": {<新しいラベル>}, "tasks": [<ID>, ...], "notes": [<メモの ID>, ...]}` |
 | `POST /api/labels/{name}/delete` | `version`（`labels.yml` の版。必須） | `{"name": <名前>, "tasks": [<ID>, ...], "notes": [<メモの ID>, ...]}` |
 | `POST /api/labels/{name}/links/{index}/open` | `version`（`labels.yml` の版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
-| `GET /api/buckets` | — | `{"buckets": [{"name": <名前>, "count": <それを持つタスクの数>, "note_count": <それを持つメモの数>}, ...]}`（`wq bucket list --json` と同じ） |
-| `POST /api/buckets/{name}/rename` | `name`（新しい名前。必須）、`merge`（既定 `false`） | `{"bucket": {"name": <新>, "count": <数>, "note_count": <数>}, "tasks": [<ID>, ...], "notes": [<メモの ID>, ...]}`（`wq bucket rename --json` と同じ） |
+| `GET /api/buckets` | — | `{"buckets": [{"name": <名前>, "count": <それを持つタスクの数>, "note_count": <それを持つメモの数>, "links": [<リンク>, ...]}, ...], "version": <buckets.yml の版>}`（`buckets` は `wq bucket list --json` と同じ） |
+| `PATCH /api/buckets/{name}` | `version`（`buckets.yml` の版）・`links`（リンクの全体）。どちらも必須 | `{"name": <名前>, "links": [<リンク>, ...]}` |
+| `POST /api/buckets/{name}/rename` | `name`（新しい名前。必須）、`merge`（既定 `false`） | `{"bucket": {"name": <新>, "count": <数>, "note_count": <数>, "links": [<リンク>, ...]}, "tasks": [<ID>, ...], "notes": [<メモの ID>, ...]}`（`wq bucket rename --json` と同じ） |
+| `POST /api/buckets/{name}/links/{index}/open` | `version`（`buckets.yml` の版）・`action`（`open` か `folder`） | `{"opened": <場所>}` |
 | `GET /api/tasks/{id}` | — | `{"task": <wq show --json の task>, "body": <本文>, "version": <タスクのファイルの版>, "body_html": <本文の HTML>, "history_html": <履歴の HTML>, "dependencies": [<依存先>, ...], "notes": [{"id", "title", "date", "archived"}, ...]}` |
 | `GET /api/images/{name}` | — | `data/images/<name>` の画像（`Content-Type` は `image/png`・`image/jpeg`・`image/gif`・`image/webp`） |
 | `POST /api/markdown/tables` | `text`（Markdown。必須） | `{"tables": [{"start": <行>, "end": <行>, "nested": <bool>}, ...]}` |
@@ -1923,9 +1956,14 @@ Label related：
 - `PATCH /api/labels/{name}`（2026-11-29 決定。Issue #31・#34）：ラベルのリンクの全体を `LabelEdit.links` として、色を `LabelEdit.color`（`null` は `clear_color`）として `edit_label` に渡す（タスクの `PATCH` の `links` と同じく、ロックの下で版を照合した後に読んだリンクとの差にする）。省いた方は変えない。版が違えば 409。名前・リンク・色の誤りは 400。変わらなければ書かない（応答は同じ形）。応答の `name` は前後の空白を除いた名前。本体は `web/bodies.py` の `LabelEditBody`（未知のキー、`links` も `color` も無い本体、`links: null` は 422）。
 - `POST /api/labels/{name}/rename`・`POST /api/labels/{name}/delete`（2026-11-29 決定。Issue #34）：`rename_label`・`delete_label`（上の「ラベルの名前の変更と削除」）に `labels.yml` の版を渡す。応答は `wq label rename --json`・`wq label delete --json` と同じ。版が違えば 409、名前の誤り・無いラベル・`merge: false` でもうある名前（`ラベル <新> はもうあります`）は 400。本体は `LabelRenameBody`・`LabelDeleteBody`（未知のキー・必須のキーの無い本体は 422）。
 - `POST /api/tasks` の `bucket`（任意。既定は `null`）と `PATCH /api/tasks/{id}` の `bucket`（2026-12-04 決定。Issue #108）：名前ならその値にし（`check_bucket`。誤りは 400）、`PATCH` の `null` は外す（`TaskEdit.clear_bucket`。`due` と同じく `web/bodies.py` の `_NOT_NULL_EDIT_FIELDS` に入れない）。省けば変えない。
-- `GET /api/buckets`（2026-12-04 決定。Issue #108）：`store/bucket_ops.py` の `list_buckets` を `wq bucket list --json` と同じ形で返す。`data/` が無ければ何も作らず `{"buckets": []}`。読めないタスクのファイルがあれば 400。版は返さない（rename が版を照合しないため）。
+- `GET /api/buckets`（2026-12-04 決定。Issue #108）：`store/bucket_ops.py` の `list_buckets` を `wq bucket list --json` と同じ形で返す。読めないタスクのファイルがあれば 400。
+  - `buckets.yml` のリンクと版（上の「バケットのリンク」。2026-12-05 決定。Issue #156）：各バケットに `links`（`{"url", "title"}` のリスト。無ければ `[]`）を持ち、`buckets.yml` にだけあるバケットも数 0 で出す。`version` は `buckets.yml` の版（`file_version`。無ければ `"none"`）で、中身より先に読む。`data/` が無ければ何も作らず `{"buckets": [], "version": "none"}`。`buckets.yml` の誤りは 400。版を返すのは `PATCH` と開く API が照合するため（`wq bucket list --json` には版を入れない。ラベルと同じ）。
+- `PATCH /api/buckets/{name}`（2026-12-05 決定。Issue #156）：バケットのリンクの全体を `BucketEdit(links=...)` として `edit_bucket` に `expected=(FileVersion(buckets_path(data), version),)` とともに渡す（ラベルの `PATCH` の `links` と同じく、ロックの下で版を照合した後に読んだリンクとの差にする）。版が違えば 409。名前・リンクの誤りは 400。変わらなければ書かない（応答は同じ形）。応答の `name` は前後の空白を除いた名前。本体は `web/bodies.py` の `BucketEditBody`（`version`・`links` はどちらも必須。未知のキー、`links` の欠落と `null` は FastAPI の検証の 422）。
 - `POST /api/buckets/{name}/rename`（2026-12-04 決定。Issue #108）：`rename_bucket`（上の「バケット」）。応答は `wq bucket rename --json` と同じ。名前の誤り・無いバケット・`merge: false` でもうある名前（`バケット <新> はもうあります`）は 400。本体は `web/bodies.py` の `BucketRenameBody`（`name`・`merge`。未知のキーや `name` の無い本体は 422）。版の照合はしない（上の「バケット」の `rename_bucket`）。`{name}` はラベルのルートと同じく `{name:path}` で受ける（下）。
   - 確かめたこと（2026-12-04。Issue #108）：`a/b`・`a/rename`・`50%` の名前のバケットを `TestClient` で名前の変更ができる（`tests/web/test_api.py`）。
+  - 応答の `bucket` に `links` が入る（2026-12-05 決定。Issue #156）。本体は変えない（版を取らない）。
+- `POST /api/buckets/{name}/links/{index}/open`（2026-12-05 決定。Issue #156）：`buckets.yml` のそのバケットの `index` 番目のリンクを開く。決まりはラベルのリンクを開く API と同じ（本体 `OpenLinkBody`、ロックを取らず、読んだ後に `buckets.yml` の版を照合して違えば 409、`Opener`・実行ファイルの一覧・エラーの文言）。そのバケットのリンクが無い添字（リンクの無いバケット、どこにも無い名前、負の数も）は 400 `リンク <index> がありません`。
+  - 確かめたこと（2026-12-05。Issue #156）：`a/b`・`/a`・`a/links/0/open`・`50%`・`a?b#c` の名前のバケットを、`PATCH` と開くルートの両方で `TestClient` から指せる（`tests/web/test_api.py`）。
 - `POST /api/labels/{name}/links/{index}/open`（2026-11-29 決定。Issue #31）：`labels.yml` のそのラベルの `index` 番目のリンクを開く。決まりはタスクのリンクを開く API と同じ（ロックを取らず、読んだ後に `labels.yml` の版を照合して違えば 409、`Opener`・実行ファイルの一覧・エラーの文言）。そのラベルのリンクが無い添字（リンクの無いラベル、どこにも無い名前も）は 400 `リンク <index> がありません`。
 - ラベルのルートの `{name}` は、パーセントエンコードした名前（画面は `encodeURIComponent`）。名前は `/` を含みうる（`check_label` は許す）ので、FastAPI のパスの引数を `{name:path}` で受ける。
   - 確かめたこと（2026-11-29。Issue #31）：Starlette は `%2F` を `/` に戻してからルートを選ぶので、`{name}` では `/` を含む名前が 404 になる（`TestClient`）。`{name:path}` なら `a/b`・`/a`・`a/links/0/open`（開くルートでは貪欲に最後の `/links/<index>/open` までが名前）・`50%`・`a?b#c` が両方のルートで通る（`tests/web/test_api.py`）。
@@ -2011,7 +2049,7 @@ Label related：
 | `wq close <ID>` | 閉じて（`done` か `canceled` にして）キューから外す |
 | `wq suggest` | 並べ替えの指摘を表示する |
 | `wq label list` / `show` / `edit` | ラベルの一覧・1 つの表示・リンクの付け外し（下の「`wq label`」。2026-11-29 決定。Issue #31） |
-| `wq bucket list` / `rename` | バケットの一覧・名前の変更（下の「`wq bucket`」。2026-12-04 決定。Issue #108） |
+| `wq bucket list` / `show` / `edit` / `rename` | バケットの一覧・1 つの表示・リンクの付け外し・名前の変更（下の「`wq bucket`」。2026-12-04 決定。Issue #108。`show`・`edit` は 2026-12-05 決定。Issue #156） |
 | `wq note add` / `list` / `show` / `edit` / `delete` | メモの作成・一覧・表示・変更・削除（下の「`wq note`」。2026-12-05 決定。Issue #123） |
 | `wq config get` / `set` | 設定（`data/config.toml`）を読む・書く |
 | `wq serve` | Web UI のサーバーを立てる（下の「`wq serve`」） |
@@ -2303,15 +2341,22 @@ Label related：
 
 ### `wq bucket`（2026-12-04 決定。Issue #108）
 
-バケットは脇役の対象なので名詞のグループにする（上の「CLI のコマンド」。`wq label` と同じ）。サブコマンドは `list` と `rename`（`cli/bucket.py`）。`wq bucket` だけは argparse のエラー（終了コード 2）。
+バケットは脇役の対象なので名詞のグループにする（上の「CLI のコマンド」。`wq label` と同じ）。サブコマンドは `list`・`show`・`edit`・`rename`（`cli/bucket.py`。`show`・`edit` は 2026-12-05 決定。Issue #156。`wq label` と同じ形で、エージェントが 1 つのバケットのリンクを `wq bucket show --json` で読める）。`wq bucket` だけは argparse のエラー（終了コード 2）。
 
-- `wq bucket list [--json]`：`store/bucket_ops.py` の `list_buckets`（上の「バケット」。すべてのタスクのファイル（閉じたものも）とメモのファイル（アーカイブしたものも）のバケットと数、名前の順。バケットの無いタスクとメモは数えず、`None` の行も出さない）。読むだけで何も作らない。
-  - 人向け：`NAME  COUNT  NOTES` の表（`NOTES` はメモの数。2026-12-05 決定。Issue #123。`cli/table.py` の `render_table`）。バケットが 1 つも無ければ `バケットはありません` の 1 行。
-  - JSON：`{"buckets": [{"name": <名前>, "count": <数>, "note_count": <メモの数>}, ...]}`（空なら `{"buckets": []}`）。
-- `wq bucket rename <旧> <新> [--merge] [--json]`：`store/bucket_ops.py` の `rename_bucket`（上の「バケット」）。`<旧>` を持つすべてのタスク（閉じたものも）とメモ（アーカイブしたものも）のバケットを `<新>` にし、1 コミット。履歴には書かない。
-  - `<旧>` を持つタスクもメモも無ければ `バケット <旧> がありません`（終了コード 1）。`<新>` を持つタスクかメモがあり `--merge` が無ければ `バケット <新> はもうあります。まとめるには --merge を付けてください`（終了コード 1、何も書かない）。同じ名前なら何もしない（`0 件のタスク、0 件のメモ` と出す）。
+- `wq bucket list [--json]`：`store/bucket_ops.py` の `list_buckets`（上の「バケット」。すべてのタスクのファイル（閉じたものも）とメモのファイル（アーカイブしたものも）のバケットと数と、`buckets.yml` にだけあるバケット、名前の順。バケットの無いタスクとメモは数えず、`None` の行も出さない）。読むだけで何も作らない。
+  - 人向け：`NAME  COUNT  NOTES  LINKS` の表（`NOTES` はメモの数。2026-12-05 決定。Issue #123。`LINKS` はリンクの数。2026-12-05 決定。Issue #156。`cli/table.py` の `render_table`）。バケットが 1 つも無ければ `バケットはありません` の 1 行。
+  - JSON：`{"buckets": [{"name": <名前>, "count": <数>, "note_count": <メモの数>, "links": [{"url", "title"}, ...]}, ...]}`（空なら `{"buckets": []}`）。
+- `wq bucket show <名前> [--json]`（2026-12-05 決定。Issue #156）：名前は前後の空白を除いて `check_bucket` で確かめる（合わなければ終了コード 1）。どのタスクにもメモにも `buckets.yml` にも無い名前でも、数 0・リンクなしで出す（エラーにしない）。読むだけで何も作らない。
+  - 人向け：`NAME:`・`COUNT:`・`NOTES:`・`LINKS:` の 4 行（`wq label show` と同じく、名前の幅は 7 文字にそろえ、`LINKS:` は `cli/show.py` の `render_links` で 1 行 1 リンク、無ければ `-`）。
+  - JSON：`{"bucket": {"name", "count", "note_count", "links"}}`。
+- `wq bucket edit <名前> [--add-link <場所> [<表示名>]]... [--remove-link <場所>]... [--clear-links] [--json]`（2026-12-05 決定。Issue #156）：リンクのオプションは `wq label edit` と同じ決まり（もうある場所の `--add-link` は表示名の置き換え、`--remove-link` と `--clear-links` は排他で終了コード 2、`--add-link` の値が 3 つ以上は終了コード 2、足しつつ外すは終了コード 1）。`store/bucket_ops.py` の `edit_bucket`（上の「バケットのリンク」）。
+  - オプションが 1 つも無ければ `parser.error("変える項目を 1 つ以上指定してください")`（終了コード 2）。
+  - 人向け：`変えました: バケット <名前>（リンクを変更）`・`変えませんでした: バケット <名前>（リンクは今と同じ）`。
+  - JSON：`{"bucket": {"name", "count", "note_count", "links"}, "changed": true|false}`（`bucket` は書いた後に `show_bucket` で読んだもの）。
+- `wq bucket rename <旧> <新> [--merge] [--json]`：`store/bucket_ops.py` の `rename_bucket`（上の「バケット」）。`<旧>` を持つすべてのタスク（閉じたものも）とメモ（アーカイブしたものも）のバケットを `<新>` にし、`buckets.yml` の `<旧>` のリンクを `<新>` に移して（まとめるときは `<新>` のリンクの後ろに `<旧>` のリンクのうち場所の重ならないもの。2026-12-05 決定。Issue #156）、1 コミット。履歴には書かない。
+  - `<旧>` がどのタスクにもメモにも `buckets.yml` にも無ければ `バケット <旧> がありません`（終了コード 1）。`<新>` がどこか（タスクかメモか `buckets.yml`。`buckets.yml` は 2026-12-05 決定。Issue #156）にあり `--merge` が無ければ `バケット <新> はもうあります。まとめるには --merge を付けてください`（終了コード 1、何も書かない）。同じ名前なら何もしない（`0 件のタスク、0 件のメモ` と出す）。
   - 人向け：`名前を変えました: バケット <旧> → <新>（<n> 件のタスク、<m> 件のメモ）`・まとめたときは `まとめました: バケット <旧> → <新>（<n> 件のタスク、<m> 件のメモ）`（`<旧>` は前後の空白を除いたもの。メモは 2026-12-05 決定。Issue #123）。
-  - JSON：`{"bucket": {"name": <新>, "count": <数>, "note_count": <メモの数>}, "tasks": [<変えたタスクの ID（小さい順）>, ...], "notes": [<変えたメモの ID（小さい順）>, ...]}`（`bucket` は書いた後に `show_bucket` で読んだもの）。
+  - JSON：`{"bucket": {"name": <新>, "count": <数>, "note_count": <メモの数>, "links": [<リンク>, ...]}, "tasks": [<変えたタスクの ID（小さい順）>, ...], "notes": [<変えたメモの ID（小さい順）>, ...]}`（`bucket` は書いた後に `show_bucket` で読んだもの。`links` は 2026-12-05 決定。Issue #156）。
 
 ### `wq note`（2026-12-05 決定。Issue #123）
 
@@ -2643,13 +2688,13 @@ src/worqueue/
     clock.py       今の時刻（テストはこれを差し替える）
     add.py         wq add
     listing.py     wq list
-    show.py        wq show（LINKS: の値の書き方 render_links を wq label show・wq note show と、アーカイブの印 ARCHIVED_MARK を wq note list と共有）
+    show.py        wq show（LINKS: の値の書き方 render_links を wq label show・wq bucket show・wq note show と、アーカイブの印 ARCHIVED_MARK を wq note list と共有）
     move.py        wq move
     close.py       wq close
     log.py         wq log
     edit.py        wq edit
     label.py       wq label（list、show、edit、rename、delete）
-    bucket.py      wq bucket（list、rename）
+    bucket.py      wq bucket（list、show、edit、rename）
     note.py        wq note（add、list、show、edit、delete）
     args.py        コマンドの間で共有する引数の型とオプション（日付、リンクの <場所> [<表示名>]）
     table.py       人向けの表（東アジアの文字幅）
@@ -2660,10 +2705,11 @@ src/worqueue/
     errors.py      WorqueueError（CLI が終了コード 1 にするエラー）、StaleError、LabelExistsError、BucketExistsError
     paths.py       data/ の場所（WORQUEUE_DATA）
     atomic.py      一時ファイル + os.replace での書き込み（バイト列と文字列）
-    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルとバケットの名前の確かめ（check_label、check_bucket）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルの名前の読み方（links_as_written、is_label_as_written、link_fields。labels.yml と共有）、front matter とその項目の読み方とファイル名付きのエラー（read_front_matter、one_line_field など、parse_file。メモのファイルと共有）、すべてのタスクのファイルを ID の大きい順に読む（all_tasks）
+    task.py        タスクの型、タスクのファイルの読み書き、本文と履歴の取り出し（body_of、history_of）、ラベルとバケットの名前の確かめ（check_label、check_bucket）、リンクの型と確かめ（Link、check_link）、YAML のリンクとラベルとバケットの名前の読み方（links_as_written、is_label_as_written、is_bucket_as_written、link_fields。labels.yml・buckets.yml と共有）、front matter とその項目の読み方とファイル名付きのエラー（read_front_matter、one_line_field など、parse_file。メモのファイルと共有）、すべてのタスクのファイルを ID の大きい順に読む（all_tasks）
     note.py        メモの型、メモのファイルの読み書き（read_note、write_note、existing_note、all_notes）、人の名前の確かめ（check_person）
     images.py      本文の画像（data/images/）：形式の判定、名前の決め方、本文の仮の参照の置き換え、書き込み
     labels.py      labels.yml（ラベルのリンクと色）の読み書き、色の確かめ（check_color）
+    buckets.py     buckets.yml（バケットのリンク）の読み書き
     queue.py       queue.md の読み書き
     ids.py         next_id と next_note_id
     config.py      config.toml
@@ -2672,9 +2718,9 @@ src/worqueue/
     ops.py         タスクの操作（add、list、list_closed、show、dependency_tasks、suggest、graph、move、close_task、log、edit）。書く操作はロック → 読む → 書く → コミット。絞り込みの条件（TaskFilter、checked_filter）。入力の値の確かめ（one_line、filled。メモの操作と共有）
     note_ops.py    メモの操作（add_note、list_notes、show_note、note_tasks、edit_note、delete_note、notes_of_task）。書く操作は ops.py と同じ手順（writing.py）。絞り込みの条件（NoteFilter、checked_note_filter）
     label_ops.py   ラベルの操作（list_labels、show_label、existing_label、edit_label、rename_label、delete_label）。書く操作は ops.py と同じ手順（writing.py）
-    bucket_ops.py  バケットの操作（list_buckets、show_bucket、rename_bucket）。書く操作は ops.py と同じ手順（writing.py）
+    bucket_ops.py  バケットの操作（list_buckets、show_bucket、edit_bucket、rename_bucket）。書く操作は ops.py と同じ手順（writing.py）
     writing.py     書く操作の 1 回分の手順（git の確認 → ロック → 版の照合 → 準備 → 書く → コミット。Change、write_locked）
-    list_edit.py   リストの項目（依存先・ラベル・リンク）の付け外しと全体の置き換えの計算（ListEdit、LinkEdit）
+    list_edit.py   リストの項目（依存先・ラベル・リンク）の付け外しと全体の置き換えの計算（ListEdit、LinkEdit）、名前をまとめるときのリンクの合わせ方（merged_links。ラベルとバケットで共有）
     suggest.py     並べ替えの指摘の判定（ファイルは読み書きしない）
     versions.py    ファイルの版（Web UI の変更の見分け）
   web/             Web UI のサーバー（FastAPI）。store を使い、cli を import しない

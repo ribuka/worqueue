@@ -56,7 +56,8 @@ detail not written here.
 | `wq show <ID>` | `{"task": <task + "markdown">, "notes": [{"id", "title", "date", "archived"}...]}`; `markdown` holds the body and the `## 履歴` (history) section as written; `notes` are the notes relating to the task (archived ones too), newest date first |
 | `wq suggest` | `{"suggestions": [{"task": <task>, "reasons": [...]}]}` |
 | `wq label list` / `wq label show <name>` | labels with their task count (`count`), note count (`note_count`), color, and links; a name only a note has is a label too |
-| `wq bucket list` | `{"buckets": [{"name": <name>, "count": <tasks>, "note_count": <notes>}...]}`, closed tasks and archived notes counted too, by name |
+| `wq bucket list` | `{"buckets": [{"name": <name>, "count": <tasks>, "note_count": <notes>, "links": [{"url", "title"}...]}...]}`, closed tasks and archived notes counted too, by name; a name with links only (no task or note) is a bucket too |
+| `wq bucket show <name>` | `{"bucket": {"name", "count", "note_count", "links"}}`; a name nowhere has counts of 0 and no links. Task and note JSON do not carry the bucket's links: read them here |
 | `wq note list` | `{"notes": [<note>...]}`, newest `date` first (then larger ID); archived notes are left out unless `--state archived` or `--state all` |
 | `wq note list --person <name> --bucket <name> --label <name> --search <text>` | filters, combined with AND; `--person` and `--label` repeatable; `--bucket None` matches notes without a bucket; `--search` matches the title and the body, case-insensitive |
 | `wq note show <ID>` | `{"note": <note + "body">}` |
@@ -149,7 +150,8 @@ A task in JSON:
 | Label links and color | `wq label edit <name> [--add-link ...] [--remove-link ...] [--color #rrggbb \| --no-color]` |
 | Rename or merge a label on every task and note | `wq label rename <old> <new> [--merge]` (`{"label": {...}, "tasks": [<ID>...], "notes": [<note ID>...]}`) |
 | Remove a label from every task and note | `wq label delete <name> --yes` (`{"name", "tasks": [<ID>...], "notes": [<note ID>...]}`) |
-| Rename or merge a bucket on every task and note | `wq bucket rename <old> <new> [--merge]` (`{"bucket": {"name", "count", "note_count"}, "tasks": [<ID>...], "notes": [<note ID>...]}`) |
+| Bucket links | `wq bucket edit <name> [--add-link <place> [<title>]]... [--remove-link <place>]... [--clear-links]` (`{"bucket": {"name", "count", "note_count", "links"}, "changed": true\|false}`; the bucket needs no task) |
+| Rename or merge a bucket on every task and note (its links move too) | `wq bucket rename <old> <new> [--merge]` (`{"bucket": {"name", "count", "note_count", "links"}, "tasks": [<ID>...], "notes": [<note ID>...]}`) |
 | Add a note | `wq note add [<title>] [--date YYYY-MM-DD] [--person <name>]... [--bucket <name>] [--label <name>]... [--task <ID>]... [--link <place> [<title>]]... [--body <text>]` (`{"note": <note>}`; the title defaults to the time of writing, e.g. `2026-12-04T18:00:00`, the date to today) |
 | Change a note | `wq note edit <ID> [--title] [--date] [--add-person/--remove-person/--clear-people] [--bucket <name> \| --no-bucket] [--add-label/--remove-label/--clear-labels] [--add-task/--remove-task/--clear-tasks] [--add-link/--remove-link/--clear-links] [--body] [--archive \| --unarchive]` (`{"note": <note>, "changed": [<field>...]}`) |
 | Delete a note | `wq note delete <ID> --yes` (`{"id": <ID>}`) |

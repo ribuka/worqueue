@@ -4,8 +4,9 @@ Every write goes through ``worqueue.store.ops``, ``worqueue.store.note_ops``,
 ``worqueue.store.label_ops``, or ``worqueue.store.bucket_ops`` (one operation, one
 commit), with the version of the file the page read, so a file changed after the page
 read it is not overwritten (409); renaming a bucket takes no version, as it reads the
-task and note files again under the lock. Opening a task's, a note's, or a label's local
-link checks the version the same way, so that its index names the link the page showed.
+task and note files and ``buckets.yml`` again under the lock. Opening a task's, a
+note's, a label's, or a bucket's local link checks the version the same way, so that
+its index names the link the page showed.
 
 A label's or a bucket's name is a path parameter that may hold ``/`` (``check_label``
 and ``check_bucket`` allow it):
@@ -24,7 +25,13 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from worqueue.store.bucket_ops import list_buckets, rename_bucket, show_bucket
+from worqueue.store.bucket_ops import (
+    edit_bucket,
+    list_buckets,
+    rename_bucket,
+    show_bucket,
+)
+from worqueue.store.buckets import buckets_path
 from worqueue.store.errors import StaleError, WorqueueError
 from worqueue.store.images import IMAGE_NAME, IMAGES_DIR
 from worqueue.store.label_ops import (
@@ -78,6 +85,7 @@ from worqueue.store.versions import (
     file_version,
 )
 from worqueue.web.bodies import (
+    BucketEditBody,
     BucketRenameBody,
     CloseBody,
     EditBody,
@@ -418,12 +426,19 @@ def _add_label_write_routes(app: FastAPI, data: Path) -> None:
 
 
 def _add_bucket_routes(app: FastAPI, data: Path) -> None:
-    """Add the routes of the buckets: list them, and rename one."""
+    """Add the routes of the buckets: list them, edit one's links, and rename one."""
 
-    # The JSON of ``wq bucket list --json``.
+    # The JSON of ``wq bucket list --json``, and the version of ``buckets.yml``.
     @app.get("/api/buckets")
     def buckets() -> dict:
-        return {"buckets": [bucket.summary() for bucket in list_buckets(data)]}
+        version = file_version(buckets_path(data))
+        return {"buckets": [bucket.summary() for bucket in list_buckets(data)], "version": version}
+
+    @app.patch("/api/buckets/{name:path}")
+    def edit_one_bucket(name: str, body: BucketEditBody) -> dict:
+        expected = (FileVersion(buckets_path(data), body.version),)
+        links, _ = edit_bucket(data, name, body.to_edit(), expected=expected)
+        return {"name": name.strip(), "links": [link.summary() for link in links]}
 
     # The JSON of ``wq bucket rename --json``.
     @app.post("/api/buckets/{name:path}/rename")
@@ -433,7 +448,7 @@ def _add_bucket_routes(app: FastAPI, data: Path) -> None:
 
 
 def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:
-    """Add the routes that open a task's, a note's, or a label's local link, named by its index in the file."""
+    """Add the routes that open a task's, a note's, a label's, or a bucket's local link, named by its index in the file."""
     # Not a write: no lock. The version, checked after the read (a change in between
     # makes it stale), keeps the index on the link the page showed.
 
@@ -460,6 +475,12 @@ def _add_open_route(app: FastAPI, data: Path, opener: Opener) -> None:
         label = show_label(data, name)
         check_versions(data, (FileVersion(labels_path(data), body.version),))
         return open_nth(label.links, index, body)
+
+    @app.post("/api/buckets/{name:path}/links/{index}/open")
+    def open_bucket_link(name: str, index: int, body: OpenLinkBody) -> dict:
+        bucket = show_bucket(data, name)
+        check_versions(data, (FileVersion(buckets_path(data), body.version),))
+        return open_nth(bucket.links, index, body)
 
 
 def _read_closed(
