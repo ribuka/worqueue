@@ -715,6 +715,44 @@ CLI（エージェント）と Web UI とエディタが、同じファイルを
     - 未保存の変更があれば、先に確認を出す（下の「詳細パネルの未保存の変更」の「確認を出す操作」）。`編集に戻る` なら見方も URL も変えない。
     - 理由：見方を変えるのは別の見方で全体を見たいときで、前の見方で開いたタスクのパネルが残ると、新しい見方の横幅が狭くなり、どのタスクを見ているかの文脈もずれる（ユーザーの要望）。「見方が変わったら閉じる」の 1 つの決まりにして、経路で分けない。
 
+### Web UI の見た目の基準（2026-12-05 決定。Issue #127）
+
+- 文字の大きさ・太さ・行の高さ・余白・角の丸みは、`app.css` の `:root` のトークンだけで決める。理由：前は文字の大きさが 11〜20px の 7 段階と計算値に、角の丸みと余白も 2・3・6・13px などに散らばり、大きさに役割が無かった。後から足す CSS もトークンで書かせる。
+- トークン：
+
+  | トークン | 値 | 役割 |
+  | --- | --- | --- |
+  | `--text-xs` | `12px` | いちばん小さい補助の文字：サイドバーの下のバージョン、件数のバッジ、チップ（ラベル・依存先・メモの人）、リンクのフォルダの印 |
+  | `--text-sm` | `13px` | 二次の情報：一覧とカードの 2 行目、フォームの項目名、サイドバーの項目、メニューの見出しやメッセージ、図のノードの 2 行目、本文のエディタの `小` |
+  | `--text-md` | `15px` | 既定（`:root` の `font-size`）：本文、一覧の 1 行目、ボタン、入力欄、Markdown の本文、詳細パネルの小見出しと ID、図のノードの 1 行目 |
+  | `--text-lg` | `17px` | 見出し：上の帯の `Worqueue`、詳細パネルのタイトル、ダイアログの見出し、設定の画面の節の見出し、Markdown の h2・h3 |
+  | `--text-xl` | `20px` | 大見出し：設定の画面の見出し（h1）、Markdown の h1 |
+  | `--weight-regular`・`--weight-bold` | `400`・`600` | 太さは 2 つだけ。太字はすべて `600` |
+  | `--leading-body` | `1.6` | 本文の行の高さ（`:root`・`.markdown`・本文のエディタ） |
+  | `--leading-heading` | `1.3` | 見出しの行の高さ（`h1`〜`h6`、`#history-section > summary`） |
+  | `--leading-control` | `1.4` | ボタン・入力欄・`select`・`textarea` と、ボタンの形の `details.task-menu > summary` の行の高さ |
+  | `--space-0-5` | `2px` | 線の太さ程度の微調整だけ |
+  | `--space-1`〜`--space-6` | `4px`・`8px`・`12px`・`16px`・`24px`・`32px` | 余白（`margin`・`padding`・`gap`） |
+  | `--radius-sm`・`--radius-md`・`--radius-lg`・`--radius-full` | `4px`・`6px`・`8px`・`999px` | 小さい部品（`code` など）・ボタンや入力欄やカードやメニューやチップ・パネルやかんばんの列やダイアログ・錠剤の形 |
+
+- 書体：`"BIZ UDPGothic", "Noto Sans JP", "Hiragino Sans", "Meiryo", system-ui, sans-serif`。等幅は `ui-monospace, monospace` のまま。Web フォントは同梱しない。
+  - 理由：前の `system-ui, "Segoe UI", "Yu Gothic UI"` は日本語の Windows で Yu Gothic UI になり、線が細くかすれて見えた。BIZ UDPゴシックは Windows 10 以降に入っていて線がはっきりしている。同梱しないのは、オフラインで動かすためのファイルが増えるから。入っていない PC で別の書体になるのは受け入れる。
+  - 太さを 2 つにするのは、BIZ UDPゴシックが 400 と 700 しか持たず、500 は 400 と見分けられないため。
+- 基準の文字の大きさは 15px、本文の行の高さは 1.6。理由：日本語は 14px では小さく、行の高さ `normal` では詰まって見えた。16px は幅 420px の詳細パネルには大きい。日本語の本文は 1.5〜1.7 が読みやすい。
+- 規則（`:root` の外の宣言。`tests/web/test_css_tokens.py` が `app.css` を読んで確かめる）：
+
+  | プロパティ | 書いてよい値 |
+  | --- | --- |
+  | `font-size` | `var(--text-*)`、相対の値（`%`・`em`・`calc(<n>em / 15)`。`.markdown code` の `85%`、本文のエディタの見出しの比など） |
+  | `font-weight` | `var(--weight-regular)`・`var(--weight-bold)` |
+  | `border-radius` | `0`・`50%`・`var(--radius-*)`（SVG の `rx` は対象外） |
+  | `margin*`・`padding*`・`gap`・`row-gap`・`column-gap` | `0`・`auto`・`var(--space-*)`、その `calc()`（負の値、`var(--detail-width)`、枠線の `1px` を含めてよい）、`em` の値（`.markdown` の中だけ） |
+
+  - トークンに無い余白は近いトークンにした（`3px` は `--space-1`、`6px` は `--space-2`、`10px`・`13px`・`14px` は `--space-3`）。部品の大きさが数 px 変わるのは受け入れる。`2px`・`3px` の角は `--radius-sm`。
+  - 行の高さは検査しないが、トークンで書く。チップの `line-height: 18px`（`.label`・`.dependency`・`.sidebar-badge`・`.person`）、アイコンの `0`・`1`、`.markdown pre` の `1.45`、`.markdown-alert-title` の `1` はそのまま。
+  - `--detail-top`・`--bar-height` は `js/app.js` が測って書く値なので、トークンにしない。詳細パネルの幅は `--detail-width: 420px` に置き、一覧と図がパネルの分を空ける `padding-right` を `calc()` で書く（下の「Web UI の詳細パネル」）。
+- メモの人のチップ（`.person`、#124）も `--text-xs`。理由：Issue の置き換えの表（#124 より前に書いた）は `12px` のうち 4 つだけを `--text-xs` にしたが、`.person` はラベルのチップと同じ形（`line-height: 18px` の枠）で、`--text-xs` の役割の「チップ」に当たる。
+
 ### Web UI のアイコン（2026-12-02 ユーザー判断）
 
 - ブラウザのタブのアイコン（favicon）は `static/favicon.svg`。`index.html` の `<head>` に `<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">`。理由：多くのタブの中で Worqueue だと一目で分かるように（ユーザーの要望）。それまでの `href="data:,"`（空のアイコン。`/favicon.ico` の 404 を避けるだけ）から替えた。
@@ -766,7 +804,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 一覧の行・かんばんのカード・図のノードをクリックすると開く。閉じたタスク（一覧の閉じたタスクの行、かんばんの closed の列のカード、図の閉じたノード）も開く（2026-11-29 決定。Issue #29）。GitHub の issue と同じく、閲覧モードと `編集` のボタンで切り替える編集モードを持つ。理由：読みたいだけのときに入力欄が並ぶと読みにくい。閲覧モードのまま直す形（Typora 風）は持たない。編集モードの本文の欄は CodeMirror 6 のエディタで、カーソルの無い行を書式で見せる（Obsidian 風のライブプレビュー。下の「Web UI の本文のエディタ」。2026-12-04 決定。Issue #114）。本文の表だけは、表の形で直すダイアログを持つ（下の「Web UI の表のダイアログ」。2026-12-04 決定。Issue #91）。
 
 - パネルの置き方（2026-12-01 決定。Issue #77）：
-  - `.detail` を `position: fixed` にし、`top: var(--detail-top)`・`right: 16px`・`bottom: 16px` に置く。幅は `width: 420px`（左右の `padding: 12px`・`border: 1px` で外の幅 446px。上の `padding` は `0` で、見出しの行が自分で持つ。下の「見出しの行」の「スクロールで残す」）。中身が高さを越えたらパネルの中でスクロールする（`overflow-y: auto`・`overscroll-behavior: contain`）。`background: Canvas`、`box-shadow: 0 4px 12px rgb(0 0 0 / 20%)`（`.menu-body` と同じ影。どの見方でも付ける）。
+  - `.detail` を `position: fixed` にし、`top: var(--detail-top)`・`right: 16px`・`bottom: 16px` に置く。幅は `width: var(--detail-width)`（`:root` の `420px`。左右の `padding: 12px`・`border: 1px` で外の幅 446px。上の `padding` は `0` で、見出しの行が自分で持つ。下の「見出しの行」の「スクロールで残す」）。中身が高さを越えたらパネルの中でスクロールする（`overflow-y: auto`・`overscroll-behavior: contain`）。`background: Canvas`、`box-shadow: 0 4px 12px rgb(0 0 0 / 20%)`（`.menu-body` と同じ影。どの見方でも付ける）。
     - 理由：前はパネルがページと一緒に流れ、長い列や一覧の下の方を開くとパネルが画面の外（ページの上の方）に開いた。
   - `--detail-top`（パネルの上端）：`max(上の帯の下の縁 + 12px, main.layout の上端)`（どちらも画面の中の位置）。ページの上の方では `.layout` の上端（絞り込みの帯・ラベルのリンク・エラーの帯の下）から、スクロールして `.layout` の上端が帯の下に入ると帯の下 12px から。`js/app.js` の `followDetailTop()` が、`window` の `scroll` と `body` の大きさの変化（`ResizeObserver`。上の帯や絞り込みの帯の折り返し、エラーの帯の出し入れ、ウィンドウの大きさ）のたびに測って `document.documentElement` に書く（`:root` の初期値は `68px`）。
     - 理由：絞り込みの帯・ラベルのリンク・エラーの帯にかぶせない。上の帯の下にそのまま固定すると、絞り込みの帯の右端の `条件をクリア`（`#filter-clear`）がパネルの下に隠れて押せなかった（Issue #77 の実装で分かった。Issue では重なりを受け入れるとしていた）。どの帯も `.layout` より上にあるので、`.layout` の上端より下に置けば重ならない。上の帯は折り返して高さが変わるので、決まった値を置かず測る。
@@ -774,11 +812,11 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `z-index: 5`：カード（`position: relative`。`⋯` を開いたカードは `1`）より上、絞り込みの帯のポップアップ（`.menu-body` の `10`）と上の帯（`20`）より下。
   - かんばん（`main.layout` の `data-view="board"`。`showView()` が見方を書く）：パネルはかんばんの右の上にかぶせ、列の幅を変えない。パネルの下（主に closed の列）のカードは、パネルを閉じるまでクリックもドロップもできない。
     - 理由：前はパネルとかんばんが横幅を分け合い、開くたびに 4 列が縮んだ（1280px の画面で 1 列が約 300px から約 190px。ユーザーの指摘）。商用のツールの多くも列を縮めない（Trello・Jira はモーダル、GitHub Projects・Asana は右からかぶせる）。モーダルにしないのは、パネルを開いたまま別のカードに切り替えられるように。隠れるのが主に一番右の closed の列で、いちばん見なくてよい列なので、右からかぶせる。
-  - 一覧と依存関係の図とリンクの見方（Issue #104）：パネルが開いている間、`.layout` に `padding-right: 462px`（パネルの外の幅と、今の `.layout` の `gap` の 16px）を付け、パネルの分だけ横幅を空ける（`.layout:not([data-view="board"]):has(> .detail:not([hidden]))`）。理由：一覧の行の右端にはラベルのチップと `⋯` のメニューがあり、図は横に広い。かぶせると隠れて押せない。
+  - 一覧と依存関係の図とリンクの見方（Issue #104）：パネルが開いている間、`.layout` に `padding-right: calc(var(--detail-width) + 2 * var(--space-3) + 2 * 1px + var(--space-4))`（462px。パネルの外の幅と、今の `.layout` の `gap` の 16px）を付け、パネルの分だけ横幅を空ける（`.layout:not([data-view="board"]):has(> .detail:not([hidden]))`）。理由：一覧の行の右端にはラベルのチップと `⋯` のメニューがあり、図は横に広い。かぶせると隠れて押せない。
   - パネルの中のポップアップ（依存先・ラベルの選択、ラベルのパネル）は `.menu-body` の `position: absolute` のまま。パネルの下の端を越えたら、パネルの中をスクロールして見る（受け入れる。パネルの外に出すには位置の計算が要り重い）。
 - 開いたとき（`open(id)`）は閲覧モード。開いた後の書き込みの成功（`reload()`）でも閲覧モードに戻る。
 - 見出しの行（2026-11-30 決定。Issue #56）：左に `#detail-title`（`<タイトル> #<ID>`）、右寄せの `.detail-actions`（`gap: 8px`）に、左から文字の無い 4 つのアイコンのボタン（`<button type="button" class="icon-button">`）。
-  - タイトルと ID（2026-12-02 決定）：`#detail-title` はタイトルの後に空白と `<span class="detail-id">#<ID></span>` を置く（`open(id)`。テキストは `<タイトル> #<ID>`）。`.detail-id` は `color: var(--muted)`・`font-size: 14px`（タイトルの `16px` より小さく）・`font-weight: normal`。下書きの見出し（`新しいタスク`・`新しいタスク（<ID> をもとに）`）は変えない。
+  - タイトルと ID（2026-12-02 決定）：`#detail-title` はタイトルの後に空白と `<span class="detail-id">#<ID></span>` を置く（`open(id)`。テキストは `<タイトル> #<ID>`）。`.detail-id` は `color: var(--muted)`・`font-size: var(--text-md)`（15px。タイトルの `--text-lg` の 17px より小さく）・`font-weight: var(--weight-regular)`。下書きの見出し（`新しいタスク`・`新しいタスク（<ID> をもとに）`）は変えない。
     - 理由：GitHub の issue と同じく、ID はタイトルほど主張する情報ではない（ユーザーの判断）。前は `<ID> <タイトル>` で ID が先頭に同じ太字で出ていた。`#` は依存先の表示（`#<ID> <タイトル>`）と揃える。
   - スクロールで残す（2026-12-02 決定）：`.detail-head` を `position: sticky`・`top: 0`・`z-index: 11` にし、パネルの中をスクロールしてもパネルの上の縁に残す。`.detail` の上の `padding` を `0` にし、見出しの行が `padding: 12px`・`margin: 0 -12px`（パネルの左右の `padding` の上まで広げ、横から下の内容が見えないように）・`background: Canvas`・下の罫線（`border-bottom: 1px solid var(--border)`）を持つ。`z-index` はパネルの中のポップアップ（`.menu-body` の `10`）より上。
     - 理由：長い本文や履歴を下まで読んだ後も、どのタスクかが分かり、`編集`・`閉じる` を押せるように（ユーザーの要望）。パネルの上の `padding` を見出しの行に移すのは、`sticky` の `top: 0` が止まる位置をパネルの上の縁にするため（上の `padding` が残ると、その隙間から下の内容が見える）。
@@ -839,7 +877,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
     - 形：`<details id="history-section"><summary>履歴</summary><div id="history" class="markdown"></div><form id="log-form" class="inline">…</form></details>`。HTML に `open` 属性は書かない（初期値は畳んだ状態）。ネイティブの `<details>` で、JS なしに開閉でき、キーボードと支援技術にも既定で対応する。`class="menu"` は付けないので、`js/menu.js` の外のクリック・Esc で閉じる処理に入らない（展開した履歴はパネルの外のクリックでも Esc でも畳まれない）。見出しに `<h3>` は使わない（`summary` の中の見出しはボタンの役割と衝突しうるため）。
     - 折り畳むのは履歴の一覧（`#history`）と履歴の追記のフォーム（`#log-form`）（2026-12-04 決定。Issue #92。理由：ユーザーの要望。追記は履歴の一部として、履歴を開いて読みながら書く操作で、畳んだときは追記の欄も隠れてパネルがさらに短くなる）。追記のフォームは `<details>` の中の `#history` の後に置く（`#history` のスクロールの外なので、履歴が長くてもスクロールせずに使える）。
     - 閉じる・開き直すの操作（`#close-form`・`#reopen`）は折り畳みの外に置き、畳んでいても出て使える（履歴を読まなくても使う操作なので。Issue #82）。
-    - 見た目（`app.css`）：`#history-section > summary` は `.detail h3` と同じ文字の見た目と余白（`margin: 16px 0 4px`・`font-size: 14px`・`font-weight: bold`）、`cursor: pointer`。開閉の印はブラウザの既定の三角（`▶`・`▼`）のまま。`#history` の `max-height: 240px; overflow: auto;` は変えない。畳んだ見出しに件数や最新の行は出さない。アニメーションは付けない。
+    - 見た目（`app.css`）：`#history-section > summary` は `.detail h3` と同じ文字の見た目と余白（`margin: 16px 0 4px`・`font-size: var(--text-md)`・`font-weight: var(--weight-bold)`）、見出しの行の高さ（`--leading-heading`）、`cursor: pointer`。開閉の印はブラウザの既定の三角（`▶`・`▼`）のまま。`#history` の `max-height: 240px; overflow: auto;` は変えない。畳んだ見出しに件数や最新の行は出さない。アニメーションは付けない。
     - 開閉の状態（`js/detail.js` の `open(id)`）：別のタスクを開いたとき（開いていたタスクと違う・何も開いていなかった・下書きから `作成` した後）は畳む（`history-section.open = false`）。開いているタスクの読み直し（書き込みの後の `reload()`・パネルの外からの書き込みの後の `reloadUnlessUnsaved()`・同じタスクをもう一度クリック）では開閉をそのまま残す。理由：スクロールの位置を残す決まり（Issue #77）と同じく、追記やチェックボックスのたびに畳まれると追記した行を確かめられない。追記は展開した状態でしかできないので、追記した後は展開したまま読み直され、追記した行が見える。パネルを畳む・開き直す（上の「畳む・開き直す」）でも開閉は変えない。
     - 追記の欄に文字を打ったまま履歴を畳んだとき（2026-12-04 決定。Issue #92。理由：今の未保存の決まりを変えずに済み、実装が増えない。打った文字が畳んだ中に隠れて忘れられうるが、捨てる操作の前には必ず確認が出るので受け入れる）：
       - 入力の値は残す（`<details>` を畳んでも値は消えない。JS で消さない）。
@@ -852,17 +890,17 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 閉じたタスク：`#close-form` を隠し、`開き直す`（`<button id="reopen" type="button">`）を出す。押すと `PATCH /api/tasks/{id}` に `{"version", "status": "todo"}`（`edit_task` の決まりどおりキューの末尾に戻る。前の状態は覚えていない）。成功したら読み直す。
   - 開いている間の状態（`todo`・`doing`・`waiting`）は編集モードの `状態` の選択で変え、閉じるのはボタンだけ。理由：GitHub と同じく、閉じることを状態の選択と分けて、理由を書いて閉じる形にする。
   - 閉じたタスクの編集モード：`状態` の選択（`#edit-status`）を隠し、その場所に閲覧モードと同じ文字（`#edit-status-closed`、例：`✓ done（完了）`）を出す。保存で `status` を送らない。ほかの項目は開いているタスクと同じく編集できる。
-- `.markdown` の見た目（`app.css`。2026-11-30 決定。Issue #57）：GitHub の `.markdown-body`（基準 14px）の比を、幅 420px のパネルに合わせて縮める。色は `light-dark()` で明るい配色と暗い配色の両方。`.markdown` の `font-size: 14px`・`line-height: 1.5`・`overflow-wrap: anywhere`、最初の子の `margin-top: 0`・最後の子の `margin-bottom: 0`。
-  - 見出し：`font-weight: 600`・`line-height: 1.25`・`margin: 16px 0 8px`。大きさは h1 20px・h2 18px・h3 16px・h4 14px・h5 13px・h6 13px（h6 は `var(--muted)` の色）。h1 と h2 は `padding-bottom: 0.3em` と下線（`1px solid var(--border)`）。理由：ユーザーの判断。GitHub と同じ値では幅 420px のパネルで大きく間延びし、パネルの見出し以下の大きさでは階層が分からない。h1・h2 がパネルの見出し（16px）より大きくなるのは受け入れる。
+- `.markdown` の見た目（`app.css`。2026-11-30 決定。Issue #57）：GitHub の `.markdown-body`（基準 14px）の比を、幅 420px のパネルに合わせて縮める。色は `light-dark()` で明るい配色と暗い配色の両方。`.markdown` の `font-size: var(--text-md)`（15px）・`line-height: var(--leading-body)`（1.6）・`overflow-wrap: anywhere`、最初の子の `margin-top: 0`・最後の子の `margin-bottom: 0`。
+  - 見出し：`font-weight: var(--weight-bold)`・行の高さ `--leading-heading`（`h1`〜`h6` すべてに付ける規則）・`margin: 16px 0 8px`。大きさは h1 `--text-xl`（20px）・h2 と h3 `--text-lg`（17px）・h4 `--text-md`（15px）・h5 と h6 `--text-sm`（13px。h6 は `var(--muted)` の色）。h1 と h2 は `padding-bottom: 0.3em` と下線（`1px solid var(--border)`）。h2 と h3 は下線の有無で見分ける。理由：ユーザーの判断。GitHub と同じ値では幅 420px のパネルで大きく間延びし、パネルの見出し以下の大きさでは階層が分からない。h1 がパネルの見出し（17px）より大きくなるのは受け入れる。5 段階の文字の大きさ（上の「Web UI の見た目の基準」）に収めるため、h2 と h3 が同じ大きさになるのは受け入れる（2026-12-05。Issue #127）。
   - ブロックの間：`p`・`ul`・`ol`・`pre`・`blockquote`・`table`・`.markdown-alert` は `margin: 0 0 12px`。
-  - 区切り線（`hr`）：高さ `0.25em` の帯（`border: 0`・`background: light-dark(#d1d9e0, #3d444d)`・`margin: 16px 0`）。
+  - 区切り線（`hr`）：高さ `0.25em`（15px の本文で 3.75px）の帯（`border: 0`・`background: light-dark(#d1d9e0, #3d444d)`・`margin: 16px 0`）。
   - 箇条書き：`padding-left: 2em`、`li + li` は `margin-top: 0.25em`。入れ子の番号付き（`ul ol`・`ol ol`）は `lower-roman`、その中の番号付きは `lower-alpha`。
   - タスクリスト：`.task-list-item` は黒丸なし、`.task-list-item-checkbox` は `margin: 0 0.2em 0.25em -1.4em; vertical-align: middle`、押せるもの（`:not(:disabled)`）は `cursor: pointer`。
   - 引用：`padding: 0 1em`・`var(--muted)` の色・左の線 `0.25em solid light-dark(#d1d9e0, #3d444d)`。
   - コード：`code` は `padding: 0.2em 0.4em`・`font-size: 85%`・`border-radius: 6px`・背景 `light-dark(#818b981f, #656c7633)`・等幅。`pre` は `padding: 12px`・`font-size: 85%`・`line-height: 1.45`・`border-radius: 6px`・背景 `light-dark(#f6f8fa, #151b23)`（`pre code` は背景なし・余白なし・`font-size: 100%`）。
-  - 表：`display: block; width: max-content; max-width: 100%; overflow: auto;` で、パネルより広い表はその表だけが横にスクロールする（GitHub と同じ。2026-12-04 決定。Issue #91）。`th`・`td` は `min-width: 5em`（理由：日本語はどの 2 文字の間でも折り返せるので、これが無いと列の多い表は横にスクロールせず、セルが 1〜2 文字の幅に潰れる。2026-12-04 確認：8 列の表で `scrollWidth` と `clientWidth` が同じだった）。`th` は `font-weight: 600`、`th`・`td` は `padding: 6px 13px` と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
+  - 表：`display: block; width: max-content; max-width: 100%; overflow: auto;` で、パネルより広い表はその表だけが横にスクロールする（GitHub と同じ。2026-12-04 決定。Issue #91）。`th`・`td` は `min-width: 5em`（理由：日本語はどの 2 文字の間でも折り返せるので、これが無いと列の多い表は横にスクロールせず、セルが 1〜2 文字の幅に潰れる。2026-12-04 確認：8 列の表で `scrollWidth` と `clientWidth` が同じだった）。`th` は `font-weight: var(--weight-bold)`、`th`・`td` は `padding: var(--space-2) var(--space-3)`（8px 12px）と枠線 `1px solid light-dark(#d1d9e0, #3d444d)`、`tbody` の偶数の行は背景 `light-dark(#f6f8fa, #151b23)`。見出しの行に背景は付けない（GitHub も付けない）。
   - 画像：`max-width: 100%`。リンクの色は `light-dark(#0969da, #4493f8)`。
-  - アラート：`.markdown-alert` は `padding: 8px 16px` と左の線 `0.25em solid <種類の色>`、見出し（`.markdown-alert-title`）は `display: flex`・`align-items: center`・`gap: 8px`・`font-weight: 500`・`line-height: 1`・`margin-bottom: 4px`・種類の色、アイコンは 16×16。中の最初と最後の子の外側の余白は 0。種類の色（明るい配色, 暗い配色。GitHub と同じ）：note `#0969da, #4493f8`、tip `#1a7f37, #3fb950`、important `#8250df, #ab7df8`、warning `#9a6700, #d29922`、caution `#d1242f, #f85149`。
+  - アラート：`.markdown-alert` は `padding: 8px 16px` と左の線 `0.25em solid <種類の色>`、見出し（`.markdown-alert-title`）は `display: flex`・`align-items: center`・`gap: 8px`・`font-weight: var(--weight-bold)`・`line-height: 1`・`margin-bottom: 4px`・種類の色、アイコンは 16×16。中の最初と最後の子の外側の余白は 0。種類の色（明るい配色, 暗い配色。GitHub と同じ）：note `#0969da, #4493f8`、tip `#1a7f37, #3fb950`、important `#8250df, #ab7df8`、warning `#9a6700, #d29922`、caution `#d1242f, #f85149`。
 - 閲覧モードのまま直す形は持たない。編集モードの本文の欄の見せ方は下の「Web UI の本文のエディタ」。
 
 詳細パネルのバケット（2026-12-04 決定。Issue #109。`js/detail.js`）：
@@ -1004,7 +1042,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
   - このキーは、エディタの既定のキー（`defaultKeymap` の `Mod-i` は構文の親を選ぶ、`historyKeymap` の `Mod-u` は選択の取り消し）より先に効く。`createBodyEditor` の `addExtension` は、足した拡張をエディタの拡張の前に置き、`StateEffect.reconfigure` で組み直す（文字・選択・履歴は残る）。理由：同じ優先度の拡張は前にあるものが先に効く。`Prec` は `vendor/codemirror.js` が出していない。
   - `Ctrl+Shift+V`（プレーンテキストで貼り付け）は下の「本文の貼り付け」（Issue #116）。
-- 文字の大きさ：`小` 12px（パネルの文字）・`中` 14px・`大` 16px。エディタの要素（`#edit-body`）の `data-font-size`（`small`・`medium`・`large`）で決める。効くのは本文のエディタだけ（閲覧モードの本文とほかの欄は変えない）。見出しの大きさなどライブプレビューの比は `em` なので、文字の大きさに合わせて変わる。
+- 文字の大きさ：`小` `--text-sm`（13px。本文の欄の項目名の文字）・`中` `--text-md`（15px）・`大` `--text-lg`（17px）（2026-12-05 変更。Issue #127。前は 12・14・16px）。エディタの要素（`#edit-body`）の `data-font-size`（`small`・`medium`・`large`）で決める。効くのは本文のエディタだけ（閲覧モードの本文とほかの欄は変えない）。見出しの大きさなどライブプレビューの比は `em` なので、文字の大きさに合わせて変わる。
   - 選んだ大きさは `localStorage` の `worqueue.bodyFontSize` に覚える。読めない・書けない・値が違うときは `小` で動く（読み書きは `try`/`catch`）。ページを読み直しても、別のタスクを開いても残る。サーバーの設定には覚えない。
 - 入れないもの：狭い幅での折り返しやボタンの出し分け、色のボタンの「前の色をすぐ塗る」動き。書式を残す貼り付けと右クリックのメニューは下の節（Issue #116）。
 - E2E（`tests/e2e/test_body_format.py`）：`formatting.js` の関数は、`page.evaluate` で `import('/static/js/formatting.js')` して例をまとめて確かめる（JS のテストの仕組みを足さない。`test_detail_tables.py` と同じやり方）。
@@ -1092,8 +1130,8 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 - 文字が変わる編集のたびに、`host` で `new Event("input", {bubbles: true})` を出す（`#edit-form` が受けて `保存` の色と未保存の変更を描き直す）。`setValue` では出さない。
 - `js/detail.js`：フォームの本文は `value`・`setValue` で読み書きする。開いたときの値（`current.initial.body`）はサーバーの `body` のまま。エディタは文字を書き換えないので、開いただけで未保存にならない。
 - 見た目（`app.css`。`light-dark()` で両方の配色）：
-  - 枠は `<textarea>` の既定に合わせる（`1px solid light-dark(#767676, #858585)`・`border-radius: 2px`・背景 `Field`・文字 `FieldText`）。余白は CodeMirror の既定（行の上下 4px、左 6px）。
-  - 文字はパネルの 12px の `system-ui`（等幅にしない）、`line-height: 1.4`。
+  - 枠は `<textarea>` の既定に合わせる（`1px solid light-dark(#767676, #858585)`・`border-radius: var(--radius-sm)`・背景 `Field`・文字 `FieldText`）。余白は CodeMirror の既定（行の上下 4px、左 6px）。
+  - 文字は本文の欄の項目名の `--text-sm` で、ページの書体（等幅にしない）、行の高さ `--leading-body`（1.6。`.cm-scroller` に書き、`.cm-content` が受け継ぐ）。
   - 高さは中身に合わせて伸び、最小は 6 行分（`.cm-content` の `min-height: calc(6lh + 8px)`。今の `rows="6"`）。中はスクロールせず、パネルがスクロールする。理由：スクロールする所が 1 つの方が、長い本文でも迷わない。
   - フォーカスの枠は入力欄と同じ（`.body-editor:focus-within` に `outline: -webkit-focus-ring-color auto 1px`）。CodeMirror の既定の点線の枠は消す。
   - CodeMirror の既定の見た目（`style-mod` が `app.css` の後に足す、クラス 2 つの規則）より強くするため、上書きする規則はクラスを 3 つにする。
@@ -1109,11 +1147,11 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 | 書き方 | カーソルの無い行での見せ方 |
 |---|---|
-| `**a**`・`__a__` | 記号を隠し、太字（`.cm-md-strong`。`font-weight: bold`） |
+| `**a**`・`__a__` | 記号を隠し、太字（`.cm-md-strong`。`font-weight: var(--weight-bold)`） |
 | `*a*`・`_a_` | 記号を隠し、斜体（`.cm-md-em`） |
 | `~~a~~` | 記号を隠し、取り消し線（`.cm-md-strike`） |
 | `` `a` `` | 記号を隠し、`.markdown code` と同じ背景・等幅（`.cm-md-code`） |
-| `# a`〜`###### a` | `#` と続く空白（閉じの `#` とその前の空白も）を隠し、行に `.cm-md-h<n>`。`.markdown` の見出しと同じ大きさの比（h1 20/14・h2 18/14・h3 16/14・h4 14/14・h5 と h6 13/14 の `em`、h6 は `var(--muted)`）と `font-weight: 600` |
+| `# a`〜`###### a` | `#` と続く空白（閉じの `#` とその前の空白も）を隠し、行に `.cm-md-h<n>`。`.markdown` の見出しと同じ大きさの比（h1 20/15・h2 と h3 17/15・h4 15/15・h5 と h6 13/15 の `em`、h6 は `var(--muted)`）と `font-weight: var(--weight-bold)` |
 | `<u>`・`<b>`・`<i>`・`<s>` と色の `span`（上の「本文の書式（下線・色）」の形で、対になるもの） | タグを隠し、下線（`.cm-md-underline`）・太字・斜体・取り消し線・色（`style` に `<property>: light-dark(<light>, <dark>)`） |
 | タスクリストの `[ ]`・`[x]`・`[X]` | チェックボックスの部品（`input.cm-md-checkbox`）。押すと、その 3 文字を `[x]`・`[ ]` に置き換える編集（取り消せる。保存はしない。未保存の変更になる）。押してもカーソルは動かない（`mousedown` を止める） |
 | リンク `[a](url)` | 文字は `.markdown a` の色（`.cm-md-link`）。`[`・`](url)` は見えたまま（`.cm-md-link-mark`。`var(--muted)`） |
@@ -1682,7 +1720,7 @@ Label related：
 - 中身（`<section id="settings">`。`js/settings.js`）：見出し `設定`（`<h1>`）、その下に `ラベル`（`<h2>`）の節、その後に `バケット`（`<h2>`）の節（下の「設定の画面のバケット」）。
   - ラベルの一覧（`<table id="label-table">`）：`GET /api/labels` のすべてのラベル（`count` 0 のものも）を名前の順に 1 行ずつ（`<tr data-name="<名前>">`）。列はチップ（`labelChip`）・`タスク <n> 件・メモ <m> 件`（付いているタスクとメモの数。`m` が 1 以上なら `メモ <m> 件` を `#notes?label=<名前>`（名前は `encodeURIComponent`）へのリンク `<a class="note-count">` にする。2026-12-05 決定。Issue #124）・`リンク <n>`・`編集`（`.label-edit`、`type="button"`）。ラベルが 1 つも無ければ `ラベルはありません`（`#label-table-empty`）。
   - `編集` を押すと hash を `#settings?edit=<名前>` にし、その行の下に編集の欄（`<tr class="label-editor-row">` の中の `.label-editor`）を開く。開けるのは同時に 1 つ（別の行の `編集` で閉じて移る）。開いている行のボタンの文字は `閉じる` で、押すと hash を `#settings` に戻して閉じる。
-  - 編集の欄は上から `名前`・`色`・`リンク`（それぞれ見出しの `<h3>`）と `削除`（2026-11-29 決定。Issue #34。下の「編集の欄の名前・色・削除」）。`リンク`：リンクの一覧（`<ul class="links">`）は詳細パネルのリンクと同じ表示（`js/links.js` の `showLinks`。ウェブは新しいタブのリンク、ローカルは `開く`・`フォルダを開く` のアイコンのボタン。どのリンクも先頭に種類のアイコン。Issue #67）で、各行の最後、アイコンの右に文字のボタンの `外す`（`.link-remove`、`type="button"`、`margin-left: 6px`）。無ければ `なし`。下に足す欄（`.label-link-add`）：場所（`.label-link-url`）・表示名（`.label-link-title`、placeholder `表示名（任意）`）・`追加`（`type="button"`。どちらかの入力で Enter でも同じ）。`追加` は今のリンクの後ろに足す。場所がもうあれば、その位置のまま表示名をこの値（空なら表示名なし）に置き換える（`wq label edit --add-link` と同じ。PR #41 のレビュー）。
+  - 編集の欄は上から `名前`・`色`・`リンク`（それぞれ見出しの `<h3>`）と `削除`（2026-11-29 決定。Issue #34。下の「編集の欄の名前・色・削除」）。`リンク`：リンクの一覧（`<ul class="links">`）は詳細パネルのリンクと同じ表示（`js/links.js` の `showLinks`。ウェブは新しいタブのリンク、ローカルは `開く`・`フォルダを開く` のアイコンのボタン。どのリンクも先頭に種類のアイコン。Issue #67）で、各行の最後、アイコンの右に文字のボタンの `外す`（`.link-remove`、`type="button"`、`margin-left: var(--space-2)`）。無ければ `なし`。下に足す欄（`.label-link-add`）：場所（`.label-link-url`）・表示名（`.label-link-title`、placeholder `表示名（任意）`）・`追加`（`type="button"`。どちらかの入力で Enter でも同じ）。`追加` は今のリンクの後ろに足す。場所がもうあれば、その位置のまま表示名をこの値（空なら表示名なし）に置き換える（`wq label edit --add-link` と同じ。PR #41 のレビュー）。
   - `外す`・`追加` は押すたびに `PATCH /api/labels/{name}` を送る（リンクの全体。1 回 1 コミット）。理由：タスクの編集のフォームとは別のファイルを書くので、`保存` にまとめない。今の書き込みと同じ `run` の流れ：成功したらラベルを読み直して一覧を描き直す（開いている欄は開いたまま）。エラーはエラーの帯に出し、入力は残す。409 なら読み直す。
   - ローカルのリンクの `開く`・`フォルダを開く` は開く API（`POST /api/labels/{name}/links/{index}/open`）に、読んだときの `labels.yml` の版を送る。何も書かないので読み直さない（エラーはエラーの帯）。
 - 読み込み：設定の画面を開くたび（`hashchange`）と、書き込みの成功の後に `GET /api/labels` と `GET /api/buckets`（2026-12-04 決定。Issue #109）を一緒に読む。読み込みは世代を進め、最後に始めたものの応答だけを描く。
@@ -2431,7 +2469,7 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
 - E2E（2026-11-25 決定）：`tests/e2e`（マーカー `e2e`）が Playwright と、入っている Chrome（`--browser-channel chrome`）で Web UI を操作する。`pyproject.toml` の `addopts` の `-m "not e2e"` で既定の `uv run -m pytest` からは外し、`-m e2e` で走らせる。windows-latest には Chrome が入っている。
   - 理由：エージェントが画面の動きを自分で確かめられる（ddviz と同じ道具）。既定から外すのは、Chrome の無い環境でも既定のテストを走らせられるようにするため。
   - ドラッグは Playwright の `drag_to` の合成のマウス操作で、OS のドラッグそのものは通らない。
-    - Playwright（Chrome）の合成のドラッグでは、ポインタが別の要素に入る移動では `dragenter`・`dragleave` だけが出て、`dragover` は出ない。同じ要素の中での移動で出る（2026-12-01 確認）。そのため `tests/e2e/test_drag_scroll.py` は、最後に同じ要素の中で 1px 動かす。
+    - Playwright（Chrome）の合成のドラッグでは、ポインタが別の要素に入る移動では `dragenter`・`dragleave` だけが出て、`dragover` は出ない。同じ要素の中での移動で出る（2026-12-01 確認）。そのため `tests/e2e/test_drag_scroll.py` は、最後に同じ要素の中で 1px 動かす。縦のドラッグ（`drag_to_y`）の最後の 1px は横に動かす（2026-12-05。Issue #127：行の高さが変わり、縦の 1px が行の境目をまたいで `dragover` が出なかった）。
     - 合成のドラッグでも、画面の端から約 20px の帯ではブラウザ自身のスクロールが起きる（2026-12-01 確認）。`tests/e2e/test_drag_scroll.py` は、自前のスクロールを確かめるため、ポインタをその帯の外に置く。
   - クリップボード：`page.context.grant_permissions(["clipboard-read", "clipboard-write"])` の後なら、ヘッドレスの Chrome でも、`navigator.clipboard.write` で書いた `image/png` を `navigator.clipboard.read` で同じ型・大きさで読み戻せる（2026-12-04 確認。Issue #105）。読み戻しはブラウザの中だけで、OS のクリップボードを通した別のアプリへの貼り付けは通らない。
     - ヘッドレスの Chrome のクリップボードはブラウザのプロセスごとで、OS のクリップボードに書かれない（2026-12-04、`navigator.clipboard.writeText` の後に PowerShell の `Get-Clipboard` に出ないことを確認。Issue #116）。同じブラウザ（pytest-xdist の同じワーカー）の後のテストには残る：テストはクリップボードを読む前に自分で書く（並列のワーカーどうしでは混ざらない）。
