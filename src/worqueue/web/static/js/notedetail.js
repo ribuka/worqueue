@@ -1,12 +1,14 @@
 // Shows one note in its side panel (#note-detail), placed and folded as the task's: first to read (its fields, its
 // tasks to open, its links to open, and its body as HTML) and on 編集 as a form; sends its edits, its archiving and
 // unarchiving, and its deletion (after asking). Also shows the empty draft of a new note (on 追加 of the notes view)
-// and creates it. Tells what is typed and not saved (by the color of 保存), and asks before discarding it. The body is
-// typed in the body field (bodyfield.js), as a task's; a checkbox or a table of the body shown is saved at once.
+// and creates it. Tells what is typed and not saved (by whether 保存 can be pressed), and asks before discarding it;
+// 保存 shows its write in progress and tells when it succeeded (busy.js), as the task's. The body is typed in the body
+// field (bodyfield.js), as a task's; a checkbox or a table of the body shown is saved at once.
 
 import { addNote, deleteNote, editNote, getNote, getNotes, getQueue, openNoteLink } from "./api.js";
 import { createBodyField } from "./bodyfield.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
+import { createBusy } from "./busy.js";
 import { confirmAction } from "./confirm.js";
 import { changedFields, toggleTaskBox } from "./detail.js";
 import { createBucketOptions, createDependencyField, createLabelField } from "./editfields.js";
@@ -65,6 +67,8 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   let generation = 0;
   // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
   let writes = 0;
+  // 保存 (作成 of a draft) and キャンセル of the edit form: both disabled while 保存 runs.
+  const busy = createBusy(["note-save", "note-cancel"].map(field), drawSave);
   const fold = createPanelFold(panel, {
     collapseButton: field("note-collapse"),
     expandButton: field("detail-expand"),
@@ -208,15 +212,15 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     field("note-view").hidden = mode !== "view";
     field("note-edit").hidden = mode !== "view";
     field("note-form").hidden = mode === "view";
-    field("note-save").textContent = mode === "draft" ? "作成" : "保存";
     drawSave();
   }
 
-  // Draws 保存 (作成 of a draft): dirty and enabled while the edit form has unsaved changes (a draft always has),
-  // disabled otherwise.
+  // Draws 保存 (作成 of a draft): enabled while the edit form has unsaved changes (a draft always has), disabled
+  // otherwise. Left as it is while 保存 runs (busy draws it).
   function drawSave() {
+    if (busy.running()) return;
     const dirty = draft || (current !== null && Object.keys(editedFields()).length > 0);
-    field("note-save").classList.toggle("dirty", dirty);
+    field("note-save").textContent = draft ? "作成" : "保存";
     field("note-save").disabled = !dirty;
   }
 
@@ -257,11 +261,14 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   }
 
   // Runs a write of the panel that sends the unsaved fields `sent`, after asking when the others would be lost by the
-  // reading after it; then reads the panel by `reloadDetail`: by default again whatever was typed.
-  async function write(action, sent, reloadDetail = reload) {
+  // reading after it; then reads the panel by `reloadDetail`: by default again whatever was typed. One from 保存 shows
+  // it in progress once asked, as `shown` says (see busy.run); the others (`shown` null) do not.
+  async function write(action, sent, reloadDetail = reload, shown = null) {
     writes++;
     try {
-      if (await mayDiscard(sent)) await run(action, reloadDetail);
+      if (!(await mayDiscard(sent))) return;
+      if (shown === null) await run(action, reloadDetail);
+      else await busy.run(() => run(action, reloadDetail), shown);
     } finally {
       writes--;
     }
@@ -279,8 +286,9 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     return current === null || unsaved() ? Promise.resolve() : open(current.id, unsaved);
   }
 
-  // Hides the panel, discarding a draft; a folded panel is closed too.
+  // Hides the panel, discarding a draft; a folded panel is closed too. A write shown in progress goes on without it.
   function close() {
+    busy.release();
     generation++;
     draft = false;
     setCurrent(null);
@@ -313,9 +321,10 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   }
 
   // Opens note `id` in place of what the panel shows, after asking when something typed would be lost; a folded panel
-  // is shown again once asked.
+  // is shown again once asked, and a write shown in progress goes on without it (as the task's).
   async function openAfterAsking(id) {
     if (!(await mayDiscard())) return;
+    busy.release();
     fold.unfold();
     await open(id);
   }
@@ -323,6 +332,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   // Opens an empty draft in place of what the panel shows, after asking as openAfterAsking does.
   async function openNewAfterAsking() {
     if (!(await mayDiscard())) return;
+    busy.release();
     fold.unfold();
     openNew();
   }
@@ -354,10 +364,12 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   }
 
   for (const type of ["input", "change"]) field("note-form").addEventListener(type, drawSave);
+  // Sent by 保存 or by Enter in a field (no submitter), which counts as 保存.
   field("note-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (draft) write(create, [DRAFT_NAME], reloadUnlessUnsaved);
-    else write(save, Object.values(FIELD_NAMES));
+    const button = field("note-save");
+    if (draft) write(create, [DRAFT_NAME], reloadUnlessUnsaved, { button, text: "作成中…", done: "作成しました" });
+    else write(save, Object.values(FIELD_NAMES), reload, { button, text: "保存中…", done: "保存しました" });
   });
   field("note-collapse").addEventListener("click", fold.collapse);
   field("note-close").addEventListener("click", closeAfterAsking);
@@ -406,6 +418,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     open: openAfterAsking,
     // Opens note `id` without asking (app.js has asked: see mayDiscard); a folded panel is shown again.
     show: (id) => {
+      busy.release();
       fold.unfold();
       return open(id);
     },

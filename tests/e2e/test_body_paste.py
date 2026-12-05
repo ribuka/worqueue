@@ -6,7 +6,6 @@ page, dispatched on the editable element of the body field's editor; they do not
 """
 
 import base64
-import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -228,7 +227,7 @@ def test_a_paste_with_an_image_puts_only_the_image(
     assert paste(page, {"text/html": HTML, "text/plain": PLAIN}, [png]) is True
 
     expect_body("前後![](pending-image:1)")
-    expect(page.locator("#edit-save")).to_have_class(re.compile(r"\bdirty\b"))
+    expect(page.locator("#edit-save")).to_be_enabled()
 
 
 def test_the_keys_paste_from_the_browsers_clipboard(

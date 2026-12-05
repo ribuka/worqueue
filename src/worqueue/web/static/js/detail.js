@@ -4,7 +4,8 @@
 // shows the draft of a new task, empty (on 追加 of the top bar), made from one (the same form, filled with its
 // fields), or made from a note (its bucket and labels, created with the note), and creates it. Lists the notes of the
 // task, each a link to the notes view. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each
-// entry into the form). Tells what is typed and not saved (by the color of 保存), and asks before discarding it.
+// entry into the form). Tells what is typed and not saved (by whether 保存 can be pressed), and asks before discarding
+// it. Its writing buttons show a write in progress and tell when it succeeded (busy.js).
 // A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in the
 // body field (bodyfield.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
 // opened in the image viewer when clicked. A table of the body is edited in the table dialog (bodytables.js): into the
@@ -13,6 +14,7 @@
 import { addTask, closeTask, editTask, getLabels, getTask, logTask, openLabelLink, openLink } from "./api.js";
 import { createBodyField } from "./bodyfield.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
+import { createBusy } from "./busy.js";
 import { dependencyText } from "./dependencies.js";
 import { createBucketOptions, createDependencyField, createLabelField } from "./editfields.js";
 import { NO_BUCKET } from "./filter.js";
@@ -120,6 +122,11 @@ export function createDetail(run, showError) {
   let generation = 0;
   // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
   let writes = 0;
+  // The buttons that write from the panel, and キャンセル of the edit form: all disabled while a write of one runs.
+  const busy = createBusy(
+    ["edit-save", "edit-cancel", "log-submit", "close-done", "close-cancel", "reopen"].map(field),
+    drawSave,
+  );
   const labels = createLabelField(field("edit-labels-menu"), field("edit-labels-chips"), showError, drawSave);
   const dependencies = createDependencyField(
     field("edit-depends-menu"),
@@ -298,16 +305,16 @@ export function createDetail(run, showError) {
     field("detail-base").hidden = mode !== "view";
     field("edit-form").hidden = mode === "view";
     field("edit-reason-field").hidden = isDraft;
-    field("edit-save").textContent = isDraft ? "作成" : "保存";
     field("detail-record").hidden = isDraft;
     drawSave();
   }
 
-  // Draws 保存 (作成 of a draft): dirty and enabled while the edit form has unsaved changes (a draft always has),
-  // disabled otherwise.
+  // Draws 保存 (作成 of a draft): enabled while the edit form has unsaved changes (a draft always has), disabled
+  // otherwise. Left as it is while a write of the panel runs (busy draws it).
   function drawSave() {
+    if (busy.running()) return;
     const dirty = draft !== null || (current !== null && Object.keys(editedFields()).length > 0);
-    field("edit-save").classList.toggle("dirty", dirty);
+    field("edit-save").textContent = draft === null ? "保存" : "作成";
     field("edit-save").disabled = !dirty;
   }
 
@@ -341,11 +348,14 @@ export function createDetail(run, showError) {
 
   // Runs a write of the panel that sends the unsaved fields `sent`, after asking when the others would be lost by
   // the reading after it; then reads the panel by `reloadDetail`: by default again whatever was typed (the write was
-  // made from the panel).
-  async function write(action, sent, reloadDetail = reload) {
+  // made from the panel). One from a button shows it in progress once asked, as `shown` says (see busy.run); one
+  // from the body (`shown` null) does not.
+  async function write(action, sent, reloadDetail = reload, shown = null) {
     writes++;
     try {
-      if (await mayDiscard(sent)) await run(action, reloadDetail);
+      if (!(await mayDiscard(sent))) return;
+      if (shown === null) await run(action, reloadDetail);
+      else await busy.run(() => run(action, reloadDetail), shown);
     } finally {
       writes--;
     }
@@ -365,8 +375,10 @@ export function createDetail(run, showError) {
     return current === null ? Promise.resolve() : open(current.id);
   }
 
-  // Hides the panel, discarding a draft; a folded panel is closed too (#detail-expand can no longer show it).
+  // Hides the panel, discarding a draft; a folded panel is closed too (#detail-expand can no longer show it). A write
+  // shown in progress goes on without it.
   function close() {
+    busy.release();
     generation++;
     current = null;
     draft = null;
@@ -427,14 +439,17 @@ export function createDetail(run, showError) {
 
   // Opens task `id` (or the draft of a new task made from it) in place of what the panel shows, after asking when
   // something typed would be lost; also when it is the task shown, which is read again. A folded panel is shown
-  // again once asked (the user wants to see what they open); 編集に戻る leaves it folded.
+  // again once asked (the user wants to see what they open); 編集に戻る leaves it folded. A write shown in progress
+  // goes on without it once asked: what is opened takes what is typed at once.
   async function openAfterAsking(id) {
     if (!(await mayDiscard())) return;
+    busy.release();
     fold.unfold();
     await open(id);
   }
   async function openDraftAfterAsking(id) {
     if (!(await mayDiscard())) return;
+    busy.release();
     fold.unfold();
     await openDraft(id);
   }
@@ -442,6 +457,7 @@ export function createDetail(run, showError) {
   // openAfterAsking does (a draft shown is always unsaved).
   async function openNewAfterAsking(note = null) {
     if (!(await mayDiscard())) return;
+    busy.release();
     fold.unfold();
     openNew(note);
   }
@@ -455,25 +471,40 @@ export function createDetail(run, showError) {
   }
 
   for (const type of ["input", "change"]) field("edit-form").addEventListener(type, drawSave);
+  // Each form is sent by its button or by Enter in a field (no submitter), which counts as its first button.
   field("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (draft === null) write(save, Object.values(FIELD_NAMES));
+    const button = field("edit-save");
+    if (draft === null) {
+      write(save, Object.values(FIELD_NAMES), reload, { button, text: "保存中…", done: "保存しました" });
+      return;
+    }
     // A task opened while the draft is created (create() does not replace it) is read only when nothing typed in it
     // would be lost, as after a write from outside the panel.
-    else write(create, [DRAFT_NAME], reloadUnlessUnsaved);
+    write(create, [DRAFT_NAME], reloadUnlessUnsaved, { button, text: "作成中…", done: "作成しました" });
   });
   field("log-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    write(() => logTask(current.id, current.version, field("log-content").value), [LOG_NAME]);
+    write(() => logTask(current.id, current.version, field("log-content").value), [LOG_NAME], reload, {
+      button: field("log-submit"),
+      done: "追記しました",
+    });
   });
   // Closes the task as done (完了にする, and Enter in the reason) or canceled (中止にする); the panel stays open.
   field("close-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    const status = event.submitter?.id === "close-cancel" ? "canceled" : "done";
-    write(() => closeTask(current.id, current.version, status, field("close-reason").value.trim()), []);
+    const canceled = event.submitter?.id === "close-cancel";
+    const status = canceled ? "canceled" : "done";
+    write(() => closeTask(current.id, current.version, status, field("close-reason").value.trim()), [], reload, {
+      button: field(canceled ? "close-cancel" : "close-done"),
+      done: canceled ? "中止にしました" : "完了にしました",
+    });
   });
   field("reopen").addEventListener("click", () =>
-    write(() => editTask(current.id, { version: current.version, status: REOPENED }), []),
+    write(() => editTask(current.id, { version: current.version, status: REOPENED }), [], reload, {
+      button: field("reopen"),
+      done: "開き直しました",
+    }),
   );
   field("detail-collapse").addEventListener("click", fold.collapse);
   field("detail-close").addEventListener("click", closeAfterAsking);

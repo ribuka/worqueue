@@ -13,12 +13,11 @@
   --suggest: light-dark(#b42318, #ff8a80);
   /* The back edges of a cycle in the dependency graph. */
   --cycle: light-dark(#cf222e, #ff7b72);
-  /* 保存 of the detail panel while its edit form has unsaved changes. */
-  --dirty: light-dark(#fff3b0, #5c4b00);
   /* A button that discards what was typed: read in white. */
   --danger: #cf222e;
   --danger-hover: light-dark(#b62324, #da3633);
-  /* The main button of an area (the top bar's 追加, the table dialog's OK), GitHub's green: read in white. */
+  /* The main button of an area (the top bar's 追加, the table dialog's OK, the detail panels' 保存), GitHub's green: read
+     in white. */
   --primary: light-dark(#1f883d, #238636);
   --primary-hover: light-dark(#1a7f37, #2ea043);
   --primary-active: light-dark(#197935, #2e9a40);
@@ -232,7 +231,7 @@ input[type="radio"] {
   cursor: not-allowed;
 }
 
-/* The main button of an area: one in an area (the top bar's 追加, the table dialog's OK). */
+/* The main button of an area: one in an area (the top bar's 追加, the table dialog's OK, the detail panels' 保存). */
 .btn.primary {
   background: var(--primary);
   border-color: color-mix(in srgb, #000 15%, transparent);
@@ -708,11 +707,67 @@ button.label {
   color: var(--muted);
 }
 
-/* Animations are not wanted: the states change at once. */
+/* The mark before the text of a button whose write is in progress (busy.js): a ring with a gap, turning. */
+.spinner {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Tells that a write succeeded (toast.js): at the bottom center of the screen, above the top bar (20), faded in and
+   out by its class shown. */
+.toast {
+  position: fixed;
+  z-index: 30;
+  bottom: var(--space-6);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(90vw, 480px);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lg);
+  color: CanvasText;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.toast.shown {
+  opacity: 1;
+}
+
+.toast svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--primary);
+}
+
+/* Animations are not wanted: the states change at once, and the spinner stays still (still shown). */
 @media (prefers-reduced-motion: reduce) {
   .btn,
-  .icon-button {
+  .icon-button,
+  .toast {
     transition: none;
+  }
+
+  .spinner {
+    animation: none;
   }
 }
 
@@ -1165,13 +1220,6 @@ details.task-menu > .menu-body {
 .form-actions {
   display: flex;
   gap: var(--space-2);
-}
-
-#edit-save.dirty,
-#note-save.dirty {
-  background: var(--dirty);
-  border: 1px solid var(--border);
-  color: CanvasText;
 }
 
 /* The body field: its name and the format bar above the field (as a label of .fields). */

@@ -82,7 +82,7 @@ def test_a_pasted_image_is_saved_and_shown(
     assert dispatch(page, "paste", [png]) is True
 
     expect_body("![](pending-image:1)")
-    expect(page.locator("#edit-save")).to_have_class(re.compile(r"\bdirty\b"))
+    expect(page.locator("#edit-save")).to_be_enabled()
     page.click("#edit-save")
     expect_saved_image(page)
 
@@ -96,7 +96,7 @@ def test_a_dropped_image_has_its_file_name_as_alt_text(
     assert dispatch(page, "drop", [{**png, "name": "構成図.png"}]) is True
 
     expect_body("![構成図](pending-image:1)")
-    expect(page.locator("#edit-save")).to_have_class(re.compile(r"\bdirty\b"))
+    expect(page.locator("#edit-save")).to_be_enabled()
     page.click("#edit-save")
     expect_saved_image(page)
     expect(page.locator("#detail-body img")).to_have_attribute("alt", "構成図")
@@ -159,7 +159,7 @@ def test_a_refused_file_is_not_put_and_its_error_is_shown(
 
     expect(page.locator("#error")).to_have_text(error)
     expect_body("本文")
-    expect(page.locator("#edit-save")).to_have_class(re.compile(r"\bdirty\b"))  # only by 本文 typed
+    expect(page.locator("#edit-save")).to_be_enabled()  # only by 本文 typed
 
 
 def test_a_paste_without_images_is_left_to_the_editor(

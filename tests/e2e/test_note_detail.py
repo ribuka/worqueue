@@ -165,7 +165,7 @@ def test_editing_saves_the_changed_fields(
     ).check()
     page.keyboard.press("Escape")
     type_body(page, "\n追記")
-    expect(page.locator("#note-save")).to_have_class(re.compile("dirty"))
+    expect(page.locator("#note-save")).to_be_enabled()
     page.click("#note-save")
 
     expect(page.locator("#note-view")).to_be_visible()
