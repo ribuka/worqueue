@@ -149,7 +149,8 @@ def test_dragging_a_card_near_the_right_end_of_the_bucket_columns_scrolls_them_s
 def drag_to_x(page: Page, source: Locator, x: float) -> None:
     """Start dragging ``source`` and move the pointer to ``x`` (in the viewport) at its height, leaving the button pressed.
 
-    As in ``drag_to_y``, the last small move stays on the element under the pointer.
+    As in ``drag_to_y``, the last small move stays on the element under the pointer. It is vertical, along the
+    column, so that it does not cross the edge between two columns wherever ``x`` falls on them.
     """
     box = source.bounding_box()
     assert box is not None
@@ -157,5 +158,5 @@ def drag_to_x(page: Page, source: Locator, x: float) -> None:
     page.mouse.move(box["x"] + box["width"] / 2, y)
     page.mouse.down()
     page.mouse.move(box["x"] + box["width"] / 2 + 5, y)
-    page.mouse.move(x - 1, y, steps=5)
+    page.mouse.move(x, y + 1, steps=5)
     page.mouse.move(x, y)
