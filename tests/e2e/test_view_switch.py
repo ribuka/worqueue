@@ -38,9 +38,12 @@ def card(page: Page, task_id: int) -> Locator:
     return page.locator(f'#board .card[data-id="{task_id}"]')
 
 
-def node(page: Page, task_id: int) -> Locator:
-    """Return the locator of a task's node in the graph."""
-    return page.locator(f'#graph .graph-node[data-id="{task_id}"]')
+def graph_task(page: Page, task_id: int) -> Locator:
+    """Return what opens a task in the graph: its button in the line of the tasks without dependencies.
+
+    The tasks of ``tasks`` have none, so the graph draws no node.
+    """
+    return page.locator(f'#graph .graph-isolated-task[data-id="{task_id}"]')
 
 
 def expect_opened(page: Page, task_id: int) -> None:
@@ -82,7 +85,7 @@ def test_the_buttons_close_the_panel_from_any_view_without_asking(page: Page, se
     expect(page.locator("#graph")).to_be_visible()
     expect(detail).to_be_hidden()
 
-    node(page, 1).click()
+    graph_task(page, 1).click()
     expect_opened(page, 1)
     page.click("#view-list")
     expect(page.locator("#list")).to_be_visible()

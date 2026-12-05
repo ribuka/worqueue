@@ -42,12 +42,16 @@ def middle(locator: Locator) -> float:
 
 
 def item(page: Page, view: str, task_id: int) -> Locator:
-    """Return what opens a task in a view: its row in the list, its card on the board, or its node in the graph."""
+    """Return what opens a task in a view: its row in the list, its card on the board, or its button in the graph.
+
+    In the graph, it is the button in the line of the tasks without dependencies: the tasks here have none, so the
+    graph draws no node.
+    """
     if view == "list":
         return page.locator(f'#queue li[data-id="{task_id}"] .issue-title')
     if view == "board":
         return page.locator(f'#board .card[data-id="{task_id}"]')
-    return page.locator(f'#graph .graph-node[data-id="{task_id}"]')
+    return page.locator(f'#graph .graph-isolated-task[data-id="{task_id}"]')
 
 
 def open_view(page: Page, server: str, view: str) -> None:

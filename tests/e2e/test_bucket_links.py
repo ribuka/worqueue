@@ -64,7 +64,7 @@ def test_the_bucket_links_are_hidden_without_a_bucket_with_links_and_on_other_vi
         "#?bucket=None": "#queue li",
         "#?bucket=案件B": "#queue li",
         "#": "#queue li",
-        "#graph?bucket=案件A": "#graph .graph-node",
+        "#graph?bucket=案件A": "#graph .graph-isolated-task",
         "#links?bucket=案件A": "#links-buckets .links-bucket",
         "#notes": "#notes-empty",
         "#settings": "#bucket-table tr",
