@@ -61,11 +61,6 @@ def wait_held(page: Page, held: list[Route]) -> None:
     raise AssertionError("no request was held")
 
 
-def style(locator: Locator, name: str) -> str:
-    """Return the computed value of the CSS property ``name`` (camelCase) of the element of ``locator``."""
-    return locator.evaluate("(element, name) => getComputedStyle(element)[name]", name)
-
-
 def has_attribute(locator: Locator, name: str) -> bool:
     """Return whether the element of ``locator`` has the attribute ``name``."""
     return locator.evaluate("(element, name) => element.hasAttribute(name)", name)
@@ -244,7 +239,9 @@ def test_reopening_shows_its_progress_and_the_toast(page: Page, server: str, dat
     expect_toast(page, "開き直しました")
 
 
-def test_save_can_be_pressed_only_with_changes(page: Page, server: str, task: None) -> None:
+def test_save_can_be_pressed_only_with_changes(
+    page: Page, server: str, task: None, style: Callable[[Locator, str], str]
+) -> None:
     """保存 is disabled and faded with nothing changed; once the title changes, it is the green main button, not dirty."""
     page.emulate_media(color_scheme="light")
     open_editing(page, server)
@@ -260,7 +257,9 @@ def test_save_can_be_pressed_only_with_changes(page: Page, server: str, task: No
     assert "dirty" not in (save.get_attribute("class") or "").split()
 
 
-def test_the_spinner_stays_still_with_reduced_motion(page: Page, server: str, task: None) -> None:
+def test_the_spinner_stays_still_with_reduced_motion(
+    page: Page, server: str, task: None, style: Callable[[Locator, str], str]
+) -> None:
     """With the reduced motion preferred, the spinner of a busy 保存 is shown without its animation."""
     page.emulate_media(reduced_motion="reduce")
     open_editing(page, server)

@@ -1,6 +1,7 @@
 """E2E tests of the labels in the detail panel: picking, creating, refusing "," and saving only what changed."""
 
 import json
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -101,7 +102,7 @@ def test_a_name_of_only_dots_cannot_be_created(page: Page, server: str, data: Pa
 
 
 def test_many_labels_are_in_one_line_under_the_picker_scrolled_sideways(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
 ) -> None:
     """Twelve long labels stay in one line under ラベルを編集, scroll sideways, and widen neither field nor panel."""
     add_task(data, NewTask(title="多い", kind="implement", labels=tuple(f"長いラベルの名前{i:02d}" for i in range(12))), now)
@@ -116,7 +117,7 @@ def test_many_labels_are_in_one_line_under_the_picker_scrolled_sideways(
     assert tops.pop() >= page.locator("#edit-labels").evaluate("(e) => e.getBoundingClientRect().bottom")
     assert page.locator("#edit-labels-chips").evaluate("(e) => e.scrollWidth > e.clientWidth")
     detail = page.locator("#detail")
-    assert detail.evaluate("(e) => getComputedStyle(e).width") == "420px"
+    assert style(detail, "width") == "420px"
     assert detail.evaluate("(e) => e.scrollWidth <= e.clientWidth")
 
 

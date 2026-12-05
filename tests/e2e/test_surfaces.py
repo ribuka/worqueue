@@ -1,6 +1,7 @@
 """E2E tests of the surfaces and shadows of the page in both color schemes (see "Web UI の見た目の基準" in docs/spec.md)."""
 
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -35,19 +36,22 @@ DARK = {
 SHADOWED = ("header.bar", "#queue", "#detail", ".card")
 
 
-def style(locator: Locator, name: str) -> str:
-    """Return the computed value of the CSS property ``name`` (camelCase) of the element of ``locator``."""
-    return locator.evaluate("(element, name) => getComputedStyle(element)[name]", name)
-
-
-def surfaces(page: Page, selectors: tuple[str, ...]) -> dict[str, tuple[str, str]]:
+def surfaces(
+    page: Page, selectors: tuple[str, ...], style: Callable[[Locator, str], str]
+) -> dict[str, tuple[str, str]]:
     """Return the ``(backgroundColor, boxShadow)`` of the first element of each selector."""
     return {s: (style(page.locator(s).first, "backgroundColor"), style(page.locator(s).first, "boxShadow")) for s in selectors}
 
 
 @pytest.mark.parametrize(("scheme", "expected"), [("light", LIGHT), ("dark", DARK)])
 def test_the_ground_the_panels_and_what_floats_differ_in_brightness(
-    page: Page, server: str, data: Path, now: datetime, scheme: Literal["light", "dark"], expected: dict[str, str]
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    scheme: Literal["light", "dark"],
+    expected: dict[str, str],
+    style: Callable[[Locator, str], str],
 ) -> None:
     """The ground, the panels, the board's columns, and the detail panel have their surfaces' colors, the placed ones shadows.
 
@@ -60,16 +64,18 @@ def test_the_ground_the_panels_and_what_floats_differ_in_brightness(
     page.goto(server)
     page.locator('#queue li[data-id="1"] .issue-title').click()
     expect(page.locator("#detail")).to_be_visible()
-    shown = surfaces(page, ("body", ".sidebar", "header.bar", "#queue", "#detail"))
+    shown = surfaces(page, ("body", ".sidebar", "header.bar", "#queue", "#detail"), style)
     page.goto(f"{server}#kanban")
     expect(page.locator('.card[data-id="1"]')).to_be_visible()
-    shown |= surfaces(page, (".column", ".card"))
+    shown |= surfaces(page, (".column", ".card"), style)
 
     assert {selector: background for selector, (background, _) in shown.items()} == expected
     assert [shown[selector][1] for selector in SHADOWED if shown[selector][1] == "none"] == []
 
 
-def test_a_card_under_the_pointer_is_lifted_by_the_middle_shadow(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_a_card_under_the_pointer_is_lifted_by_the_middle_shadow(
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
+) -> None:
     """Hovering a card changes its shadow to --shadow-md (0 3px 8px), and leaves its background as the other cards'."""
     add_task(data, NewTask(title="タスク", kind="implement"), now)
     page.emulate_media(color_scheme="light")

@@ -1,10 +1,11 @@
 """E2E tests of the top bar: it holds the view buttons, 追加, and ⚙, and stays at the top of the screen, opaque and edge to edge, while the page scrolls."""
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import FloatRect, Page, expect
+from playwright.sync_api import FloatRect, Locator, Page, expect
 
 from worqueue.store.ops import NewTask, add_task
 
@@ -84,7 +85,7 @@ def test_the_top_bar_stays_at_the_top_of_the_scrolled_board(page: Page, server: 
 
 
 def test_the_scrolled_top_bar_is_opaque_and_reaches_the_screen_edges(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
 ) -> None:
     """The fixed bar has a background of its own and covers the whole width, so the scrolled content shows neither in it nor beside it."""
     add_many(data, now, "implement")
@@ -92,7 +93,7 @@ def test_the_scrolled_top_bar_is_opaque_and_reaches_the_screen_edges(
     expect(page.locator("#count")).to_have_text(f"{TASKS} 件")
     scroll_to_bottom(page)
 
-    background = page.evaluate("getComputedStyle(document.querySelector('header.bar')).backgroundColor")
+    background = style(page.locator("header.bar"), "backgroundColor")
     assert background not in ("rgba(0, 0, 0, 0)", "transparent")
     edges = page.evaluate(
         """() => {

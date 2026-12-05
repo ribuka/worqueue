@@ -143,7 +143,7 @@ def test_the_heading_has_the_icon_buttons_edit_base_collapse_and_close(
 
 
 def test_close_turns_red_on_hover_and_the_other_icons_do_not(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
 ) -> None:
     """The lines of 閉じる turn --danger on hover; those of 編集 do not."""
     add_task(data, NewTask(title="タスク", kind="implement"), now)
@@ -173,13 +173,8 @@ def test_an_error_of_the_input_keeps_the_form_and_what_was_typed(
     expect(page.locator("#edit-assignee")).to_have_value(" ")
 
 
-def style(locator: Locator, name: str) -> str:
-    """Return the computed value of the CSS property ``name`` of the element of ``locator``."""
-    return locator.evaluate("(element, name) => getComputedStyle(element).getPropertyValue(name)", name)
-
-
 def test_the_body_is_in_a_frame_with_headings_and_rules_like_github(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
 ) -> None:
     """Only the body has a frame; h1 is largest, h2 and h3 are of one size (h1 and h2 underlined); a rule is thick."""
     add_task(data, NewTask(title="見出しのあるタスク", kind="implement", body="# 一\n\n二\n---\n\n文\n\n***\n\n### 三"), now)
@@ -188,16 +183,18 @@ def test_the_body_is_in_a_frame_with_headings_and_rules_like_github(
 
     body = page.locator("#detail-body")
     expect(body.locator("h2")).to_have_text("二")
-    assert (style(body, "border-top-width"), style(body, "border-top-style")) == ("1px", "solid")
-    assert style(body, "border-top-left-radius") == "6px"
-    assert style(page.locator("#history"), "border-top-width") == "0px"
+    assert (style(body, "borderTopWidth"), style(body, "borderTopStyle")) == ("1px", "solid")
+    assert style(body, "borderTopLeftRadius") == "6px"
+    assert style(page.locator("#history"), "borderTopWidth") == "0px"
     headings = [body.locator(tag) for tag in ("h1", "h2", "h3")]
-    assert [style(heading, "font-size") for heading in headings] == ["20px", "17px", "17px"]
-    assert [style(heading, "border-bottom-width") for heading in headings] == ["1px", "1px", "0px"]
+    assert [style(heading, "fontSize") for heading in headings] == ["20px", "17px", "17px"]
+    assert [style(heading, "borderBottomWidth") for heading in headings] == ["1px", "1px", "0px"]
     assert style(body.locator("hr"), "height") == "3.75px"
 
 
-def test_an_empty_body_is_in_the_frame_too(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_an_empty_body_is_in_the_frame_too(
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
+) -> None:
     """The frame is drawn around 本文はありません as well."""
     add_task(data, NewTask(title="本文なし", kind="implement"), now)
 
@@ -205,7 +202,7 @@ def test_an_empty_body_is_in_the_frame_too(page: Page, server: str, data: Path, 
 
     body = page.locator("#detail-body")
     expect(body.locator("p.muted")).to_have_text("本文はありません")
-    assert style(body, "border-top-width") == "1px"
+    assert style(body, "borderTopWidth") == "1px"
 
 
 def test_a_checkbox_of_the_body_checks_its_item_in_the_body(page: Page, server: str, data: Path, now: datetime) -> None:

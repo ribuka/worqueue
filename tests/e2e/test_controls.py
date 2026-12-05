@@ -1,6 +1,7 @@
 """E2E tests of the text buttons and the fields: their class, their height, and their states (see "ボタンと入力欄" in docs/spec.md)."""
 
 import datetime as dt
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -25,11 +26,6 @@ NOT_TEXT_BUTTONS = (
 BUTTONS_WITHOUT_BTN = """(notText) => [...document.querySelectorAll("button")]
   .filter((b) => b.checkVisibility() && !b.closest("#image-viewer") && !b.matches(notText) && !b.classList.contains("btn"))
   .map((b) => b.outerHTML.slice(0, 120))"""
-
-
-def style(locator: Locator, name: str) -> str:
-    """Return the computed value of the CSS property ``name`` (camelCase) of the element of ``locator``."""
-    return locator.evaluate("(element, name) => getComputedStyle(element)[name]", name)
 
 
 def buttons_without_btn(page: Page) -> list[str]:
@@ -110,7 +106,9 @@ def test_text_buttons_and_fields_are_32px_high(page: Page, server: str, task: No
     assert {s: h for s, h in heights.items() if not 32 <= h < 33} == {}
 
 
-def test_a_button_looks_different_focused_hovered_pressed_and_disabled(page: Page, server: str, task: None) -> None:
+def test_a_button_looks_different_focused_hovered_pressed_and_disabled(
+    page: Page, server: str, task: None, style: Callable[[Locator, str], str]
+) -> None:
     """キャンセル has a ring focused by Tab, a darker background hovered, and moves down 1px pressed; 保存 without changes fades."""
     page.emulate_media(color_scheme="light")
     open_editing(page, server)
@@ -139,7 +137,11 @@ def test_a_button_looks_different_focused_hovered_pressed_and_disabled(page: Pag
 
 @pytest.mark.parametrize(("motion", "duration"), [("reduce", "0s"), ("no-preference", "0.12s, 0.12s, 0.12s, 0.12s")])
 def test_the_states_change_at_once_where_motion_is_reduced(
-    page: Page, server: str, motion: Literal["reduce", "no-preference"], duration: str
+    page: Page,
+    server: str,
+    motion: Literal["reduce", "no-preference"],
+    duration: str,
+    style: Callable[[Locator, str], str],
 ) -> None:
     """A button's states change in 120ms transitions, at once where the user reduces motion."""
     page.emulate_media(reduced_motion=motion)

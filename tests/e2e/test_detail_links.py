@@ -95,7 +95,7 @@ def height(locator: Locator) -> float:
 
 
 def test_a_long_link_is_cut_in_one_line_with_its_full_text_on_hover(
-    page: Page, server: str, data: Path, now: datetime, tmp_path: Path
+    page: Page, server: str, data: Path, now: datetime, tmp_path: Path, style: Callable[[Locator, str], str]
 ) -> None:
     """A local and a web link of a 200-character name are one line, cut with … inside the panel, full on hover.
 
@@ -118,7 +118,7 @@ def test_a_long_link_is_cut_in_one_line_with_its_full_text_on_hover(
         cut = items.nth(long).locator(text)
         assert height(items.nth(long)) == height(items.nth(short))
         assert cut.evaluate("(e) => e.scrollWidth > e.clientWidth")
-        assert cut.evaluate("(e) => getComputedStyle(e).textOverflow") == "ellipsis"
+        assert style(cut, "textOverflow") == "ellipsis"
         expect(cut).to_have_attribute("title", f"{long_name}\n{links[long].url}")
         assert items.nth(long).locator(".link-kind").evaluate("(e) => e.getBoundingClientRect().width") == 14
     assert right(items.nth(1).locator(".link-folder")) <= right(page.locator("#detail"))

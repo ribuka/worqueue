@@ -2590,6 +2590,9 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
       - 根拠：落ちた回のサーバーのログで、`GET /api/notes/9` は reload の前の 1 回（400、5 ms）だけで、reload の後の読み込みに無い。trace では、`goto` が 245297 ms、`GET /api/notes/9` が 245306 ms に始まって 5 ms で返り、`reload` が 245314 ms に呼ばれた。手元で、reload の前にエラーが出るのを待つと、reload の前の URL は `#notes` で、毎回落ちた。
     - 直し方：テストを `about:blank` を経て `#notes?note=9` を新しいページとして開く形にした（`reload` との競争が無い）。手元で、直す前は 19 回中 5 回落ち、直した後は 10 回とも通った。
     - 新しいページで `#notes?note=9` を開いたときは、ハッシュの `note=9` は残る（パネルがまだ何も見せていないので、見せるメモが変わらず、`followShownNote` が呼ばれない。2026-12-05 確認）。
+  - 計算済みのスタイルの読み取り（2026-12-05 決定。Issue #142）：1 つの要素の CSS プロパティを 1 つ読むときは、`tests/e2e/conftest.py` の fixture `style` を使う。返す関数 `style(locator, name)` は `getComputedStyle(element)[name]` を返し、`name` はキャメルケース（例：`"fontSize"`）だけにする。
+    - 理由：各ファイルに同じ補助の写しが増えていた（`style()` が 6 つ、`style_of`、`STYLE` の定数、その場の `evaluate`）。名前の書き方を 1 つにすれば、`getPropertyValue`（ケバブケース）と `[name]` の食い違いが起きない。
+    - 複数のプロパティを一度に読むもの、スクリプトの中で要素を探すもの（`test_detail_drawer.py`、`test_header.py` の `#add-button`・`#settings-button`、`test_unsaved.py`）はその場の `evaluate` のまま残す。
 - 型検査は ty（`uv run -m ty check`。2026-11-25 決定）。設定は足さず、既定（`src/` と `tests/` のすべて、`pyproject.toml` の `requires-python`）で検査する。
   - 理由：型ヒントはすべての関数に付ける決まり（`.agents/docs/python.md`）なので、その誤りを PR ごとに見つける。ruff と同じ Astral の道具で、`uv run -m` でそろえて走らせられる。
   - ty の版は dev の依存で固定する（`ty==<版>`、`uv.lock` に入る）。ty はまだ 0.0.x のベータで、版が上がるたびに新しい検査が増えて CI が落ちうるため。版は、指摘を直す手間と一緒に、手で上げる。uv の版を固定しないのと違うのは、uv の更新ではこのリポジトリのコードへの指摘が増えないため。

@@ -193,7 +193,7 @@ def test_a_cycle_shows_the_server_error_and_writes_nothing(page: Page, server: s
 
 
 def test_many_dependencies_are_in_one_line_under_the_picker_scrolled_sideways(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
 ) -> None:
     """Eight long dependencies stay in one line under 依存先を編集, scroll sideways, and widen neither field nor panel."""
     make(data, now, *(f"とても長いタイトルの依存先のタスク {i}" for i in range(8)), "依存する")
@@ -206,7 +206,7 @@ def test_many_dependencies_are_in_one_line_under_the_picker_scrolled_sideways(
     assert tops.pop() >= page.locator("#edit-depends").evaluate("(e) => e.getBoundingClientRect().bottom")
     assert page.locator("#edit-depends-chips").evaluate("(e) => e.scrollWidth > e.clientWidth")
     detail = page.locator("#detail")
-    assert detail.evaluate("(e) => getComputedStyle(e).width") == "420px"
+    assert style(detail, "width") == "420px"
     assert detail.evaluate("(e) => e.scrollWidth <= e.clientWidth")
 
 

@@ -1,6 +1,7 @@
 """E2E tests of the settings view (the labels and the editor of a name, color, and links) and the chips' colors."""
 
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
@@ -273,12 +274,14 @@ def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: st
 
 
 @pytest.mark.usefixtures("labels")
-def test_choosing_a_color_paints_the_chip_and_auto_takes_it_out(page: Page, server: str, data: Path) -> None:
+def test_choosing_a_color_paints_the_chip_and_auto_takes_it_out(
+    page: Page, server: str, data: Path, style: Callable[[Locator, str], str]
+) -> None:
     """A color chosen is written and paints the chip; 自動に戻す (only while there is a color) goes back to the class."""
     page.goto(f"{server}#settings?edit=バグ")
     auto = editor(page).get_by_role("button", name="自動に戻す")
     expect(auto).to_be_disabled()
-    background = label_row(page, "バグ").locator(".label").evaluate("(e) => getComputedStyle(e).backgroundColor")
+    background = style(label_row(page, "バグ").locator(".label"), "backgroundColor")
     red, green, blue = (int(c) for c in re.findall(r"\d+", background))
     expect(editor(page).locator(".label-color")).to_have_value(f"#{red:02x}{green:02x}{blue:02x}")
 
