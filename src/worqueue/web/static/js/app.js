@@ -425,9 +425,10 @@ function openNoteRow(id) {
 }
 
 // Keeps the hash's `note` at the note shown in its panel (`id`, null for none or a draft) while the notes are shown,
-// without a new entry of the history, and marks its row.
+// without a new entry of the history, and marks its row. Leaves a URL not yet shown alone (the panel closed on the way
+// to it: by the browser's back to another view or note), so that it is shown as it is.
 function followShownNote(id) {
-  if (view !== "notes") return;
+  if (view !== "notes" || location.href !== shownUrl) return;
   note = id;
   notesView.mark(id);
   const url = new URL(location.href);

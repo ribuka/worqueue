@@ -351,7 +351,9 @@ def test_make_task_opens_a_draft_from_the_note_and_links_them(
     )
 
 
-def test_the_note_panel_folds_and_shows_again(page: Page, server: str, note: None) -> None:
+def test_the_note_panel_folds_and_shows_again(
+    page: Page, server: str, note: None
+) -> None:
     """畳む hides the note's panel keeping it; #detail-expand shows it again."""
     open_note(page, server)
     page.click("#note-collapse")
@@ -361,3 +363,35 @@ def test_the_note_panel_folds_and_shows_again(page: Page, server: str, note: Non
     page.click("#detail-expand")
     expect(page.locator("#note-detail")).to_be_visible()
     expect(page.locator("#detail-expand")).to_be_disabled()
+
+
+def test_a_row_shows_a_folded_panel_again_with_its_note(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """With the panel of a note folded, a click of another row shows the panel again with that note."""
+    add_note(data, NewNote(title="一つ目のメモ", date=dt.date(2026, 12, 1)), now)
+    add_note(data, NewNote(title="二つ目のメモ", date=dt.date(2026, 12, 2)), now)
+    open_note(page, server, 1)
+    page.click("#note-collapse")
+    expect(page.locator("#note-detail")).to_be_hidden()
+
+    page.locator('#note-list > li[data-id="2"]').click()
+    expect(page.locator("#note-detail")).to_be_visible()
+    expect(page.locator("#note-title")).to_contain_text("二つ目のメモ")
+    expect(page.locator("#detail-expand")).to_be_disabled()
+
+
+def test_the_back_of_the_browser_leaves_the_notes_for_the_view_before(
+    page: Page, server: str, note: None
+) -> None:
+    """From the list, a note opened by its link of the task panel closes on the browser's back, which shows the list."""
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.locator("#detail-notes a").nth(0).click()
+    expect(page.locator("#note-title")).to_contain_text("定例")
+
+    page.go_back()
+    expect(page).to_have_url(server)
+    expect(page.locator("#list")).to_be_visible()
+    expect(page.locator("#note-detail")).to_be_hidden()
+    expect(page.locator("#view-list")).to_have_attribute("aria-pressed", "true")

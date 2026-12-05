@@ -404,8 +404,11 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
 
   return {
     open: openAfterAsking,
-    // Opens note `id` without asking (app.js has asked: see mayDiscard).
-    show: open,
+    // Opens note `id` without asking (app.js has asked: see mayDiscard); a folded panel is shown again.
+    show: (id) => {
+      fold.unfold();
+      return open(id);
+    },
     openNew: openNewAfterAsking,
     // Returns the ID of the note shown, or null for a draft or none.
     shown: () => current?.id ?? null,
