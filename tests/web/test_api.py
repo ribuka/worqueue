@@ -1478,14 +1478,17 @@ def test_the_closed_groups_with_a_broken_task_file_are_400(client: TestClient, d
 
 def test_the_buckets_answer_as_wq_bucket_list_json(client: TestClient, data: Path) -> None:
     """``GET /api/buckets`` counts every task's bucket (closed ones too); without data/ it creates nothing."""
-    assert client.get("/api/buckets").json() == {"buckets": []}
+    assert client.get("/api/buckets").json() == {"buckets": [], "version": "none"}
     assert not data.exists()
     add(client, "a", bucket="案件Y")
     add(client, "b", bucket="案件X")
     add(client, "c")
     client.post("/api/tasks/2/close", json={"version": version_of(client, 2)})
 
-    assert client.get("/api/buckets").json() == {"buckets": [{"name": "案件X", "count": 1, "note_count": 0}, {"name": "案件Y", "count": 1, "note_count": 0}]}
+    assert client.get("/api/buckets").json() == {
+        "buckets": [{"name": "案件X", "count": 1, "note_count": 0, "links": []}, {"name": "案件Y", "count": 1, "note_count": 0, "links": []}],
+        "version": "none",
+    }  # fmt: skip
 
 
 def test_the_buckets_with_a_broken_task_file_are_400(client: TestClient, data: Path) -> None:
@@ -1497,6 +1500,160 @@ def test_the_buckets_with_a_broken_task_file_are_400(client: TestClient, data: P
 
     assert response.status_code == 400
     assert response.json()["error"].startswith("tasks/1.md: ")
+
+
+def bucket_links(client: TestClient, name: str, links: list[dict], version: str | None = None) -> tuple[int, dict]:
+    """Set a bucket's whole links with ``PATCH /api/buckets/{name}`` (the current version, or ``version``)."""
+    body = {"version": client.get("/api/buckets").json()["version"] if version is None else version, "links": links}
+    response = client.patch(f"/api/buckets/{quote(name, safe='')}", json=body)
+    return response.status_code, response.json()
+
+
+def test_the_buckets_have_their_links_and_those_only_in_buckets_yml(client: TestClient, data: Path) -> None:
+    """``GET /api/buckets`` has each bucket's links and the version of ``buckets.yml``; a bucket of no task has 0."""
+    add(client, "a", bucket="案件X")
+    bucket_links(client, "チーム", [{"url": "C:\\team"}])
+    bucket_links(client, "案件X", [{"url": "https://a", "title": "ポータル"}])
+
+    assert client.get("/api/buckets").json() == {
+        "buckets": [
+            {"name": "チーム", "count": 0, "note_count": 0, "links": [{"url": "C:\\team", "title": None}]},
+            {"name": "案件X", "count": 1, "note_count": 0, "links": [{"url": "https://a", "title": "ポータル"}]},
+        ],
+        "version": file_version(data / "buckets.yml"),
+    }
+
+
+def test_patching_a_bucket_writes_its_whole_links_in_one_commit(client: TestClient, data: Path, git: Git) -> None:
+    """``PATCH /api/buckets/<percent-encoded name>`` sets the links, commits ``buckets.yml``, and answers them."""
+    response = client.patch(
+        f"/api/buckets/{quote(' 案件X ', safe='')}",
+        json={"version": "none", "links": [{"url": " https://a ", "title": "ポータル"}, {"url": "C:\\x"}]},
+    )
+
+    links = [{"url": "https://a", "title": "ポータル"}, {"url": "C:\\x", "title": None}]
+    assert (response.status_code, response.json()) == (200, {"name": "案件X", "links": links})
+    assert git(data, "log", "-1", "--format=%s") == "bucket 案件X: リンクを変更\n"
+    assert git(data, "show", "--name-only", "--format=", "HEAD").split()[-1] == "buckets.yml"
+    count = commit_count(git, data)
+    assert bucket_links(client, "案件X", links[1:]) == (200, {"name": "案件X", "links": links[1:]})
+    assert bucket_links(client, "案件X", links[1:]) == (200, {"name": "案件X", "links": links[1:]})
+    assert bucket_links(client, "案件X", []) == (200, {"name": "案件X", "links": []})
+    assert (data / "buckets.yml").read_text(encoding="utf-8") == "{}\n"
+    assert commit_count(git, data) == count + 2
+
+
+@pytest.mark.parametrize("name", ["a/b", "/a", "a/links/0/open", "50%", "a?b#c"])
+def test_a_bucket_name_with_url_characters_is_patched_and_opened(
+    client: TestClient, tmp_path: Path, opened: list[tuple[str, str]], name: str
+) -> None:
+    """A name with ``/``, ``%``, ``?``, or ``#``, percent-encoded, names the bucket in both routes."""
+    document = tmp_path / "見積.xlsx"
+    document.write_bytes(b"")
+
+    assert bucket_links(client, name, [{"url": str(document)}])[0] == 200
+    version = client.get("/api/buckets").json()["version"]
+    body = {"version": version, "action": "open"}
+    response = client.post(f"/api/buckets/{quote(name, safe='')}/links/0/open", json=body)
+
+    assert (response.status_code, response.json()) == (200, {"opened": str(document)})
+    assert opened == [("open", str(document.resolve()))]
+    assert client.get("/api/buckets").json()["buckets"][0]["name"] == name
+
+
+def test_patching_a_bucket_with_an_old_version_is_409(client: TestClient, data: Path, git: Git) -> None:
+    """A ``buckets.yml`` changed after the page read it is not overwritten."""
+    bucket_links(client, "案件X", [{"url": "https://a"}])
+    old = client.get("/api/buckets").json()["version"]
+    bucket_links(client, "案件Y", [{"url": "https://b"}])
+    count = commit_count(git, data)
+
+    status, body = bucket_links(client, "案件X", [], version=old)
+
+    assert status == 409
+    assert body["error"].startswith("buckets.yml は画面を読み込んだ後に変わりました")
+    assert commit_count(git, data) == count
+
+
+@pytest.mark.parametrize(
+    ("name", "links", "message"),
+    [("a,b", [], "バケットに「,」は入れられません: a,b"),
+     ("None", [], "バケットを「None」にはできません: None"),
+     ("案件X", [{"url": "relative"}], "リンクは http(s):// の URL か絶対パスにしてください: relative")],
+    ids=["name", "none", "link"],
+)  # fmt: skip
+def test_patching_a_bucket_with_an_invalid_name_or_link_is_400(
+    client: TestClient, data: Path, name: str, links: list, message: str
+) -> None:
+    """A name or link the data layer refuses is 400 with its message, and nothing is created."""
+    assert bucket_links(client, name, links, version="none") == (400, {"error": message})
+    assert not data.exists()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"links": []}, {"version": "none"}, {"version": "none", "links": None},
+     {"version": "none", "links": [{"title": "a"}]}, {"version": "none", "links": [], "x": 1}],
+    ids=["no-version", "no-links", "null-links", "no-url", "unknown-key"],
+)  # fmt: skip
+def test_patching_a_bucket_with_a_malformed_body_is_422(client: TestClient, data: Path, body: dict) -> None:
+    """A body without ``version`` or ``links``, with null ``links``, or with a bad key is 422."""
+    assert client.patch("/api/buckets/a", json=body).status_code == 422
+    assert not data.exists()
+
+
+def test_opening_a_bucket_link_checks_the_version_the_index_and_programs(
+    client: TestClient, tmp_path: Path, opened: list[tuple[str, str]]
+) -> None:
+    """A bucket's links open as a label's do: ``folder`` reveals, a program is refused, an old version is 409."""
+    document, program = tmp_path / "見積.xlsx", tmp_path / "setup.exe"
+    document.write_bytes(b"")
+    program.write_bytes(b"")
+    bucket_links(client, "案件X", [{"url": str(document)}, {"url": str(program)}, {"url": "https://a"}])
+    version = client.get("/api/buckets").json()["version"]
+
+    def open_link(index: int, action: str, at: str = version) -> tuple[int, dict]:
+        body = {"version": at, "action": action}
+        response = client.post(f"/api/buckets/{quote('案件X', safe='')}/links/{index}/open", json=body)
+        return response.status_code, response.json()
+
+    assert open_link(0, "folder") == (200, {"opened": str(document)})
+    assert open_link(0, "open") == (200, {"opened": str(document)})
+    assert open_link(1, "open") == (400, {"error": f"実行ファイルは開けません: {program}"})
+    assert open_link(2, "open") == (400, {"error": "ウェブのリンクはブラウザで開いてください"})
+    assert open_link(3, "open") == (400, {"error": "リンク 3 がありません"})
+    assert open_link(-1, "open") == (400, {"error": "リンク -1 がありません"})
+    assert open_link(0, "open", "old")[0] == 409
+    assert opened == [("reveal", str(document.resolve())), ("open", str(document.resolve()))]
+
+
+def test_opening_a_link_of_a_bucket_without_links_is_400(client: TestClient) -> None:
+    """A bucket with no links (or no such bucket) has no link 0."""
+    response = client.post("/api/buckets/a/links/0/open", json={"version": "none", "action": "open"})
+
+    assert (response.status_code, response.json()) == (400, {"error": "リンク 0 がありません"})
+
+
+def test_the_buckets_with_a_broken_buckets_yml_are_400(client: TestClient, data: Path) -> None:
+    """A ``buckets.yml`` that cannot be read makes the buckets 400, naming it."""
+    data.mkdir()
+    (data / "buckets.yml").write_text("- a\n", encoding="utf-8")
+
+    response = client.get("/api/buckets")
+
+    assert (response.status_code, response.json()) == (400, {"error": "buckets.yml: バケットの名前とその項目の組ではありません"})
+
+
+def test_renaming_a_bucket_with_links_moves_them_in_the_answer(client: TestClient, data: Path) -> None:
+    """``POST /api/buckets/{name}/rename`` moves the links of ``buckets.yml``, and its answer has them."""
+    add(client, "a", bucket="案件X")
+    bucket_links(client, "案件X", [{"url": "https://a"}])
+
+    response = client.post("/api/buckets/案件X/rename", json={"name": "案件Z"})
+
+    links = [{"url": "https://a", "title": None}]
+    assert response.json() == {"bucket": {"name": "案件Z", "count": 1, "note_count": 0, "links": links}, "tasks": [1], "notes": []}
+    assert "案件X" not in (data / "buckets.yml").read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -1513,7 +1670,7 @@ def test_renaming_a_bucket_answers_as_wq_bucket_rename_json(client: TestClient, 
     """``POST /api/buckets/{name}/rename`` renames on every task, answering the bucket and the tasks."""
     response = client.post("/api/buckets/案件X/rename", json={"name": " 案件Z "})
 
-    assert (response.status_code, response.json()) == (200, {"bucket": {"name": "案件Z", "count": 2, "note_count": 0}, "tasks": [1, 2], "notes": []})
+    assert (response.status_code, response.json()) == (200, {"bucket": {"name": "案件Z", "count": 2, "note_count": 0, "links": []}, "tasks": [1, 2], "notes": []})
     assert [read_task(data, task_id).bucket for task_id in (1, 2, 3)] == ["案件Z", "案件Z", "案件Y"]
     assert git(data, "log", "-1", "--format=%s") == "bucket rename 案件X → 案件Z\n"
 
@@ -1530,7 +1687,7 @@ def test_renaming_a_bucket_to_an_existing_name_needs_merge(client: TestClient, d
 
     merged = client.post("/api/buckets/案件X/rename", json={"name": "案件Y", "merge": True})
 
-    assert (merged.status_code, merged.json()) == (200, {"bucket": {"name": "案件Y", "count": 3, "note_count": 0}, "tasks": [1, 2], "notes": []})
+    assert (merged.status_code, merged.json()) == (200, {"bucket": {"name": "案件Y", "count": 3, "note_count": 0, "links": []}, "tasks": [1, 2], "notes": []})
     assert git(data, "log", "-1", "--format=%s") == "bucket merge 案件X → 案件Y\n"
 
 
@@ -1849,10 +2006,10 @@ def test_labels_and_buckets_count_the_notes_and_their_writes_answer_the_notes(cl
         {"name": "会議", "count": 0, "note_count": 1, "links": [], "color": None},
         {"name": "設計", "count": 1, "note_count": 0, "links": [], "color": None},
     ]
-    assert client.get("/api/buckets").json()["buckets"][1] == {"name": "案件Y", "count": 0, "note_count": 1}
+    assert client.get("/api/buckets").json()["buckets"][1] == {"name": "案件Y", "count": 0, "note_count": 1, "links": []}
     renamed = client.post("/api/labels/会議/rename", json={"version": version, "name": "定例"}).json()
     assert (renamed["label"]["note_count"], renamed["tasks"], renamed["notes"]) == (1, [], [1])
     deleted = client.post("/api/labels/定例/delete", json={"version": version}).json()
     assert deleted == {"name": "定例", "tasks": [], "notes": [1]}
     bucket = client.post("/api/buckets/案件Y/rename", json={"name": "案件X", "merge": True}).json()
-    assert bucket == {"bucket": {"name": "案件X", "count": 1, "note_count": 1}, "tasks": [], "notes": [1]}
+    assert bucket == {"bucket": {"name": "案件X", "count": 1, "note_count": 1, "links": []}, "tasks": [], "notes": [1]}

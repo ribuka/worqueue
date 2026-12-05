@@ -7,6 +7,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from worqueue.store.bucket_ops import BucketEdit
 from worqueue.store.errors import WorqueueError
 from worqueue.store.images import NewImage, pending_reference
 from worqueue.store.label_ops import LabelEdit
@@ -344,10 +345,32 @@ class LabelRenameBody(_Body):
     merge: bool = False
 
 
+class BucketEditBody(_Body):
+    """``PATCH /api/buckets/{name}``: the whole new list of a bucket's links.
+
+    ``version`` is the version of ``buckets.yml`` from ``GET /api/buckets``. Both
+    fields are needed; ``links: null`` is refused.
+    """
+
+    version: str
+    links: list[LinkBody]
+
+    def to_edit(self) -> BucketEdit:
+        """Return the edit for ``edit_bucket``, unchecked (the data layer checks it).
+
+        Returns
+        -------
+        BucketEdit
+            ``links`` whole (resolved against the file read under the lock).
+        """
+        return BucketEdit(links=_links(self.links))
+
+
 class BucketRenameBody(_Body):
     """``POST /api/buckets/{name}/rename``: the new name, and whether to merge into a bucket that has it.
 
-    No version is taken: the task files are read again under the lock.
+    No version is taken: the task and note files and ``buckets.yml`` are read again
+    under the lock.
     """
 
     name: str
@@ -361,11 +384,12 @@ class LabelDeleteBody(_Body):
 
 
 class OpenLinkBody(_Body):
-    """How to open a task's, a note's, or a label's link, and the version of the file read.
+    """How to open a task's, a note's, a label's, or a bucket's link, and the version of the file read.
 
     ``POST /api/tasks/{id}/links/{index}/open`` takes the version of the task file,
-    ``POST /api/notes/{id}/links/{index}/open`` that of the note file, and
-    ``POST /api/labels/{name}/links/{index}/open`` that of ``labels.yml``.
+    ``POST /api/notes/{id}/links/{index}/open`` that of the note file,
+    ``POST /api/labels/{name}/links/{index}/open`` that of ``labels.yml``, and
+    ``POST /api/buckets/{name}/links/{index}/open`` that of ``buckets.yml``.
     """
 
     version: str
