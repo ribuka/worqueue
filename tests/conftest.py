@@ -1,4 +1,4 @@
-"""Shared test setup: a temporary data/, a git isolated from the user's configuration and run only where checked, and a recording opener."""
+"""Shared test setup: a temporary data/, a git isolated from the user's configuration and run only where checked, a recording opener, and the --shard option that splits a run."""
 
 import base64
 import subprocess
@@ -128,3 +128,55 @@ def opened() -> list[tuple[str, str]]:
 def opener(opened: list[tuple[str, str]]) -> RecordingOpener:
     """Return an opener for the Web UI's app that records into ``opened``, so no test starts Explorer."""
     return RecordingOpener(opened)
+
+
+def parse_shard(value: str) -> tuple[int, int]:
+    """Return the shard ``(index, count)`` that the value ``I/N`` of ``--shard`` names.
+
+    Parameters
+    ----------
+    value : str
+        The value of ``--shard``, e.g. ``"2/3"``.
+
+    Returns
+    -------
+    tuple[int, int]
+        The 1-based index of the shard and the number of shards.
+
+    Raises
+    ------
+    pytest.UsageError
+        If the value is not ``I/N`` with integers ``1 <= I <= N``.
+    """
+    index, _, count = value.partition("/")
+    if not (index.isdecimal() and count.isdecimal() and 1 <= int(index) <= int(count)):
+        raise pytest.UsageError(f"--shard must be I/N with 1 <= I <= N: {value}")
+    return int(index), int(count)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add ``--shard I/N``, which runs only the I-th of N shards of the tests selected (CI splits the E2E tests)."""
+    parser.addoption(
+        "--shard",
+        metavar="I/N",
+        help="run only the tests whose position in collection order, divided by N, leaves I - 1",
+    )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Keep only the tests of the shard ``--shard`` names, among those left after ``-m`` and ``-k``.
+
+    The tests are numbered from 0 in collection order, the same in every run and every xdist worker, so the runs of
+    ``1/N`` to ``N/N`` split the tests without overlap or gap, and the adjacent tests of one file go to different shards.
+    """
+    value = config.getoption("shard")
+    if value is None:
+        return
+    index, count = parse_shard(value)
+    kept: list[pytest.Item] = []
+    deselected: list[pytest.Item] = []
+    for position, item in enumerate(items):
+        (kept if position % count == index - 1 else deselected).append(item)
+    config.hook.pytest_deselected(items=deselected)
+    items[:] = kept
