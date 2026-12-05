@@ -163,6 +163,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Check the value of ``--shard`` before the run starts, so a wrong one stops pytest with its usage error.
+
+    Checking it only when the tests are collected would raise in the xdist workers, and the controller would stop with
+    an internal error instead.
+    """
+    value = config.getoption("shard")
+    if value is not None:
+        parse_shard(value)
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Keep only the tests of the shard ``--shard`` names, among those left after ``-m`` and ``-k``.

@@ -44,10 +44,12 @@ def test_each_shard_takes_every_nth_test_in_collection_order() -> None:
         assert collected_ids("--shard", f"{index}/{SHARDS}") == every[index - 1 :: SHARDS]
 
 
-@pytest.mark.parametrize("value", ["0/3", "4/3", "x"])
-def test_a_wrong_shard_is_a_usage_error(value: str) -> None:
-    """A value that is not ``I/N`` with ``1 <= I <= N`` stops pytest with its usage error, naming the value."""
-    result = collect("--shard", value)
+@pytest.mark.parametrize(
+    ("value", "workers"), [("0/3", []), ("4/3", []), ("x", []), ("x", ["-n", "1"])], ids=["0", "over", "x", "xdist"]
+)
+def test_a_wrong_shard_is_a_usage_error(value: str, workers: list[str]) -> None:
+    """A value that is not ``I/N`` with ``1 <= I <= N`` stops pytest with its usage error, naming the value, with xdist too."""
+    result = collect("--shard", value, *workers)
 
     assert result.returncode == pytest.ExitCode.USAGE_ERROR
     assert f"--shard must be I/N with 1 <= I <= N: {value}" in result.stdout + result.stderr
