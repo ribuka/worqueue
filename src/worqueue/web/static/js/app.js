@@ -370,18 +370,21 @@ function reloadPanels() {
   return Promise.all([detail.reloadUnlessUnsaved(), noteDetail.reloadUnlessUnsaved()]);
 }
 
-// Runs a write; on success hides the error and refreshes, on failure shows it (and refreshes after a 409).
-// `reloadDetail` reads the detail panel in the refresh: by default not while it has something typed and unsaved, so
-// that a write from outside the panel does not lose it; the panel's own writes give theirs.
+// Runs a write; on success hides the error and refreshes, on failure shows it (and refreshes after a 409). Returns a
+// Promise of whether the write succeeded: true also when the refresh after it fails (shown as an error), as the write
+// is done. `reloadDetail` reads the detail panel in the refresh: by default not while it has something typed and
+// unsaved, so that a write from outside the panel does not lose it; the panel's own writes give theirs.
 async function run(action, reloadDetail = reloadPanels) {
   try {
     await action();
-    showError(null);
-    await refresh(reloadDetail);
   } catch (error) {
     showError(error.message);
     if (error.status === 409) await refresh(reloadDetail).catch(() => {});
+    return false;
   }
+  showError(null);
+  await refresh(reloadDetail).catch((error) => showError(error.message));
+  return true;
 }
 
 // Runs `open()` (which opens something in one of the detail panels, asking about its own unsaved changes) once the

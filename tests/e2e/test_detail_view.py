@@ -248,10 +248,10 @@ def test_a_checkbox_asks_before_discarding_an_unsaved_entry(page: Page, server: 
     assert (data / "tasks" / "1.md").read_bytes() == before
 
 
-def test_a_checkbox_does_nothing_while_any_write_of_the_panel_runs(
+def test_a_checkbox_does_nothing_while_a_write_of_the_panel_runs(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
-    """With two entries being sent, the end of one does not let a checkbox send the body while the other runs."""
+    """While an entry is being sent, a checkbox sends nothing (追記 is disabled meanwhile, so one entry is sent)."""
     add_task(data, NewTask(title="タスク", kind="implement", body="- [ ] 一つ目"), now)
     open_task(page, server, 1)
     held: list[Route] = []
@@ -261,22 +261,21 @@ def test_a_checkbox_does_nothing_while_any_write_of_the_panel_runs(
     toggle_history(page)
     page.fill("#log-content", "一回目")
     page.click("#log-submit")
-    page.click("#log-submit")
     for _ in range(100):
-        if len(held) == 2:
+        if held:
             break
         page.wait_for_timeout(50)
-    assert len(held) == 2
+    assert len(held) == 1
 
-    held[0].continue_()
-    expect(page.locator("#history")).to_contain_text("一回目")
     page.locator("#detail-body .task-list-item-checkbox").click()
     page.wait_for_timeout(300)
 
     assert edits == []
+    held[0].continue_()
+    expect(page.locator("#history")).to_contain_text("一回目")
+    assert len(held) == 1
     assert body_of(read_task(data, 1).markdown) == "- [ ] 一つ目"
-    held[1].continue_()
-    expect(page.locator("#error")).to_be_visible()  # the second entry was sent at the version before the first
+    expect(page.locator("#error")).to_be_hidden()
 
 
 def test_a_checkbox_of_the_history_is_disabled(page: Page, server: str, data: Path, now: datetime) -> None:

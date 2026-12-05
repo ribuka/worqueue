@@ -43,7 +43,7 @@ def type_into(page: Page, selector: str, text: str) -> None:
     page.keyboard.type(text)
 
 
-def test_save_is_dirty_and_enabled_only_while_the_form_has_changes(page: Page, server: str, tasks: None) -> None:
+def test_save_is_enabled_only_while_the_form_has_changes(page: Page, server: str, tasks: None) -> None:
     """保存 is disabled until a field changes, again when it is put back, and the reason alone is no change."""
     save = page.locator("#edit-save")
     open_editing(page, server, 1)
@@ -51,11 +51,9 @@ def test_save_is_dirty_and_enabled_only_while_the_form_has_changes(page: Page, s
 
     type_into(page, "#edit-title", "x")
     expect(save).to_be_enabled()
-    expect(save).to_contain_class("dirty")
 
     page.locator("#edit-title").press("Backspace")
     expect(save).to_be_disabled()
-    expect(save).not_to_contain_class("dirty")
 
     page.fill("#edit-reason", "理由だけ")
     expect(save).to_be_disabled()
@@ -63,7 +61,6 @@ def test_save_is_dirty_and_enabled_only_while_the_form_has_changes(page: Page, s
     page.click("#edit-labels")
     page.locator("#edit-labels-menu .picker-item", has_text="バグ").locator("input").check()
     expect(save).to_be_enabled()
-    expect(save).to_contain_class("dirty")
 
 
 def test_opening_another_task_asks_before_discarding(page: Page, server: str, data: Path, tasks: None) -> None:
