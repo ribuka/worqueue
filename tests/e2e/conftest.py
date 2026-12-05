@@ -275,3 +275,37 @@ def server(data: Path, now: datetime, opener: Opener, memory_refresh_seconds: in
     yield f"http://127.0.0.1:{port}/"
     server.should_exit = True
     thread.join(START_TIMEOUT_SECONDS)
+
+
+# TEMPORARY (Issue #151 investigation): every API request and git command of the E2E run, per xdist worker.
+import os as _os
+
+from worqueue.store import repo as _repo
+
+_PROBE = Path("test-results") / f"probe-{_os.environ.get('PYTEST_XDIST_WORKER', 'main')}.log"
+_PROBE.parent.mkdir(exist_ok=True)
+_PROBE_HANDLER = logging.FileHandler(_PROBE, encoding="utf-8")
+_PROBE_HANDLER.setFormatter(logging.Formatter("%(message)s"))
+SERVER_LOG.addHandler(_PROBE_HANDLER)
+
+
+@pytest.fixture(autouse=True)
+def _probe(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    run = _repo._run
+
+    def timed_run(args, cwd, env=None):  # noqa: ANN001, ANN202
+        start = time.perf_counter()
+        result = run(args, cwd, env)
+        SERVER_LOG.info(
+            "%s GIT %s thread=%s in %.0f ms",
+            datetime.now(UTC).strftime("%H:%M:%S.%f")[:-3],
+            " ".join(a for a in args if not a.startswith(("C:", "D:", "/"))),
+            threading.current_thread().name,
+            (time.perf_counter() - start) * 1000,
+        )
+        return result
+
+    monkeypatch.setattr(_repo, "_run", timed_run)
+    SERVER_LOG.info("TEST START %s", request.node.nodeid)
+    yield
+    SERVER_LOG.info("TEST END %s", request.node.nodeid)
