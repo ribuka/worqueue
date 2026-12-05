@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.ops import NewTask, add_task
 
@@ -134,7 +134,6 @@ BAR_LAYOUT = """(bar) => ({
   scrollWidth: bar.scrollWidth,
   clientWidth: bar.clientWidth,
 })"""
-STYLE = "(element, property) => getComputedStyle(element)[property]"
 
 
 def open_editing(page: Page, server: str) -> None:
@@ -144,11 +143,6 @@ def open_editing(page: Page, server: str) -> None:
     expect(page.locator("#detail-title")).to_contain_text(" #1")
     page.click("#detail-edit")
     expect(page.locator("#edit-body .cm-content")).to_be_visible()
-
-
-def font_size(page: Page, selector: str) -> str:
-    """Return the computed font size of the element of ``selector``."""
-    return page.locator(selector).evaluate(STYLE, "fontSize")
 
 
 def test_formatting_returns_the_text_and_selection_of_each_format(page: Page, server: str) -> None:
@@ -290,22 +284,22 @@ def test_tab_indents_a_list_item_and_moves_on_from_other_lines(
 
 
 def test_the_font_size_chosen_is_kept_and_a_bad_one_is_small(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
 ) -> None:
     """小・中・大 make the editor's text 13, 15, and 17px; 大 is kept on a reload; the body shown keeps its size."""
     add_task(data, NewTask(title="本文", kind="implement", body="# 見出し\n\n本文"), now)
     open_editing(page, server)
-    assert font_size(page, "#edit-body .cm-content") == "13px"
+    assert style(page.locator("#edit-body .cm-content"), "fontSize") == "13px"
     page.click("#edit-cancel")
-    shown = font_size(page, "#detail-body p")
+    shown = style(page.locator("#detail-body p"), "fontSize")
     page.click("#detail-edit")
 
     page.click("#format-bar .format-more > summary")
     page.click('#format-bar .format-more [data-font-size="medium"]')
-    assert font_size(page, "#edit-body .cm-content") == "15px"
+    assert style(page.locator("#edit-body .cm-content"), "fontSize") == "15px"
     page.click("#format-bar .format-more > summary")
     page.click('#format-bar .format-more [data-font-size="large"]')
-    assert font_size(page, "#edit-body .cm-content") == "17px"
+    assert style(page.locator("#edit-body .cm-content"), "fontSize") == "17px"
     page.click("#format-bar .format-more > summary")
     expect(page.locator('#format-bar .format-more [data-font-size="large"]')).to_have_attribute("aria-pressed", "true")
     expect(page.locator('#format-bar .format-more [data-font-size="small"]')).to_have_attribute("aria-pressed", "false")
@@ -313,11 +307,11 @@ def test_the_font_size_chosen_is_kept_and_a_bad_one_is_small(
 
     page.reload()
     open_editing(page, server)
-    assert font_size(page, "#edit-body .cm-content") == "17px"
+    assert style(page.locator("#edit-body .cm-content"), "fontSize") == "17px"
     page.click("#edit-cancel")
-    assert font_size(page, "#detail-body p") == shown
+    assert style(page.locator("#detail-body p"), "fontSize") == shown
 
     page.evaluate("localStorage.setItem('worqueue.bodyFontSize', 'x')")
     page.reload()
     open_editing(page, server)
-    assert font_size(page, "#edit-body .cm-content") == "13px"
+    assert style(page.locator("#edit-body .cm-content"), "fontSize") == "13px"

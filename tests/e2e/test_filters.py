@@ -156,14 +156,9 @@ def test_a_second_label_checked_before_the_hash_changes_keeps_the_first(page: Pa
     expect_rows(page, [1])
 
 
-def style_of(target: Locator, prop: str) -> str:
-    """Return a computed style property of an element."""
-    return target.evaluate("(el, prop) => getComputedStyle(el)[prop]", prop)
-
-
 @pytest.mark.usefixtures("four")
 def test_the_clear_button_is_an_icon_at_the_right_end_and_is_disabled_without_conditions(
-    page: Page, server: str
+    page: Page, server: str, style: Callable[[Locator, str], str]
 ) -> None:
     """The clear button is always shown as a named icon at the bar's right end, faded and inert until a condition."""
     open_page(page, server)
@@ -182,8 +177,8 @@ def test_the_clear_button_is_an_icon_at_the_right_end_and_is_disabled_without_co
 
     expect(clear).to_be_visible()
     expect(clear).to_be_disabled()
-    assert style_of(clear, "opacity") == "0.35"
-    assert style_of(clear, "cursor") == "default"
+    assert style(clear, "opacity") == "0.35"
+    assert style(clear, "cursor") == "default"
     page.click("#filter-clear", force=True)
     assert hash_of(page) in ("", "#")
     expect_rows(page, [1, 2, 3, 4])
@@ -191,8 +186,8 @@ def test_the_clear_button_is_an_icon_at_the_right_end_and_is_disabled_without_co
     check_label(page, "バグ")
     expect_rows(page, [1, 2])
     expect(clear).to_be_enabled()
-    assert style_of(clear, "opacity") == "1"
-    assert style_of(clear, "cursor") == "pointer"
+    assert style(clear, "opacity") == "1"
+    assert style(clear, "cursor") == "pointer"
     clear.click()
     expect_rows(page, [1, 2, 3, 4])
     assert hash_of(page) in ("", "#")

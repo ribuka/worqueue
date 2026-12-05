@@ -112,6 +112,19 @@ def lower_half() -> Callable[[Locator], Position]:
 
 
 @pytest.fixture
+def style() -> Callable[[Locator, str], str]:
+    """Return the function that reads one computed style property of an element.
+
+    Returns
+    -------
+    Callable[[Locator, str], str]
+        A function that returns `getComputedStyle(element)[name]` of the element of a locator, where `name` is the
+        property's name in camel case (e.g. `"fontSize"`).
+    """
+    return lambda locator, name: locator.evaluate("(element, name) => getComputedStyle(element)[name]", name)
+
+
+@pytest.fixture
 def body_text(page: Page) -> Callable[[], str]:
     """Return the function that reads the text of the body field (a CodeMirror editor, bodyeditor.js) of the page."""
     return lambda: page.locator(BODY_EDITOR).evaluate(READ_BODY)

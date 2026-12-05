@@ -1,10 +1,11 @@
 """E2E tests of the icons of the links' kinds: how a link's location decides its kind, their shapes, and colors."""
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.ops import NewTask, add_task
 from worqueue.store.task import Link
@@ -119,22 +120,24 @@ def test_each_kind_has_an_icon_of_its_own_unlike_the_buttons(page: Page, server:
     assert buttons.isdisjoint(shapes)
 
 
-def colors(page: Page) -> dict[str, str]:
+def colors(page: Page, style: Callable[[Locator, str], str]) -> dict[str, str]:
     """Return the color of each kind's icon in the detail panel."""
     icons = page.locator("#detail-links .link-kind")
     return {
-        icons.nth(i).get_attribute("data-kind") or "": icons.nth(i).evaluate("(e) => getComputedStyle(e).color")
+        icons.nth(i).get_attribute("data-kind") or "": style(icons.nth(i), "color")
         for i in range(icons.count())
     }
 
 
-def test_the_kinds_have_their_colors_in_either_scheme(page: Page, server: str, every_kind: None) -> None:
+def test_the_kinds_have_their_colors_in_either_scheme(
+    page: Page, server: str, every_kind: None, style: Callable[[Locator, str], str]
+) -> None:
     """A kind with a color has it, lighter in the dark scheme; the others share the muted color."""
     page.emulate_media(color_scheme="light")
     open_task(page, server)
     expect(page.locator("#detail-links .link-kind")).to_have_count(len(ONE_OF_EACH))
 
-    light = colors(page)
+    light = colors(page, style)
 
     assert {kind: light[kind] for kind in COLORS} == {kind: pair[0] for kind, pair in COLORS.items()}
     assert len({light[kind] for kind in MUTED}) == 1
@@ -142,5 +145,5 @@ def test_the_kinds_have_their_colors_in_either_scheme(page: Page, server: str, e
 
     page.emulate_media(color_scheme="dark")
 
-    dark = colors(page)
+    dark = colors(page, style)
     assert {kind: dark[kind] for kind in COLORS} == {kind: pair[1] for kind, pair in COLORS.items()}

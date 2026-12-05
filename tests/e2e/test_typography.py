@@ -1,5 +1,6 @@
 """E2E tests of the page's type: its font, its base size and line height, and the sizes of its headings."""
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -11,12 +12,9 @@ from worqueue.store.ops import NewTask, add_task
 pytestmark = pytest.mark.e2e
 
 
-def style(locator: Locator, name: str) -> str:
-    """Return the computed value of the CSS property ``name`` (camelCase) of the element of ``locator``."""
-    return locator.evaluate("(element, name) => getComputedStyle(element)[name]", name)
-
-
-def test_the_page_is_in_the_japanese_font_at_15px(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_the_page_is_in_the_japanese_font_at_15px(
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
+) -> None:
     """The list's body is in BIZ UDPGothic first, 15px with lines of 1.6 (24px)."""
     add_task(data, NewTask(title="タスク", kind="implement"), now)
 
@@ -28,7 +26,9 @@ def test_the_page_is_in_the_japanese_font_at_15px(page: Page, server: str, data:
     assert (style(body, "fontSize"), style(body, "lineHeight")) == ("15px", "24px")
 
 
-def test_every_bold_is_600(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_every_bold_is_600(
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
+) -> None:
     """The headings and the body's bold, which the browser makes 700, are 600 as the rest of the bold."""
     add_task(data, NewTask(title="太字のタスク", kind="implement", body="# 見出し\n\n**太字**"), now)
 
@@ -40,7 +40,9 @@ def test_every_bold_is_600(page: Page, server: str, data: Path, now: datetime) -
     assert [style(page.locator(selector), "fontWeight") for selector in shown] == ["600"] * len(shown)
 
 
-def test_the_headings_are_in_the_sizes_of_their_steps(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_the_headings_are_in_the_sizes_of_their_steps(
+    page: Page, server: str, data: Path, now: datetime, style: Callable[[Locator, str], str]
+) -> None:
     """The panel's title and the top bar's Worqueue are 17px; the body's h1 to h6 are 20, 17, 17, 15, 13, and 13px."""
     body = "\n\n".join(f"{'#' * level} 見出し{level}" for level in range(1, 7))
     add_task(data, NewTask(title="見出しのあるタスク", kind="implement", body=body), now)

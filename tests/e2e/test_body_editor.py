@@ -52,8 +52,6 @@ _斜体_ と \\*星\\* と <span style="color: #cc3336">赤</span> と <u>下線
 # The line of WRITTEN that the test edits.
 EDITED_LINE = WRITTEN.split("\n").index("**「重要」**です")
 
-# The computed style of an element: `[property]` of getComputedStyle.
-STYLE = "(element, property) => getComputedStyle(element)[property]"
 # The rgb of 赤 2 of the text's palette in the light scheme (#cc3336).
 RED_2 = "rgb(204, 51, 54)"
 
@@ -70,11 +68,6 @@ def open_editing(page: Page, server: str) -> None:
 def line(page: Page, index: int) -> Locator:
     """Return the editor's line at ``index`` (from 0)."""
     return page.locator("#edit-body .cm-line").nth(index)
-
-
-def style(element: Locator, prop: str) -> str:
-    """Return the computed value of the CSS property ``prop`` (in camelCase) of ``element``."""
-    return element.evaluate(STYLE, prop)
 
 
 def offset_of_line(text: str, index: int) -> int:
@@ -131,6 +124,7 @@ def test_a_line_without_the_cursor_shows_its_formats_and_hides_their_marks(
     now: datetime,
     put_body_cursor: Callable[[int], None],
     body_text: Callable[[], str],
+    style: Callable[[Locator, str], str],
 ) -> None:
     """Without the cursor, `**`, the tags and `# ` are hidden and the text is bold, underlined, red and larger."""
     add_task(data, NewTask(title="書式", kind="implement", body=FORMATTED), now)
@@ -189,7 +183,12 @@ def test_a_color_not_in_the_palette_and_a_tag_not_paired_stay_text(
 
 
 def test_a_tag_alone_on_its_line_is_paired_in_its_paragraph(
-    page: Page, server: str, data: Path, now: datetime, put_body_cursor: Callable[[int], None]
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    put_body_cursor: Callable[[int], None],
+    style: Callable[[Locator, str], str],
 ) -> None:
     """Tags alone on their lines are in their paragraph, as the server reads them (no HTML block): hidden, in format."""
     text = "<u>\n下線\n</u>\n\n最後の行"
