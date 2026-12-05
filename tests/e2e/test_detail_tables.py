@@ -66,7 +66,7 @@ def open_dialog_on(
     add_task(data, NewTask(title="表", kind="implement", body=text), now)
     open_editing(page, server)
     put_cursor(offset)
-    page.click("#edit-table")
+    page.click("#format-bar .format-table")
     expect(page.locator("#table-dialog")).to_be_visible()
 
 
@@ -137,7 +137,7 @@ def test_a_table_put_in_an_empty_draft_is_created_with_it(page: Page, server: st
     page.click("#add-button")
     page.fill("#edit-title", "表の下書き")
 
-    page.click("#edit-table")
+    page.click("#format-bar .format-table")
     cell(page, -1, 0).fill("a")
     page.click("#table-ok")
     page.click("#edit-save")
@@ -191,7 +191,7 @@ def test_a_table_in_a_list_is_refused(
     open_editing(page, server)
     put_body_cursor(text.index("| b"))
 
-    page.click("#edit-table")
+    page.click("#format-bar .format-table")
 
     expect(page.locator("#error")).to_have_text("箇条書き・引用の中の表はダイアログで編集できません")
     expect(page.locator("#table-dialog")).to_be_hidden()

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, Request, Route, expect
 
+from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import read_task
 
@@ -62,7 +63,7 @@ def test_the_settings_list_every_bucket_after_the_labels(page: Page, server: str
     expect(rows).to_have_count(3)
     assert rows.evaluate_all("rows => rows.map(r => r.dataset.name)") == ["a/b", "案件A", "案件B"]
     expect(bucket_row(page, "案件B").locator("td").nth(0)).to_have_text("案件B")
-    expect(bucket_row(page, "案件B").locator("td").nth(1)).to_have_text("2 件")
+    expect(bucket_row(page, "案件B").locator("td").nth(1)).to_have_text("タスク 2 件・メモ 0 件")
     expect(bucket_row(page, "案件B").locator(".bucket-name")).to_have_value("案件B")
     expect(rename_button(page, "案件B")).to_have_attribute("type", "button")
     expect(rename_button(page, "案件B")).to_have_text("名前を変える")
@@ -104,7 +105,7 @@ def test_renaming_to_a_new_name_writes_at_once(page: Page, server: str, data: Pa
     bucket_row(page, "案件B").locator(".bucket-name").fill(" 案件C ")
     rename_button(page, "案件B").click()
 
-    expect(bucket_row(page, "案件C").locator("td").nth(1)).to_have_text("2 件")
+    expect(bucket_row(page, "案件C").locator("td").nth(1)).to_have_text("タスク 2 件・メモ 0 件")
     expect(bucket_row(page, "案件B")).to_have_count(0)
     expect(page.locator("#confirm-dialog")).to_be_hidden()
     assert renames == [("%E6%A1%88%E4%BB%B6B/rename", {"name": "案件C", "merge": False})]
@@ -135,7 +136,7 @@ def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: st
 
     dialog = page.locator("#confirm-dialog")
     expect(dialog.locator("#confirm-title")).to_have_text("「案件A」はもうあります")
-    expect(dialog.locator("#confirm-message")).to_have_text("「案件B」の 2 件のタスクを「案件A」にまとめます")
+    expect(dialog.locator("#confirm-message")).to_have_text("「案件B」の 2 件のタスクと 0 件のメモを「案件A」にまとめます")
     expect(page.locator("#confirm-back")).to_have_text("やめる")
     expect(page.locator("#confirm-back")).to_be_focused()
     expect(page.locator("#confirm-proceed")).to_have_text("まとめる")
@@ -151,7 +152,7 @@ def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: st
     page.click("#confirm-proceed")
 
     expect(bucket_row(page, "案件B")).to_have_count(0)
-    expect(bucket_row(page, "案件A").locator("td").nth(1)).to_have_text("3 件")
+    expect(bucket_row(page, "案件A").locator("td").nth(1)).to_have_text("タスク 3 件・メモ 0 件")
     assert renames == [("%E6%A1%88%E4%BB%B6B/rename", {"name": "案件A", "merge": True})]
     assert [read_task(data, task_id).bucket for task_id in (1, 2, 3)] == ["案件A", "案件A", "案件A"]
 
@@ -201,3 +202,35 @@ def test_only_the_latest_read_of_the_buckets_is_drawn(page: Page, server: str) -
     page.wait_for_timeout(300)  # the late answer would have been drawn by now
     expect(page.locator("#bucket-table tr")).to_have_count(1)
     expect(bucket_row(page, "新しい")).to_have_count(1)
+
+
+@pytest.mark.usefixtures("buckets")
+def test_the_bucket_table_counts_the_notes_and_links_to_them(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The count of a bucket is `タスク <n> 件・メモ <m> 件`, and its merge names the notes too.
+
+    The notes' count is a link to #notes?bucket=<name> when 1 or more.
+    """
+    add_note(data, NewNote(title="定例", bucket="案件B"), now)
+    add_note(data, NewNote(title="雑談", bucket="案件B"), now)
+    open_settings(page, server)
+
+    counts = bucket_row(page, "案件B").locator("td").nth(1)
+    expect(counts).to_have_text("タスク 2 件・メモ 2 件")
+    expect(counts.locator("a")).to_have_attribute(
+        "href", "#notes?bucket=%E6%A1%88%E4%BB%B6B"
+    )
+    expect(bucket_row(page, "案件A").locator("td").nth(1).locator("a")).to_have_count(0)
+
+    bucket_row(page, "案件B").locator(".bucket-name").fill("案件A")
+    rename_button(page, "案件B").click()
+    expect(page.locator("#confirm-message")).to_have_text(
+        "「案件B」の 2 件のタスクと 2 件のメモを「案件A」にまとめます"
+    )
+    page.click("#confirm-back")
+
+    counts.locator("a").click()
+    expect(page.locator("#notes")).to_be_visible()
+    expect(page.locator("#note-bucket > summary")).to_have_text("バケット: 案件B")
+    expect(page.locator("#note-list > li")).to_have_count(2)

@@ -154,7 +154,7 @@ def test_the_heading_stays_at_the_panels_top(page: Page, server: str, data: Path
     panel.evaluate("e => { e.scrollTop = e.scrollHeight; }")
 
     assert panel.evaluate("e => e.scrollTop") > 0
-    head = page.locator(".detail-head")
+    head = page.locator("#detail .detail-head")
     inner_top = panel.evaluate("e => e.getBoundingClientRect().top + e.clientTop")
     assert abs(box(head)["top"] - inner_top) <= TOLERANCE
     page.locator("#detail-edit").click()

@@ -1,5 +1,5 @@
 // Draws label chips, colored as labels.yml says or else from their names, and the checklist that picks labels (the
-// filter bar's and the detail panel's).
+// filter bars' and the detail panels'; the notes' filter bar picks people by it too).
 
 const COLORS = 8;
 // The color of each label that has one in labels.yml (#rrggbb), from the latest GET /api/labels read.
@@ -89,8 +89,9 @@ export function canCreate(typed, names) {
 // Wires a checklist of labels inside `root` (an input that narrows it, a `.picker-list`, and for creating, a
 // `.picker-message`) and returns {render(labels, selected)}. `labels` is [{name, count}] from GET /api/labels;
 // the names in `selected` are checked, and listed even when not in `labels`. `onToggle(name, checked)` runs when
-// a box changes; `onCreate(name)`, if given, runs for a new name typed (its row or Enter).
-export function createLabelPicker(root, { onToggle, onCreate = null }) {
+// a box changes; `onCreate(name)`, if given, runs for a new name typed (its row or Enter). `show(name)` returns what a
+// row shows of its name: by default its chip (the notes' filter bar picks people by the same list, shown as text).
+export function createLabelPicker(root, { onToggle, onCreate = null, show = labelChip }) {
   const input = root.querySelector("input");
   const list = root.querySelector(".picker-list");
   const message = root.querySelector(".picker-message");
@@ -113,7 +114,7 @@ export function createLabelPicker(root, { onToggle, onCreate = null }) {
     const lower = typed.toLowerCase();
     const items = all
       .filter((name) => name.toLowerCase().includes(lower))
-      .map((name) => checkItem(name, counts.get(name), selected.includes(name), onToggle));
+      .map((name) => checkItem(name, show(name), counts.get(name), selected.includes(name), onToggle));
     if (onCreate !== null && canCreate(typed, all)) items.unshift(createItem(typed, create));
     list.replaceChildren(...items);
     if (message !== null) message.hidden = !typed.includes(",");
@@ -141,15 +142,15 @@ export function createLabelPicker(root, { onToggle, onCreate = null }) {
   };
 }
 
-// Returns the row of one label: its box, its chip, and how many tasks have it (if known).
-function checkItem(name, count, checked, onToggle) {
+// Returns the row of one label: its box, `shown` (its chip), and how many tasks have it (if known).
+function checkItem(name, shown, count, checked, onToggle) {
   const label = document.createElement("label");
   label.className = "picker-item";
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = checked;
   box.addEventListener("change", () => onToggle(name, box.checked));
-  label.append(box, labelChip(name));
+  label.append(box, shown);
   if (count !== undefined) {
     const number = document.createElement("span");
     number.className = "picker-count muted";

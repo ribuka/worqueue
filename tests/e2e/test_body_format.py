@@ -179,8 +179,8 @@ def test_the_format_bar_fits_its_buttons_in_one_row(page: Page, server: str, dat
     assert len(layout["tops"]) == 15
     assert len(set(layout["tops"])) == 1
     assert layout["scrollWidth"] <= layout["clientWidth"]
-    expect(page.locator("#format-bar #edit-table")).to_be_visible()
-    expect(page.locator("#format-color .color-swatch")).to_have_count(44)
+    expect(page.locator("#format-bar .format-table")).to_be_visible()
+    expect(page.locator("#format-bar .format-color .color-swatch")).to_have_count(44)
 
 
 @pytest.mark.parametrize("menu", ["format-heading", "format-color", "format-background", "format-link", "format-more"])
@@ -191,8 +191,8 @@ def test_a_menu_of_the_format_bar_opens_within_the_panel(
     add_task(data, NewTask(title="本文", kind="implement"), now)
     open_editing(page, server)
 
-    page.click(f"#{menu} > summary")
-    body = page.locator(f"#{menu} > .menu-body").bounding_box()
+    page.click(f"#format-bar .{menu} > summary")
+    body = page.locator(f"#format-bar .{menu} > .menu-body").bounding_box()
     panel = page.locator("#detail").bounding_box()
     assert body is not None
     assert panel is not None
@@ -206,15 +206,15 @@ def test_a_menu_of_the_format_bar_opens_within_the_panel(
         pytest.param(lambda page: page.click('#format-bar [data-format="bold"]'), "abc **def** g", id="B"),
         pytest.param(lambda page: page.keyboard.press("ControlOrMeta+i"), "abc *def* g", id="Ctrl+I"),
         pytest.param(
-            lambda page: (page.click("#format-color > summary"), page.click('[aria-label="文字色: 赤 2"]')),
+            lambda page: (page.click("#format-bar .format-color > summary"), page.click('[aria-label="文字色: 赤 2"]')),
             f'abc <span style="color: {RED_2}">def</span> g',
             id="赤 2",
         ),
         pytest.param(
             lambda page: (
-                page.click("#format-link > summary"),
-                page.fill("#format-link input", "https://example.com"),
-                page.click("#format-link button"),
+                page.click("#format-bar .format-link > summary"),
+                page.fill("#format-bar .format-link input", "https://example.com"),
+                page.click("#format-bar .format-link button"),
             ),
             "abc [def](https://example.com) g",
             id="リンク",
@@ -222,7 +222,7 @@ def test_a_menu_of_the_format_bar_opens_within_the_panel(
         pytest.param(
             lambda page: (
                 page.keyboard.press("ControlOrMeta+k"),
-                expect(page.locator("#format-link input")).to_be_focused(),
+                expect(page.locator("#format-bar .format-link input")).to_be_focused(),
                 page.keyboard.insert_text("https://example.com"),
                 page.keyboard.press("Enter"),
             ),
@@ -230,7 +230,7 @@ def test_a_menu_of_the_format_bar_opens_within_the_panel(
             id="Ctrl+K",
         ),
         pytest.param(
-            lambda page: (page.click("#format-more > summary"), page.click('#format-more [data-format="quote"]')),
+            lambda page: (page.click("#format-bar .format-more > summary"), page.click('#format-bar .format-more [data-format="quote"]')),
             "> abc def g",
             id="引用",
         ),
@@ -300,12 +300,12 @@ def test_the_font_size_chosen_is_kept_and_a_bad_one_is_small(
     shown = font_size(page, "#detail-body p")
     page.click("#detail-edit")
 
-    page.click("#format-more > summary")
-    page.click('#format-more [data-font-size="large"]')
+    page.click("#format-bar .format-more > summary")
+    page.click('#format-bar .format-more [data-font-size="large"]')
     assert font_size(page, "#edit-body .cm-content") == "16px"
-    page.click("#format-more > summary")
-    expect(page.locator('#format-more [data-font-size="large"]')).to_have_attribute("aria-pressed", "true")
-    expect(page.locator('#format-more [data-font-size="small"]')).to_have_attribute("aria-pressed", "false")
+    page.click("#format-bar .format-more > summary")
+    expect(page.locator('#format-bar .format-more [data-font-size="large"]')).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('#format-bar .format-more [data-font-size="small"]')).to_have_attribute("aria-pressed", "false")
     page.keyboard.press("Escape")
 
     page.reload()

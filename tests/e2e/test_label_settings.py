@@ -10,6 +10,7 @@ from playwright.sync_api import APIResponse, Locator, Page, Route, expect
 
 from worqueue.store.label_ops import LabelEdit, edit_label
 from worqueue.store.labels import read_labels
+from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task
 from worqueue.store.task import Link, read_task
 
@@ -65,8 +66,8 @@ def test_the_gear_opens_the_settings_with_every_label(page: Page, server: str, l
     expect(rows.nth(0)).to_have_attribute("data-name", "バグ")
     expect(rows.nth(1)).to_have_attribute("data-name", "設計")
     expect(rows.nth(2)).to_have_attribute("data-name", "調査")
-    expect(label_row(page, "バグ").locator("td")).to_have_text(["バグ", "2 件", "リンク 0", "編集"])
-    expect(label_row(page, "設計").locator("td")).to_have_text(["設計", "0 件", "リンク 1", "編集"])
+    expect(label_row(page, "バグ").locator("td")).to_have_text(["バグ", "タスク 2 件・メモ 0 件", "リンク 0", "編集"])
+    expect(label_row(page, "設計").locator("td")).to_have_text(["設計", "タスク 0 件・メモ 0 件", "リンク 1", "編集"])
     expect(page.locator("#count")).to_have_text("2 件")
 
     page.click("#view-list")
@@ -251,7 +252,7 @@ def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: st
     editor(page).get_by_role("button", name="名前を変える").click()
 
     expect(confirm_dialog(page).locator("#confirm-title")).to_have_text("「バグ」はもうあります")
-    expect(confirm_dialog(page).locator("#confirm-message")).to_have_text("「bug」を付けた 1 件のタスクを「バグ」にまとめ、リンクも合わせます")
+    expect(confirm_dialog(page).locator("#confirm-message")).to_have_text("「bug」を付けた 1 件のタスクと 0 件のメモを「バグ」にまとめ、リンクも合わせます")
     expect(page.locator("#confirm-back")).to_have_text("やめる")
     expect(page.locator("#confirm-back")).to_be_focused()
     page.click("#confirm-back")
@@ -265,7 +266,7 @@ def test_renaming_to_an_existing_name_asks_before_merging(page: Page, server: st
     merge.click()
 
     expect(label_row(page, "bug")).to_have_count(0)
-    expect(label_row(page, "バグ").locator("td").nth(1)).to_have_text("2 件")
+    expect(label_row(page, "バグ").locator("td").nth(1)).to_have_text("タスク 2 件・メモ 0 件")
     assert hash_of(page) == "#settings?edit=バグ"
     assert read_task(data, 1).labels == ("バグ",)
     assert read_labels(data)["バグ"].links == (Link("https://a"),)
@@ -303,7 +304,7 @@ def test_deleting_asks_with_the_count_and_closes_the_editor(page: Page, server: 
 
     editor(page).get_by_role("button", name="削除").click()
 
-    expect(page.locator("#confirm-message")).to_have_text("ラベル「バグ」を 2 件のタスクから外し、リンクと色も消します")
+    expect(page.locator("#confirm-message")).to_have_text("ラベル「バグ」を 2 件のタスクと 0 件のメモから外し、リンクと色も消します")
     expect(page.locator("#confirm-proceed")).to_have_text("削除する")
     page.click("#confirm-proceed")
 
@@ -351,3 +352,41 @@ def test_an_older_read_of_the_labels_answered_late_keeps_the_new_color(page: Pag
     expect(page.locator("#edit-labels-menu .picker-item")).to_have_count(3)
     expect_colors(label_row(page, "薄い").locator(".label"), "rgb(14, 138, 22)", WHITE)
     expect_colors(page.locator("#edit-labels-chips .label", has_text="薄い"), "rgb(14, 138, 22)", WHITE)
+
+
+def test_the_label_table_counts_the_notes_and_links_to_them(
+    page: Page, server: str, data: Path, now: datetime, labels: None
+) -> None:
+    """The count of a label is `タスク <n> 件・メモ <m> 件`, and its merge and deletion name the notes too.
+
+    The notes' count is a link to #notes?label=<name> when 1 or more.
+    """
+    add_note(data, NewNote(title="定例", labels=("バグ", "議事録")), now)
+    page.goto(f"{server}#settings")
+
+    counts = label_row(page, "バグ").locator("td").nth(1)
+    expect(counts).to_have_text("タスク 2 件・メモ 1 件")
+    expect(counts.locator("a")).to_have_attribute(
+        "href", "#notes?label=%E3%83%90%E3%82%B0"
+    )
+    expect(label_row(page, "議事録").locator("td").nth(1)).to_have_text(
+        "タスク 0 件・メモ 1 件"
+    )
+    expect(label_row(page, "調査").locator("td").nth(1).locator("a")).to_have_count(0)
+
+    label_row(page, "議事録").locator(".label-edit").click()
+    editor(page).locator(".label-name").fill("バグ")
+    editor(page).locator(".label-rename").click()
+    expect(page.locator("#confirm-message")).to_have_text(
+        "「議事録」を付けた 0 件のタスクと 1 件のメモを「バグ」にまとめ、リンクも合わせます"
+    )
+    page.click("#confirm-back")
+    editor(page).locator(".label-delete").click()
+    expect(page.locator("#confirm-message")).to_have_text(
+        "ラベル「議事録」を 0 件のタスクと 1 件のメモから外し、リンクと色も消します"
+    )
+    page.click("#confirm-back")
+
+    counts.locator("a").click()
+    expect(page.locator("#notes")).to_be_visible()
+    expect(page.locator("#note-list > li")).to_have_count(1)

@@ -1,10 +1,12 @@
-// The context menu of the body field of the detail panel's form (`#body-menu`): cut, copy, paste (images, the HTML
-// made Markdown, or the plain text), paste as plain text, and select all, by the asynchronous clipboard API, in place
-// of the browser's menu (which Shift+right click still shows).
+// The context menu of the body fields of the detail panels' forms (`#body-menu`, one for the page): cut, copy, paste
+// (images, the HTML made Markdown, or the plain text), paste as plain text, and select all, by the asynchronous
+// clipboard API, in place of the browser's menu (which Shift+right click still shows).
 
 import { htmlToMarkdown, pasteText } from "./richpaste.js";
 
 const menu = document.getElementById("body-menu");
+// The body field the menu was opened on last: only its items run (each body field wires the same menu).
+let openedOn = null;
 
 // Returns a Promise of the files of the image types of the clipboard's `items` (ClipboardItems) and their HTML and
 // plain text (empty when they have none): {files, html, text}.
@@ -47,6 +49,7 @@ export function createBodyMenu(editor, images, showError) {
     const empty = editor.selection.from === editor.selection.to;
     item("cut").disabled = empty;
     item("copy").disabled = empty;
+    openedOn = editor;
     menu.hidden = false;
     menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth))}px`;
     menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight))}px`;
@@ -115,7 +118,7 @@ export function createBodyMenu(editor, images, showError) {
   menu.addEventListener("mousedown", (event) => event.preventDefault());
   menu.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
-    if (button === null || button.disabled) return;
+    if (button === null || button.disabled || openedOn !== editor) return;
     close();
     editor.focus();
     const mine = generation;

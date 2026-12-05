@@ -1,6 +1,7 @@
 // Keeps the filter of the list, the board, and the links: reads and writes it with the view in the URL's hash
 // (`#<view>?<query>`), tells which tasks match it, and draws the filter bar with the links of its label. The graph
-// keeps the filter in its hash without narrowing by it; the settings keep no filter, only the label they edit.
+// keeps the filter in its hash without narrowing by it; the settings keep no filter, only the label they edit. The
+// notes keep a filter of their own (the notes' filter) and the note open, in the hash as the others keep theirs.
 
 import { createLabelPicker, labelChip } from "./labels.js";
 import { inlineLinks } from "./links.js";
@@ -8,7 +9,7 @@ import { kindLabel } from "./queue.js";
 import { CLOSED_STATUSES, OPEN_STATUSES, statusText } from "./status.js";
 
 // The view of each name in the hash other than the list's (the list for any other name).
-const HASH_VIEWS = { kanban: "board", graph: "graph", links: "links", settings: "settings" };
+const HASH_VIEWS = { kanban: "board", graph: "graph", links: "links", notes: "notes", settings: "settings" };
 const KINDS = ["manage", "implement"];
 // The filter's status for all the closed tasks (null is all the open ones).
 const CLOSED = "closed";
@@ -82,17 +83,24 @@ export function showsStatus(filterStatus, status) {
   return status === CLOSED ? isClosedFilter({ status: filterStatus }) : status === filterStatus;
 }
 
-// Returns {view, filter, edit} from a hash: "board" for `#kanban`, "graph" for `#graph`, "links" for `#links`,
-// "settings" for `#settings`, "list" otherwise. Unknown keys, a kind or status not among its values, blank values,
-// and a page that is not an integer of 2 or more (or that is given with the open tasks) are ignored. The settings
-// have no filter, and `edit` (the label whose editor is open, from `edit`; null for none and in the other views).
+// Returns {view, filter, edit, noteFilter, note} from a hash: "board" for `#kanban`, "graph" for `#graph`, "links"
+// for `#links`, "notes" for `#notes`, "settings" for `#settings`, "list" otherwise. Unknown keys, a kind or status not
+// among its values, blank values, and a page that is not an integer of 2 or more (or that is given with the open
+// tasks) are ignored. The settings have no filter, and `edit` (the label whose editor is open, from `edit`; null for
+// none and in the other views). The notes have no filter of the tasks, but the notes' filter `noteFilter` (see
+// parseNoteFilter; NO_NOTE_FILTER in the other views) and `note` (the ID of the note open, from `note`: a positive
+// integer, else null; null in the other views).
 export function parseHash(hash) {
   const text = hash.startsWith("#") ? hash.slice(1) : hash;
   const at = text.indexOf("?");
   const params = new URLSearchParams(at < 0 ? "" : text.slice(at + 1));
   const name = at < 0 ? text : text.slice(0, at);
   const view = Object.hasOwn(HASH_VIEWS, name) ? HASH_VIEWS[name] : "list";
-  if (view === "settings") return { view, filter: NO_FILTER, edit: params.get("edit") };
+  const notes = { noteFilter: NO_NOTE_FILTER, note: null };
+  if (view === "settings") return { view, filter: NO_FILTER, edit: params.get("edit"), ...notes };
+  if (view === "notes") {
+    return { view, filter: NO_FILTER, edit: null, noteFilter: parseNoteFilter(params), note: noteIdOf(params) };
+  }
   const kind = params.get("kind");
   const status = params.get("status");
   const filter = {
@@ -104,7 +112,84 @@ export function parseHash(hash) {
     q: filled(params.get("q")),
     page: null,
   };
-  return { view, filter: { ...filter, page: isClosedFilter(filter) ? pageOf(params.get("page")) : null }, edit: null };
+  const page = isClosedFilter(filter) ? pageOf(params.get("page")) : null;
+  return { view, filter: { ...filter, page }, edit: null, ...notes };
+}
+
+// The states of the notes the notes' filter shows (as GET /api/notes takes them): the notes not archived, the archived
+// ones, and all.
+export const NOTE_STATES = ["active", "archived", "all"];
+const DEFAULT_NOTE_STATE = "active";
+
+// The notes' filter: people and labels a note must all have, the bucket (NO_BUCKET for the notes without one) and the
+// text of its title or body (null for any), and its state (one of NOTE_STATES).
+export const NO_NOTE_FILTER = Object.freeze({
+  people: [],
+  bucket: null,
+  labels: [],
+  q: null,
+  state: DEFAULT_NOTE_STATE,
+});
+
+// Returns the values of a repeated key of `params`, trimmed, without the blank ones and the repeated ones.
+function filledAll(params, key) {
+  return [...new Set(params.getAll(key).map(filled).filter((value) => value !== null))];
+}
+
+// Returns the notes' filter of a hash's query (`params`): a state not among NOTE_STATES is the default one.
+function parseNoteFilter(params) {
+  const state = params.get("state");
+  return {
+    people: filledAll(params, "person"),
+    bucket: filled(params.get("bucket")),
+    labels: filledAll(params, "label"),
+    q: filled(params.get("q")),
+    state: NOTE_STATES.includes(state) ? state : DEFAULT_NOTE_STATE,
+  };
+}
+
+// Returns the ID of the note open of a hash's query (`params`): its `note` when a positive integer, else null.
+function noteIdOf(params) {
+  const value = params.get("note");
+  if (value === null || !/^\d+$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+// Returns the query of the conditions of the notes' filter, in the order person, bucket, label, q, state (the default
+// state left out), as both the hash and GET /api/notes take them.
+export function noteQuery(filter) {
+  const params = new URLSearchParams();
+  for (const person of filter.people) params.append("person", person);
+  if (filter.bucket !== null) params.set("bucket", filter.bucket);
+  for (const label of filter.labels) params.append("label", label);
+  if (filter.q !== null) params.set("q", filter.q);
+  if (filter.state !== DEFAULT_NOTE_STATE) params.set("state", filter.state);
+  return params.toString();
+}
+
+// Returns the hash of the notes with the notes' filter and the note open (none for null), e.g.
+// "#notes?label=設計&note=3" (percent-encoded).
+export function notesHash(filter, note) {
+  const query = [noteQuery(filter), note === null ? "" : `note=${note}`].filter((part) => part !== "").join("&");
+  return `#notes${query === "" ? "" : `?${query}`}`;
+}
+
+// Returns the hash of the notes narrowed by one condition (`key`: "label" or "bucket") to `name`, the name by
+// encodeURIComponent (the links of the label panel and the settings).
+export function notesOfHash(key, name) {
+  return `#notes?${key}=${encodeURIComponent(name)}`;
+}
+
+// Returns whether the notes' filter has any condition (a state other than the default one is one).
+export function isNoteFiltered(filter) {
+  return (
+    filter.people.length > 0 ||
+    filter.labels.length > 0 ||
+    filter.bucket !== null ||
+    filter.q !== null ||
+    filter.state !== DEFAULT_NOTE_STATE
+  );
 }
 
 // Returns the page of a hash's `page`: an integer of 2 or more, or null.
@@ -231,7 +316,7 @@ export function createFilterBar(root, onChange) {
 
 // Returns the buckets to choose from with the filter's `bucket` among them (when not null): a name in the order of
 // sort(), NO_BUCKET last.
-function withBucket(buckets, bucket) {
+export function withBucket(buckets, bucket) {
   if (bucket === null || buckets.includes(bucket)) return buckets;
   if (bucket === NO_BUCKET) return [...buckets, NO_BUCKET];
   const names = [...buckets.filter((name) => name !== NO_BUCKET), bucket].sort();
@@ -239,13 +324,13 @@ function withBucket(buckets, bucket) {
 }
 
 // Returns the choices of a menu: `すべて` (null) and one per value, shown with `text(value)`.
-function options(values, text) {
+export function options(values, text) {
   return [{ value: null, text: "すべて" }, ...values.map((value) => ({ value, text: text(value) }))];
 }
 
 // Draws a menu that chooses one value: its summary (`<name>: <value>` when one is chosen) and its items.
 // `onPick(value)` runs on a click of an item, after the menu closes.
-function drawChoice(menu, name, choices, selected, onPick) {
+export function drawChoice(menu, name, choices, selected, onPick) {
   const chosen = choices.find((choice) => choice.value !== null && choice.value === selected);
   menu.querySelector("summary").textContent = chosen === undefined ? name : `${name}: ${chosen.text}`;
   const items = choices.map((choice) =>
@@ -280,7 +365,7 @@ function countOf(count) {
 
 // Returns one item of a menu: a button of `className` showing `contents`, pressed when `pressed`, whose click closes
 // the menu and runs `onClick()`.
-function menuItem(menu, pressed, contents, className, onClick) {
+export function menuItem(menu, pressed, contents, className, onClick) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
