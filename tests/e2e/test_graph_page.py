@@ -270,12 +270,13 @@ def test_groups_not_connected_are_stacked_apart(page: Page, server: str, data: P
 
 
 def test_the_columns_are_ordered_to_cut_the_crossings(page: Page, server: str, data: Path, now: datetime) -> None:
-    """With C on B and D on A (crossing in queue order), the arrows A → D and B → C do not cross."""
+    """With C on B and D on A and B (one group; A → D and B → C cross in queue order), A → D and B → C do not cross."""
     make(data, now, "A", "B", "C", "D")
-    set_dependencies(data, {3: (2,), 4: (1,)})
+    set_dependencies(data, {3: (2,), 4: (1, 2)})
     open_graph(page, f"{server}#graph")
 
     expect(page.locator("#graph .graph-node")).to_have_count(4)
+    expect(page.locator("#graph .graph-edge")).to_have_count(3)
     y = {task_id: y_of(page, task_id) for task_id in (1, 2, 3, 4)}
     assert (y[1] < y[2]) == (y[4] < y[3])
 
