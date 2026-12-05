@@ -121,6 +121,41 @@ def test_labels_filter_the_list_with_all_of_them_and_stay_in_the_hash(page: Page
     assert hash_of(page) in ("", "#")
 
 
+QUEUE_READS = re.compile(r"/api/queue$")
+
+
+@pytest.mark.usefixtures("four")
+def test_a_second_label_checked_while_the_page_loads_keeps_the_first(
+    page: Page, server: str, hold_reads: Callable[[re.Pattern[str], Callable[[], None]], Callable[[], None]]
+) -> None:
+    """Checking 画面 before the queue read for バグ answers keeps both labels in the hash and narrows to both."""
+    open_page(page, server)
+    release = hold_reads(QUEUE_READS, lambda: check_label(page, "バグ"))
+    check_label(page, "画面")
+    release()
+
+    expect(page).to_have_url(server + "#?label=%E3%83%90%E3%82%B0&label=%E7%94%BB%E9%9D%A2")
+    expect_rows(page, [1])
+
+
+# Checks the labels given of the filter bar's label menu in one task, before the hashchange of the first arrives.
+CHECK_IN_ONE_TASK = """(names) => {
+  const items = [...document.querySelectorAll("#filter-label .picker-item")];
+  for (const name of names) items.find((item) => item.textContent.includes(name)).querySelector("input").click();
+}"""
+
+
+@pytest.mark.usefixtures("four")
+def test_a_second_label_checked_before_the_hash_changes_keeps_the_first(page: Page, server: str) -> None:
+    """Checking 画面 before the hashchange of バグ arrives (the bar is drawn again on it) keeps both labels."""
+    open_page(page, server)
+    page.click("#filter-label > summary")
+    page.evaluate(CHECK_IN_ONE_TASK, ["バグ", "画面"])
+
+    expect(page).to_have_url(server + "#?label=%E3%83%90%E3%82%B0&label=%E7%94%BB%E9%9D%A2")
+    expect_rows(page, [1])
+
+
 def style_of(target: Locator, prop: str) -> str:
     """Return a computed style property of an element."""
     return target.evaluate("(el, prop) => getComputedStyle(el)[prop]", prop)

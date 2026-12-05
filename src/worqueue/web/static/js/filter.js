@@ -281,19 +281,24 @@ export function toggleLabel(filter, name) {
 
 // Wires the filter bar inside `root` once and returns {render(filter, {labels, buckets, assignees, counts})}:
 // `labels` from GET /api/labels, `buckets` (see bucketsOf) and `assignees` the names to choose from, `counts` how many
-// tasks of each status match the filter but its status. `onChange(filter)` runs with the filter a control sets.
+// tasks of each status match the filter but its status. `onChange(filter)` runs with the filter a control sets, made
+// from the filter the last change set (not the one drawn last, which lags while the page loads).
 export function createFilterBar(root, onChange) {
   let filter = NO_FILTER;
   const search = root.querySelector("#filter-search");
   const clear = root.querySelector("#filter-clear");
   const labelMenu = root.querySelector("#filter-label");
-  const change = (changes) => onChange(withConditions(filter, changes));
+  const set = (next) => {
+    filter = next;
+    onChange(next);
+  };
+  const change = (changes) => set(withConditions(filter, changes));
   const picker = createLabelPicker(labelMenu.querySelector(".picker"), {
     onToggle: (name, checked) =>
       change({ labels: checked ? [...filter.labels, name] : filter.labels.filter((l) => l !== name) }),
   });
   search.addEventListener("change", () => change({ q: filled(search.value) }));
-  clear.addEventListener("click", () => onChange(NO_FILTER));
+  clear.addEventListener("click", () => set(NO_FILTER));
 
   function render(next, { labels, buckets, assignees, counts }) {
     filter = next;
