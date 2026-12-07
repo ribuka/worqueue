@@ -946,7 +946,18 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `close()`（`閉じる`・見方の切り替え・下書きの `キャンセル`）は、畳んだ状態を解き、覚えたスクロールの位置を捨てる。
   - 畳んだ状態は、ページの読み込みをまたいで残さない（`localStorage`・hash に書かない）。理由：開いているタスク自体がページの読み込みをまたいで残らない。
   - アニメーションは付けない（`hidden` の切り替えだけ）。キーボードのショートカットも無い。
-  - 作り：`js/panelfold.js` の `createPanelFold(panel, {collapseButton, expandButton})` が畳んでいるか（`collapsed`）と覚えたスクロールの位置を持ち、`collapse()`・`expand()`・`unfold()`・`close()` を返す（2026-12-05 決定。Issue #124。メモの詳細パネルと共有するため）。`#detail-collapse` の `click` は `detail.js` の中で、`#detail-expand` の `click` は `js/app.js` で `detail.expand()` につなぐ（`#add-button` と同じ）。`#detail-expand` の `disabled` は、畳んだ状態が変わるところ（畳む・開き直す・`close()`・開く操作で解くとき）で `panelfold.js` が書く。`close()` は、そのパネルが畳んでいなければ `disabled` を変えない（もう片方のパネルが畳んでいることがあるため）。
+  - 外のクリックで畳む（2026-12-08 決定。ユーザーの要望）：パネルを出しているとき、パネルの外をポインタでクリックすると、`畳む` と同じく畳む（閲覧モード・編集モード・下書きのすべて。ユーザーの判断）。何も捨てず、確認も出さない。
+    - 理由：一覧やかんばんに戻るのに、`畳む` まで手を動かさずに済むように（ユーザーの要望）。`閉じる` でなく `畳む` にするのは、外を誤ってクリックしても入力を失わないように。
+    - 外のクリック：押した位置（`pointerdown`）と `click` の位置がどちらも、パネルと、確認・表・画像のダイアログ（`dialog`）と本文の右クリックのメニュー（`#body-menu`）の外。`click` を document の capture で受ける（行の `⋯` やチップの `stopPropagation` に止められないように）。左ボタンのクリックだけ（`event.button === 0`）で、キーボードで押した `click`（`event.detail === 0`）では畳まない。
+      - 押した位置も見る理由：本文の文字をパネルの外まで選んだときの `click` は、共通の祖先（パネルの外）に届くため。
+    - 畳まないクリック：そのクリックがパネルに何かを頼んだとき（別のタスク・下書きを開く、閉じる。`openAfterAsking`・`openDraftAfterAsking`・`openNewAfterAsking`・`closeAfterAsking` が数える `requests` が、`click` の後の `setTimeout` までに変わったとき）。一覧の行・かんばんのカード・図のノード・サイドバーの指摘のタスク・`追加`・見方の切り替え・⚙ などが当たる。
+      - 理由：別のタスクを開くクリックで畳むと、開いたことが見えない（上の「別のタスク・下書きを開く利用者の操作」と同じ）。`setTimeout` を待つのは、クリックの処理が始める Promise（もう片方のパネルを閉じる確認の後に開くなど）が、確認を出すまでは先に進むため。
+    - フォーカスは、パネルの中にあったときだけ `#detail-expand` に移す。理由：外の入力（検索の入力など）をクリックしたときに、そこへ移ったフォーカスを奪わない。
+    - メモの詳細パネルは外のクリックで畳まない（自動の判断。要望はタスクの詳細パネル）。
+  - 未保存の変更の印（2026-12-08 決定。ユーザーの要望）：畳んだパネルに未保存の変更（`unsavedFields()` が空でない。下書きはいつも）があれば、`#detail-expand` に `data-unsaved` を付け、地を薄い黄色（`--unsaved-bg`・枠は `--unsaved-border`。どちらも `light-dark()` で両方の配色）、`aria-label` と `title` を `詳細パネルを開く（未保存の変更があります）` にする。畳んだ状態を解くと（開き直す・開く操作・`close()`）外す。畳み方（`畳む`・外のクリック）を問わず、メモの詳細パネルでも同じ。
+    - 理由：外のクリックで編集中のパネルが隠れると、書きかけを忘れやすい（ユーザーの判断）。
+    - 畳んだときに決める。畳んでいる間は入力できないので、変わらない。
+  - 作り：`js/panelfold.js` の `createPanelFold(panel, {collapseButton, expandButton, unsaved})` が畳んでいるか（`collapsed`）と覚えたスクロールの位置を持ち、`collapse()`・`expand()`・`unfold()`・`close()`・`collapseOnClickOutside({keeps, requests})` を返す（2026-12-05 決定。Issue #124。メモの詳細パネルと共有するため。`unsaved` と `collapseOnClickOutside` は 2026-12-08 決定）。`#detail-collapse` の `click` は `detail.js` の中で、`#detail-expand` の `click` は `js/app.js` で `detail.expand()` につなぐ（`#add-button` と同じ）。`#detail-expand` の `disabled` は、畳んだ状態が変わるところ（畳む・開き直す・`close()`・開く操作で解くとき）で `panelfold.js` が書く。`close()` は、そのパネルが畳んでいなければ `disabled` を変えない（もう片方のパネルが畳んでいることがあるため）。
 - 閲覧モード（`#detail-view`）：
   - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`バケット`（名前。無ければ `None`。2026-12-04 決定。Issue #109）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。押すとそのラベルのパネル。下の「Web UI の設定の画面」。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）・`メモ`（下の「詳細パネルのメモ」。2026-12-05 決定。Issue #124）。
   - 本文（`<div id="detail-body" class="markdown">`）：`GET /api/tasks/{id}` の `body_html`。本文が空なら `本文はありません`（`p.muted`）。本文は枠（`border: 1px solid var(--border)`・`border-radius: 6px`・`padding: 12px`）で囲み、空のときも `本文はありません` を枠の中に出す。履歴（`#history`）には枠を付けない（2026-11-30 決定。Issue #57。理由：本文と履歴が続けて並ぶと境目が分からない。見分けるには本文を囲めば足りる）。
@@ -2872,7 +2883,7 @@ src/worqueue/
       js/svg.js    SVG の要素の組み立て（依存関係の図と、線のアイコン：リンクのボタンと種類、表の編集のボタン）
       js/detail.js 詳細パネル（閲覧モードと編集モード、依存先・ラベル・リンクの付け外し・追記・完了、空の下書きともとにしたタスクとメモからの下書き、タスクのメモの欄、未保存の変更）
       js/editfields.js 詳細パネルの編集のフォームの、サーバーにあるものから選ぶ欄（バケットの選択、ラベルの選択、タスクの選択。タスクとメモの詳細パネルで共有）
-      js/panelfold.js 詳細パネルの畳み（畳む・#detail-expand で開き直す。タスクとメモの詳細パネルで共有）
+      js/panelfold.js 詳細パネルの畳み（畳む・外のクリックで畳む・#detail-expand で開き直す・未保存の変更の印。タスクとメモの詳細パネルで共有）
       js/images.js 本文の画像（本文の欄への貼り付け・ドロップと仮の参照、送る画像の対応、閲覧モードの画像をビューアで開く）
       js/richpaste.js 本文の書式を残す貼り付け（HTML → Markdown の htmlToMarkdown と色の寄せ方、エディタの paste の振り分けと Ctrl+Shift+V）
       js/bodymenu.js 本文の欄の右クリックのメニュー（切り取り・コピー・貼り付け・プレーンテキストとして貼り付け・すべて選択。ページに 1 つのメニューを、開いた本文の欄が使う）

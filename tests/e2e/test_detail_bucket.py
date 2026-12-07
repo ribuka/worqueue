@@ -286,7 +286,7 @@ def test_the_bucket_opens_its_panel_with_its_links_notes_and_editor(
     page.keyboard.press("Escape")
     expect(panel).to_be_hidden()
     menu.locator("summary").click()
-    page.mouse.click(5, 5)
+    page.click("#detail-title")  # outside the popup but in the detail panel: a click outside the panel folds it
     expect(panel).to_be_hidden()
 
     menu.locator("summary").click()

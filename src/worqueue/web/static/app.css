@@ -11,6 +11,9 @@
   --accent: #2f6fde;
   /* Reorder suggestions: a text color that asks for attention, apart from the label chips and the statuses. */
   --suggest: light-dark(#b42318, #ff8a80);
+  /* #detail-expand while the panel folded away holds something unsaved: a pale yellow, a note that something waits. */
+  --unsaved-bg: light-dark(#fff3b0, #4d3d00);
+  --unsaved-border: light-dark(#d4a72c, #9e7700);
   /* The back edges of a cycle in the dependency graph. */
   --cycle: light-dark(#cf222e, #ff7b72);
   /* A button that discards what was typed: read in white. */
@@ -725,6 +728,13 @@ button.label {
    fill would look like the discard button of a confirmation, .btn.danger). */
 #detail-close:hover {
   color: var(--danger);
+}
+
+/* The panel folded away holds something unsaved (panelfold.js): pale yellow, also under the pointer. */
+#detail-expand[data-unsaved],
+#detail-expand[data-unsaved]:hover {
+  background: var(--unsaved-bg);
+  border-color: var(--unsaved-border);
 }
 
 /* Fades instead of `color: GrayText` (as .btn:disabled): GrayText is about the same gray as --muted, so the

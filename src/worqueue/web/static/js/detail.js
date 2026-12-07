@@ -113,12 +113,16 @@ export function createDetail(run, showError) {
   const field = (id) => document.getElementById(id);
   let current = null; // the task shown: {id, version, initial, dependsOn}
   let draft = null; // the draft shown instead: {basedOn, note} (each null when not made from a task or a note)
-  // The panel open (a task or a draft) is folded away by 畳む until #detail-expand, or the user opening a task or a
-  // draft, shows it again.
+  // The panel open (a task or a draft) is folded away by 畳む or a click outside it until #detail-expand, or the user
+  // opening a task or a draft, shows it again.
   const fold = createPanelFold(panel, {
     collapseButton: field("detail-collapse"),
     expandButton: field("detail-expand"),
+    unsaved: () => unsavedFields().length > 0,
   });
+  // Counts what the user asks of the panel (opening a task or a draft, closing it): a click outside the panel that
+  // asks one does not fold it away.
+  let requests = 0;
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
   // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
@@ -445,12 +449,14 @@ export function createDetail(run, showError) {
   // again once asked (the user wants to see what they open); 編集に戻る leaves it folded. A write shown in progress
   // goes on without it once asked: what is opened takes what is typed at once.
   async function openAfterAsking(id) {
+    requests++;
     if (!(await mayDiscard())) return;
     busy.release();
     fold.unfold();
     await open(id);
   }
   async function openDraftAfterAsking(id) {
+    requests++;
     if (!(await mayDiscard())) return;
     busy.release();
     fold.unfold();
@@ -459,6 +465,7 @@ export function createDetail(run, showError) {
   // Opens an empty draft (made from `note`, see openNew) in place of what the panel shows, after asking as
   // openAfterAsking does (a draft shown is always unsaved).
   async function openNewAfterAsking(note = null) {
+    requests++;
     if (!(await mayDiscard())) return;
     busy.release();
     fold.unfold();
@@ -468,6 +475,7 @@ export function createDetail(run, showError) {
   // Closes the panel after asking when something typed would be lost; returns a Promise of whether it was closed
   // (false: 編集に戻る, which leaves the panel as it is). True at once when nothing is unsaved (or it is closed).
   async function closeAfterAsking() {
+    requests++;
     if (!(await mayDiscard())) return false;
     close();
     return true;
@@ -510,6 +518,11 @@ export function createDetail(run, showError) {
     }),
   );
   field("detail-collapse").addEventListener("click", fold.collapse);
+  // A dialog over the page (the confirmation, the table, the image viewer) and the body's menu are the panel's own.
+  fold.collapseOnClickOutside({
+    keeps: (target) => target.closest("dialog, #body-menu") !== null,
+    requests: () => requests,
+  });
   field("detail-close").addEventListener("click", closeAfterAsking);
   field("detail-edit").addEventListener("click", () => setMode("edit"));
   field("detail-body").addEventListener("click", (event) => {

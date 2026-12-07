@@ -73,6 +73,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   const fold = createPanelFold(panel, {
     collapseButton: field("note-collapse"),
     expandButton: field("detail-expand"),
+    unsaved: () => unsavedFields().length > 0,
   });
   const people = createPeopleField(
     field("note-edit-person"),
