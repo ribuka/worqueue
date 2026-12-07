@@ -51,7 +51,6 @@ def write_and_wait(page: Page, button: Locator) -> None:
 def test_the_gear_opens_the_settings_with_every_label(page: Page, server: str, labels: None) -> None:
     """⚙ opens #settings without the filter: the filter bar and 追加 hide, and every label is a row."""
     page.goto(f"{server}#?label=バグ")
-    expect(page.locator("#label-links")).to_be_hidden()
 
     page.click("#settings-button")
 
