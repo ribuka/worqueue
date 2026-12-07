@@ -1,5 +1,5 @@
 // Draws the sidebar at the left of the page: where to look in the whole queue (its suggestions by reason, its
-// buckets, its assignees, its labels, and its ratio of manage to implement work), and its folding, kept in
+// buckets, its labels, its assignees, and its ratio of manage to implement work), and its folding, kept in
 // localStorage.
 // It counts the whole queue whatever the filter; what a press does is left to the handlers app.js gives.
 

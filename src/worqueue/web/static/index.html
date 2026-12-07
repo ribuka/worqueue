@@ -37,8 +37,8 @@
     <div class="sidebar-sections">
       <details id="sidebar-suggest" class="sidebar-section" open><summary><span class="sidebar-title">指摘</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-bucket" class="sidebar-section" open><summary><span class="sidebar-title">バケット</span></summary><div class="sidebar-body"></div></details>
-      <details id="sidebar-assignee" class="sidebar-section" open><summary><span class="sidebar-title">担当</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-label" class="sidebar-section" open><summary><span class="sidebar-title">ラベル</span></summary><div class="sidebar-body"></div></details>
+      <details id="sidebar-assignee" class="sidebar-section" open><summary><span class="sidebar-title">担当</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-ratio" class="sidebar-section" open><summary><span class="sidebar-title">比率</span></summary><div class="sidebar-body"></div></details>
     </div>
     <div id="sidebar-footer" class="sidebar-footer muted"></div>
@@ -78,16 +78,16 @@
     </div>
     <div id="filters" class="filters">
       <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
+      <details id="filter-bucket" class="menu">
+        <summary>バケット</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
+      </details>
       <details id="filter-label" class="menu">
         <summary>ラベル</summary>
         <div class="menu-body picker">
           <input id="filter-label-input" placeholder="ラベルを絞り込む" aria-label="ラベルを絞り込む" autocomplete="off">
           <ul class="picker-list"></ul>
         </div>
-      </details>
-      <details id="filter-bucket" class="menu">
-        <summary>バケット</summary>
-        <div class="menu-body"><ul class="menu-list"></ul></div>
       </details>
       <details id="filter-assignee" class="menu">
         <summary><span class="sidebar-title">担当</span></summary>

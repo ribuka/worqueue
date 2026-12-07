@@ -60,7 +60,7 @@ def test_the_sidebar_lists_its_sections_at_the_left_of_the_content(page: Page, s
     open_page(page, server)
 
     titles = page.locator("#sidebar .sidebar-section > summary .sidebar-title")
-    expect(titles).to_have_text(["指摘", "バケット", "担当", "ラベル", "比率"])
+    expect(titles).to_have_text(["指摘", "バケット", "ラベル", "担当", "比率"])
     sidebar = page.locator("#sidebar").bounding_box()
     queue = page.locator("#queue").bounding_box()
     assert sidebar is not None
