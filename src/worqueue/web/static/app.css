@@ -1009,6 +1009,13 @@ details.task-menu > .menu-body {
   overflow-y: hidden;
 }
 
+/* The bucket field sits in the right column of the forms: its popup opens to the left, inside the panel. */
+#edit-bucket-menu > .menu-body,
+#note-edit-bucket-menu > .menu-body {
+  left: auto;
+  right: 0;
+}
+
 .chip-scroll .labels,
 .chip-scroll .dependencies {
   flex-wrap: nowrap;
