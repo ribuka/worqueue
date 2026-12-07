@@ -49,6 +49,7 @@ import { createLinksView } from "./linksview.js";
 import { closeMenusOutside } from "./menu.js";
 import { createNoteDetail } from "./notedetail.js";
 import { createNotesView } from "./notes.js";
+import { createPanelWidth } from "./panelwidth.js";
 import { renderQueue } from "./queue.js";
 import { watchServerStatus } from "./serverstatus.js";
 import { createSettings } from "./settings.js";
@@ -566,6 +567,7 @@ function onHashChange() {
 }
 
 const detail = createDetail(run, showError);
+createPanelWidth(document.getElementById("detail-resize"));
 const noteDetail = createNoteDetail({
   run,
   showError,

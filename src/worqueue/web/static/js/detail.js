@@ -518,9 +518,10 @@ export function createDetail(run, showError) {
     }),
   );
   field("detail-collapse").addEventListener("click", fold.collapse);
-  // A dialog over the page (the confirmation, the table, the image viewer) and the body's menu are the panel's own.
+  // A dialog over the page (the confirmation, the table, the image viewer), the body's menu, and the handle of the
+  // panel's width are the panel's own.
   fold.collapseOnClickOutside({
-    keeps: (target) => target.closest("dialog, #body-menu") !== null,
+    keeps: (target) => target.closest("dialog, #body-menu, #detail-resize") !== null,
     requests: () => requests,
   });
   field("detail-close").addEventListener("click", closeAfterAsking);

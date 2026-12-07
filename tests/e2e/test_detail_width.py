@@ -1,0 +1,124 @@
+"""E2E tests of the width of the detail panel: dragged by the handle at its left edge, kept across loads.
+
+Drags are Playwright's synthetic mouse operations; the widths are of the panel's content (--detail-width).
+"""
+
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from worqueue.store.ops import NewTask, add_task
+
+pytestmark = pytest.mark.e2e
+
+# The default width, the narrowest, and the share of the window's width that is the widest.
+DEFAULT = 420
+MIN_WIDTH = 360
+MAX_SHARE = 0.6
+
+
+@pytest.fixture(autouse=True)
+def task(data: Path, now: datetime) -> None:
+    """Create 1."""
+    add_task(data, NewTask(title="一つ目", kind="implement"), now)
+
+
+def open_task(page: Page, server: str) -> None:
+    """Open the page and task 1 in the panel."""
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    expect(page.locator("#detail")).to_be_visible()
+
+
+def width(page: Page) -> float:
+    """Return the width of the panel's content."""
+    return page.locator("#detail").evaluate("node => parseFloat(getComputedStyle(node).width)")
+
+
+def drag_by(page: Page, dx: float) -> None:
+    """Drag the handle sideways by ``dx`` CSS pixels (negative: to the left)."""
+    handle = page.locator("#detail-resize").bounding_box()
+    assert handle is not None
+    x = handle["x"] + handle["width"] / 2
+    y = handle["y"] + handle["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y, steps=5)
+    page.mouse.up()
+
+
+def test_the_handle_sits_on_the_left_edge_of_the_panel_shown(page: Page, server: str) -> None:
+    """The handle is over the panel's left edge while the panel is shown, and hidden while it is folded or closed."""
+    open_task(page, server)
+    handle = page.locator("#detail-resize")
+    expect(handle).to_be_visible()
+    edge = page.locator("#detail").bounding_box()
+    box = handle.bounding_box()
+    assert edge is not None
+    assert box is not None
+    assert box["x"] < edge["x"] < box["x"] + box["width"]
+    expect(handle).to_have_attribute("aria-valuenow", str(DEFAULT))
+
+    page.click("#detail-collapse")
+    expect(handle).to_be_hidden()
+    page.click("#detail-expand")
+    expect(handle).to_be_visible()
+    page.click("#detail-close")
+    expect(handle).to_be_hidden()
+
+
+def test_a_drag_widens_the_panel_and_the_width_is_kept_across_loads(page: Page, server: str) -> None:
+    """Dragging the edge left widens the panel (and the room the list makes for it) without folding it."""
+    open_task(page, server)
+    padding = page.locator("main.layout").evaluate("node => parseFloat(getComputedStyle(node).paddingRight)")
+
+    drag_by(page, -100)
+
+    assert width(page) == pytest.approx(DEFAULT + 100, abs=1)
+    after = page.locator("main.layout").evaluate("node => parseFloat(getComputedStyle(node).paddingRight)")
+    assert after == pytest.approx(padding + 100, abs=1)
+    page.wait_for_timeout(200)  # a fold would have run by now
+    expect(page.locator("#detail")).to_be_visible()
+
+    open_task(page, server)
+    assert width(page) == pytest.approx(DEFAULT + 100, abs=1)
+
+
+def test_the_width_stays_between_the_narrowest_and_a_share_of_the_window(page: Page, server: str) -> None:
+    """The panel is never narrower than 360px nor wider than 60% of the window."""
+    open_task(page, server)
+    window = page.evaluate("window.innerWidth")
+
+    drag_by(page, 200)
+    assert width(page) == MIN_WIDTH
+
+    drag_by(page, -window)
+    assert width(page) == round(window * MAX_SHARE)
+    expect(page.locator("#detail-resize")).to_have_attribute("aria-valuemax", str(round(window * MAX_SHARE)))
+
+
+def test_a_double_click_puts_back_the_default_width(page: Page, server: str) -> None:
+    """A double click on the handle puts back 420px and forgets the width chosen."""
+    open_task(page, server)
+    drag_by(page, -80)
+
+    page.locator("#detail-resize").dblclick()
+
+    assert width(page) == DEFAULT
+    open_task(page, server)
+    assert width(page) == DEFAULT
+
+
+def test_the_arrow_keys_move_the_edge(page: Page, server: str) -> None:
+    """← widens the panel by 16px and → narrows it, from the handle focused."""
+    open_task(page, server)
+    page.locator("#detail-resize").focus()
+
+    page.keyboard.press("ArrowLeft")
+    assert width(page) == DEFAULT + 16
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    assert width(page) == DEFAULT - 16
+    expect(page.locator("#detail-resize")).to_have_attribute("aria-valuenow", str(DEFAULT - 16))

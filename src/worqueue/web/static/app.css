@@ -1179,6 +1179,43 @@ details.task-menu > .menu-body {
    leaving their widths as they are; the list and the graph make room for it instead (below), as the right end of a
    row holds its chips and its ⋯ menu, and the graph is wide. Its z-index is above the cards (an open ⋯ menu lifts
    its card to 1) and below the filter popups (the .menu-body's 10) and the top bar (20). */
+/* The handle of the width of the task's detail panel (panelwidth.js): a strip over its left edge, shown with the panel,
+   that draws a line on hover, focus, and drag. */
+.detail-resize {
+  position: fixed;
+  top: var(--detail-top);
+  right: calc(16px + var(--detail-width) + 2 * var(--space-3) + 2 * 1px - var(--space-1));
+  bottom: 16px;
+  z-index: 6;
+  width: var(--space-2);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.detail[hidden] + .detail-resize {
+  display: none;
+}
+
+.detail-resize::after {
+  content: "";
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: var(--radius-full);
+}
+
+.detail-resize:hover::after,
+.detail-resize:focus-visible::after,
+.detail-resize[data-dragging]::after {
+  background: var(--accent);
+}
+
+.detail-resize:focus-visible {
+  outline: none;
+}
+
 .detail {
   position: fixed;
   top: var(--detail-top);
