@@ -18,16 +18,20 @@ export function createPanelFold(panel, { collapseButton, expandButton, unsaved =
   // Where the panel was scrolled when folded, put back when it is shown again (a hidden element may lose it).
   let foldedScroll = 0;
 
-  // Keeps whether the panel is folded; #detail-expand can be pressed only while it is, and is marked while what it
-  // shows again holds something unsaved.
-  function setCollapsed(value) {
-    collapsed = value;
-    expandButton.disabled = !value;
-    const marked = value && unsaved();
+  // Marks #detail-expand while the panel is folded and what it shows again holds something unsaved.
+  function markUnsaved() {
+    const marked = collapsed && unsaved();
     expandButton.toggleAttribute("data-unsaved", marked);
     const name = marked ? EXPAND_UNSAVED_NAME : EXPAND_NAME;
     expandButton.setAttribute("aria-label", name);
     expandButton.title = name;
+  }
+
+  // Keeps whether the panel is folded; #detail-expand can be pressed only while it is (see markUnsaved).
+  function setCollapsed(value) {
+    collapsed = value;
+    expandButton.disabled = !value;
+    markUnsaved();
   }
 
   // Shows the folded panel again where it was scrolled; does nothing unless folded.
@@ -47,9 +51,11 @@ export function createPanelFold(panel, { collapseButton, expandButton, unsaved =
   }
 
   return {
-    // Shows the panel (after it was filled), unless it is folded.
+    // Shows the panel (after it was filled), unless it is folded; a folded one filled again (after a save, say) marks
+    // #detail-expand again by what it holds now.
     show() {
       panel.hidden = collapsed;
+      if (collapsed) markUnsaved();
     },
     // Puts the panel at its top, also where it is shown again at when folded.
     toTop() {

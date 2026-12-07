@@ -39,15 +39,18 @@ const clamped = (width) => Math.min(Math.max(width, MIN_WIDTH), maxWidth());
 // Wires `handle` (a `role="separator"` element at the panel's left edge) and applies the width kept, if any.
 export function createPanelWidth(handle) {
   const root = document.documentElement;
-  // The width chosen (null: the default of the CSS), applied within the window as it is now.
-  let chosen = keptWidth();
-
   // Returns the width the panels have now.
   const current = () => Number.parseFloat(getComputedStyle(root).getPropertyValue("--detail-width"));
+  // The default width, of the CSS (read before any width is applied).
+  const byDefault = current();
+  // The width chosen (null: the default), applied within the window as it is now.
+  let chosen = keptWidth();
 
+  // Applies the width chosen (or the default) within the window; the default within it is left to the CSS.
   function apply() {
-    if (chosen === null) root.style.removeProperty("--detail-width");
-    else root.style.setProperty("--detail-width", `${clamped(chosen)}px`);
+    const width = clamped(chosen ?? byDefault);
+    if (chosen === null && width === byDefault) root.style.removeProperty("--detail-width");
+    else root.style.setProperty("--detail-width", `${width}px`);
     handle.setAttribute("aria-valuemin", String(MIN_WIDTH));
     handle.setAttribute("aria-valuemax", String(maxWidth()));
     handle.setAttribute("aria-valuenow", String(Math.round(current())));

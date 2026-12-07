@@ -122,3 +122,21 @@ def test_the_arrow_keys_move_the_edge(page: Page, server: str) -> None:
     page.keyboard.press("ArrowRight")
     assert width(page) == DEFAULT - 16
     expect(page.locator("#detail-resize")).to_have_attribute("aria-valuenow", str(DEFAULT - 16))
+
+
+def test_the_default_width_is_kept_within_a_narrow_window(page: Page, server: str) -> None:
+    """Without a width chosen, a narrow window narrows the panel to 60% of it; widening it puts back 420px."""
+    page.set_viewport_size({"width": 640, "height": 720})
+    open_task(page, server)
+    assert width(page) == round(640 * MAX_SHARE)
+    expect(page.locator("#detail-resize")).to_have_attribute("aria-valuenow", str(round(640 * MAX_SHARE)))
+
+    page.set_viewport_size({"width": 1280, "height": 720})
+    expect(page.locator("#detail-resize")).to_have_attribute("aria-valuenow", str(DEFAULT))
+    assert width(page) == DEFAULT
+
+    drag_by(page, -100)
+    page.set_viewport_size({"width": 640, "height": 720})
+    expect(page.locator("#detail-resize")).to_have_attribute("aria-valuenow", str(round(640 * MAX_SHARE)))
+    page.locator("#detail-resize").dblclick()
+    assert width(page) == round(640 * MAX_SHARE)

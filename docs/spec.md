@@ -914,10 +914,10 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - 幅を変える（2026-12-08 決定。ユーザーの要望。`js/panelwidth.js` の `createPanelWidth`）：タスクの詳細パネルの左の縁のつまみ（`<div id="detail-resize" class="detail-resize" role="separator" aria-orientation="vertical" aria-label="詳細パネルの幅" tabindex="0">`。`#detail` のすぐ後ろ）をドラッグすると、`--detail-width` を変える。
     - 理由：本文の長いタスクを広く読みたいときと、一覧を広く見たいときがある（ユーザーの要望）。
     - つまみ：`position: fixed` の幅 8px の帯を、パネルの左の縁の上に置く（`top: var(--detail-top)`・`bottom: 16px`・`right` は `--detail-width` から計算・`z-index: 6`・`cursor: col-resize`）。パネルを出していないとき（`.detail[hidden] + .detail-resize`）は隠す。hover・フォーカス・ドラッグ中（`data-dragging`）に、縦の線（2px・`--accent`）を出す。`title` は `ドラッグで幅を変える（ダブルクリックで元の幅）`。
-    - 幅は最小 360px、最大は画面の幅の 60%（`window.innerWidth * 0.6` を丸めた値。360px より狭くはしない）。`aria-valuenow`・`aria-valuemin`・`aria-valuemax` に今の幅と範囲を書く。
+    - 幅は最小 360px、最大は画面の幅の 60%（`window.innerWidth * 0.6` を丸めた値。360px より狭くはしない）。幅を選んでいないときの既定の 420px にも上限をかける（画面が 700px より狭いと、420px より狭くなる）。`aria-valuenow`・`aria-valuemin`・`aria-valuemax` に今の幅と範囲を書く。
     - ドラッグ：`pointerdown` で `setPointerCapture`（文字の選択を止める）、押した位置からの横の移動の分だけ幅を変える（左へ動かすと広がる）。放したとき（`lostpointercapture`）に覚える。
     - ダブルクリック：既定の 420px（`:root` の値）に戻し、覚えた幅を消す。キーボード：つまみにフォーカスして `←` で 16px 広げ、`→` で 16px 狭める（そのたびに覚える）。
-    - 覚え方：`localStorage` の `worqueue.detailWidth` に幅（px の整数）。読み書きは `try`/`catch` で包み、失敗しても動く（覚えないだけ）。読み込んだときと、ウィンドウの大きさが変わったとき（`resize`）に、覚えた幅を今の範囲に収めて `document.documentElement` の `--detail-width` に書く。
+    - 覚え方：`localStorage` の `worqueue.detailWidth` に幅（px の整数）。読み書きは `try`/`catch` で包み、失敗しても動く（覚えないだけ）。読み込んだときと、ウィンドウの大きさが変わったとき（`resize`）に、覚えた幅（無ければ既定の幅）を今の範囲に収めて `document.documentElement` の `--detail-width` に書く（既定の幅が範囲に収まっていれば書かず、CSS の値のまま）。
     - 一覧・図・リンクの見方の `.layout` の `padding-right` は `--detail-width` から計算するので、パネルの幅に合わせて空きも変わる。かんばんは列の上にかぶさる幅が変わる（広げるほど右の列が隠れるが、使う人が決めることなので受け入れる）。
     - メモの詳細パネルにはつまみを置かないが、同じ `--detail-width` なので同じ幅になる（自動の判断）。
     - つまみの上のクリックとドラッグでは、外のクリックで畳まない（下の「畳む・開き直す」の「外のクリックで畳む」）。
@@ -966,7 +966,7 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
     - メモの詳細パネルは外のクリックで畳まない（自動の判断。要望はタスクの詳細パネル）。
   - 未保存の変更の印（2026-12-08 決定。ユーザーの要望）：畳んだパネルに未保存の変更（`unsavedFields()` が空でない。下書きはいつも）があれば、`#detail-expand` に `data-unsaved` を付け、地を薄い黄色（`--unsaved-bg`・枠は `--unsaved-border`。どちらも `light-dark()` で両方の配色）、`aria-label` と `title` を `詳細パネルを開く（未保存の変更があります）` にする。畳んだ状態を解くと（開き直す・開く操作・`close()`）外す。畳み方（`畳む`・外のクリック）を問わず、メモの詳細パネルでも同じ。
     - 理由：外のクリックで編集中のパネルが隠れると、書きかけを忘れやすい（ユーザーの判断）。
-    - 畳んだときに決める。畳んでいる間は入力できないので、変わらない。
+    - 畳んだときと、畳んだまま中身を読み直したとき（`show()`。`保存`・`作成` の応答を待つ間に畳み、その後に読み直したときなど）に決める。理由：畳んでいる間は入力できないが、待っていた保存が済むと未保存の変更が無くなる（クロスレビューの指摘）。
   - 作り：`js/panelfold.js` の `createPanelFold(panel, {collapseButton, expandButton, unsaved})` が畳んでいるか（`collapsed`）と覚えたスクロールの位置を持ち、`collapse()`・`expand()`・`unfold()`・`close()`・`collapseOnClickOutside({keeps, requests})` を返す（2026-12-05 決定。Issue #124。メモの詳細パネルと共有するため。`unsaved` と `collapseOnClickOutside` は 2026-12-08 決定）。`#detail-collapse` の `click` は `detail.js` の中で、`#detail-expand` の `click` は `js/app.js` で `detail.expand()` につなぐ（`#add-button` と同じ）。`#detail-expand` の `disabled` は、畳んだ状態が変わるところ（畳む・開き直す・`close()`・開く操作で解くとき）で `panelfold.js` が書く。`close()` は、そのパネルが畳んでいなければ `disabled` を変えない（もう片方のパネルが畳んでいることがあるため）。
 - 閲覧モード（`#detail-view`）：
   - 項目（`<dl id="detail-fields">`）：`状態`（`status-<状態>` の色。開いているタスクは値のまま、`done` は `✓ done（完了）`、`canceled` は `⊘ canceled（中止）`。2026-11-29 決定。Issue #29）・`種別`（`管理`・`実装`）・`バケット`（名前。無ければ `None`。2026-12-04 決定。Issue #109）・`担当`・`期限`（無ければ `なし`）・`依存先`（`GET /api/tasks/{id}` の `dependencies` から `#<ID> <タイトル>`（ファイルの無いものは `#<ID>（ファイルなし）`）を `, ` でつなぐ。無ければ `なし`。2026-11-29 決定。Issue #27）・`ラベル`（チップ。押すとそのラベルのパネル。下の「Web UI の設定の画面」。無ければ `なし`）・`リンク`（下の「詳細パネルのリンク」。2026-11-29 決定。Issue #30）・`メモ`（下の「詳細パネルのメモ」。2026-12-05 決定。Issue #124）。

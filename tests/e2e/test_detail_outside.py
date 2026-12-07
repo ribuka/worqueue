@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from worqueue.store.ops import NewTask, add_task
 
@@ -158,3 +158,31 @@ def test_a_click_inside_the_panel_keeps_it(page: Page, server: str) -> None:
 
     page.wait_for_timeout(200)
     expect(page.locator("#detail")).to_be_visible()
+
+
+@pytest.mark.usefixtures("tasks")
+def test_a_save_answered_while_folded_takes_the_mark_away(page: Page, server: str) -> None:
+    """Folded while 保存 waits for its answer, the panel is marked; once saved, the mark goes (nothing is unsaved)."""
+    held: list[Route] = []
+
+    def hold_the_save(route: Route) -> None:
+        if route.request.method == "PATCH":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/tasks/1", hold_the_save)
+    open_task(page, server, 1)
+    page.click("#detail-edit")
+    page.fill("#edit-title", "直した")
+    with page.expect_request(lambda request: request.method == "PATCH"):
+        page.click("#edit-save")
+
+    page.click("#filter-search")
+    expect_folded(page, unsaved=True)
+    held[0].continue_()
+
+    expect(page.locator("#detail-expand")).not_to_have_attribute("data-unsaved", "")
+    expect(page.locator("#detail-expand")).to_have_attribute("aria-label", EXPAND)
+    page.click("#detail-expand")
+    expect(page.locator("#detail-title")).to_have_text("直した #1")
