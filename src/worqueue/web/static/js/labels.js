@@ -162,8 +162,8 @@ function checkItem(name, shown, count, checked, onToggle) {
   return li;
 }
 
-// Returns the row that creates the label `name`.
-function createItem(name, create) {
+// Returns the row of a picker that makes `name` (a label, or the bucket of an edit form) by `create()`.
+export function createItem(name, create) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "picker-create";

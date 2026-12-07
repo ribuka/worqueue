@@ -1,6 +1,6 @@
 // Shows the links of a task or a label: to read (each after an icon of its kind; a web link as a link to a new tab,
-// a local one with icon buttons that ask the server to open it), in a list of one line a link or in a row (the
-// filter bar's label links), and a task's to edit as rows of a location and a name.
+// a local one with icon buttons that ask the server to open it) in a list of one line a link, and a task's to edit as
+// rows of a location and a name.
 
 import { lineIcon } from "./svg.js";
 
@@ -74,25 +74,6 @@ export function showLinks(list, links, onOpen, onRemove = null) {
       return item;
     }),
   );
-}
-
-// Returns the links ([{url, title}]) to show in a row, each after the icon of its kind: a web link as a link to a
-// new tab, a local one as a button of its name (its location without one) that calls `onOpen(index, "open")`,
-// followed by a small フォルダ button that calls `onOpen(index, "folder")`.
-export function inlineLinks(links, onOpen) {
-  return links.map((link, index) => {
-    const item = document.createElement("span");
-    item.className = "inline-link";
-    item.append(kindIcon(linkKind(link.url)));
-    if (isWebLink(link.url)) {
-      item.append(webAnchor(link));
-      return item;
-    }
-    const open = button("link-open", link.title ?? link.url, () => onOpen(index, "open"));
-    open.title = link.url;
-    item.append(open, button("link-folder", "フォルダ", () => onOpen(index, "folder")));
-    return item;
-  });
 }
 
 // Returns the link to a new tab of a web link, showing its name (its location without one), with its full text

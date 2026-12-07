@@ -60,7 +60,7 @@ def test_the_sidebar_lists_its_sections_at_the_left_of_the_content(page: Page, s
     open_page(page, server)
 
     titles = page.locator("#sidebar .sidebar-section > summary .sidebar-title")
-    expect(titles).to_have_text(["指摘", "バケット", "担当", "ラベル", "比率"])
+    expect(titles).to_have_text(["指摘", "バケット", "ラベル", "担当", "比率"])
     sidebar = page.locator("#sidebar").bounding_box()
     queue = page.locator("#queue").bounding_box()
     assert sidebar is not None
@@ -76,7 +76,7 @@ def test_the_assignees_count_the_whole_queue_with_me_first(page: Page, server: s
     rows = page.locator("#sidebar-assignee .sidebar-row")
     expect(rows.locator(".sidebar-name")).to_have_text(["自分", "佐藤", "田中"])
     expect(rows.locator(".sidebar-stats")).to_have_text(
-        ["3 · doing 1 · 指摘 1", "1 · doing 0 · 指摘 0", "1 · doing 1 · 指摘 0"]
+        ["3 件 · doing 1 · 指摘 1", "1 件", "1 件 · doing 1"]
     )
 
 
@@ -121,14 +121,21 @@ def test_the_buckets_count_the_whole_queue_with_none_last(page: Page, server: st
     """Each bucket of the open tasks shows its open, doing, and suggested tasks, even while the list is filtered.
 
     The names come in the order of sort(), then None for the tasks without one; a closed task's bucket is not listed.
+    The counts are on a line below the name, without the ones that are 0.
     """
     open_page(page, f"{server}#?assignee=佐藤")
 
     rows = page.locator("#sidebar-bucket .sidebar-row")
     expect(rows.locator(".sidebar-name")).to_have_text(["案件A", "案件B", "None"])
     expect(rows.locator(".sidebar-stats")).to_have_text(
-        ["2 · doing 1 · 指摘 0", "1 · doing 0 · 指摘 0", "1 · doing 0 · 指摘 1"]
+        ["2 件 · doing 1", "1 件", "1 件 · 指摘 1"]
     )
+    name = rows.first.locator(".sidebar-name").bounding_box()
+    stats = rows.first.locator(".sidebar-stats").bounding_box()
+    assert name is not None
+    assert stats is not None
+    assert stats["y"] >= name["y"] + name["height"]
+    assert stats["x"] == name["x"]
     for index in range(3):
         expect(rows.nth(index)).to_have_attribute("aria-pressed", "false")
 

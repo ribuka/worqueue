@@ -1,11 +1,10 @@
 // Keeps the filter of the list, the board, and the links: reads and writes it with the view in the URL's hash
-// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar with the links of its bucket and its label.
+// (`#<view>?<query>`), tells which tasks match it, and draws the filter bar.
 // The graph keeps the filter in its hash without narrowing by it; the settings keep no filter, only the editor (of a
 // label or a bucket) open. The
 // notes keep a filter of their own (the notes' filter) and the note open, in the hash as the others keep theirs.
 
-import { createLabelPicker, labelChip } from "./labels.js";
-import { inlineLinks } from "./links.js";
+import { createLabelPicker } from "./labels.js";
 import { kindLabel } from "./queue.js";
 import { CLOSED_STATUSES, OPEN_STATUSES, statusText } from "./status.js";
 
@@ -399,36 +398,4 @@ export function menuItem(menu, pressed, contents, className, onClick) {
   const li = document.createElement("li");
   li.append(button);
   return li;
-}
-
-// Draws the links of the filter's label below the filter bar in `root`: `<chip> のリンク:` and the links in a row
-// (see inlineLinks), when the filter has exactly one label and `labels` (from GET /api/labels) gives it links;
-// otherwise hides `root`. `onOpen(name, index, action)` opens a local link.
-export function drawLabelLinks(root, filter, labels, onOpen) {
-  const name = filter.labels.length === 1 ? filter.labels[0] : null;
-  const links = labels.find((label) => label.name === name)?.links ?? [];
-  drawBarLinks(root, links, () => labelChip(name), (index, action) => onOpen(name, index, action));
-}
-
-// Draws the links of the filter's bucket below the filter bar in `root`: `<name> のリンク:` and the links in a row (see
-// inlineLinks), when the filter has a bucket by its name (not NO_BUCKET) and `buckets` (from GET /api/buckets) gives
-// it links; otherwise hides `root`. `onOpen(name, index, action)` opens a local link.
-export function drawBucketLinks(root, filter, buckets, onOpen) {
-  const name = filter.bucket === NO_BUCKET ? null : filter.bucket;
-  const links = buckets.find((bucket) => bucket.name === name)?.links ?? [];
-  drawBarLinks(root, links, () => name, (index, action) => onOpen(name, index, action));
-}
-
-// Draws `links` below the filter bar in `root`: `<name> のリンク:` (`name()` gives the name's node) and the links in a
-// row (see inlineLinks), each local one opened with `onOpen(index, action)`; hides `root` without a link.
-function drawBarLinks(root, links, name, onOpen) {
-  root.hidden = links.length === 0;
-  if (links.length === 0) {
-    root.replaceChildren();
-    return;
-  }
-  const head = document.createElement("span");
-  head.className = "label-links-head";
-  head.append(name(), " のリンク:");
-  root.replaceChildren(head, ...inlineLinks(links, onOpen));
 }

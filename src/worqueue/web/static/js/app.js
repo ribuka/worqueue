@@ -27,8 +27,6 @@ import { createDetail } from "./detail.js";
 import {
   bucketsOf,
   createFilterBar,
-  drawBucketLinks,
-  drawLabelLinks,
   hashOf,
   isClosedFilter,
   isFiltered,
@@ -51,6 +49,7 @@ import { createLinksView } from "./linksview.js";
 import { closeMenusOutside } from "./menu.js";
 import { createNoteDetail } from "./notedetail.js";
 import { createNotesView } from "./notes.js";
+import { createPanelWidth } from "./panelwidth.js";
 import { renderQueue } from "./queue.js";
 import { watchServerStatus } from "./serverstatus.js";
 import { createSettings } from "./settings.js";
@@ -161,14 +160,10 @@ function statusCounts() {
   return counts;
 }
 
-// Draws the filter bar, with the buckets and the assignees of the queue to choose from, and the links of its bucket and
-// its label below it (not on the links, whose Bucket related and Label related have them).
+// Draws the filter bar, with the buckets and the assignees of the queue to choose from.
 function drawFilters() {
   const assignees = [...new Set(queue.tasks.map((task) => task.assignee))];
   filterBar.render(filter, { labels, buckets: bucketsOf(queue.tasks), assignees, counts: statusCounts() });
-  const linked = view === "links" ? NO_FILTER : viewFilter();
-  drawBucketLinks(document.getElementById("bucket-links"), linked, buckets, openBucketLinkOf);
-  drawLabelLinks(document.getElementById("label-links"), linked, labels, openLink);
 }
 
 // Opens a local link of a task with the version of its file as drawn; nothing is written, so the page is not read
@@ -572,6 +567,7 @@ function onHashChange() {
 }
 
 const detail = createDetail(run, showError);
+createPanelWidth(document.getElementById("detail-resize"));
 const noteDetail = createNoteDetail({
   run,
   showError,

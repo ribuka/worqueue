@@ -37,8 +37,8 @@
     <div class="sidebar-sections">
       <details id="sidebar-suggest" class="sidebar-section" open><summary><span class="sidebar-title">指摘</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-bucket" class="sidebar-section" open><summary><span class="sidebar-title">バケット</span></summary><div class="sidebar-body"></div></details>
-      <details id="sidebar-assignee" class="sidebar-section" open><summary><span class="sidebar-title">担当</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-label" class="sidebar-section" open><summary><span class="sidebar-title">ラベル</span></summary><div class="sidebar-body"></div></details>
+      <details id="sidebar-assignee" class="sidebar-section" open><summary><span class="sidebar-title">担当</span></summary><div class="sidebar-body"></div></details>
       <details id="sidebar-ratio" class="sidebar-section" open><summary><span class="sidebar-title">比率</span></summary><div class="sidebar-body"></div></details>
     </div>
     <div id="sidebar-footer" class="sidebar-footer muted"></div>
@@ -78,16 +78,16 @@
     </div>
     <div id="filters" class="filters">
       <input id="filter-search" type="search" placeholder="タイトルで絞り込む" aria-label="タイトルで絞り込む">
+      <details id="filter-bucket" class="menu">
+        <summary>バケット</summary>
+        <div class="menu-body"><ul class="menu-list"></ul></div>
+      </details>
       <details id="filter-label" class="menu">
         <summary>ラベル</summary>
         <div class="menu-body picker">
           <input id="filter-label-input" placeholder="ラベルを絞り込む" aria-label="ラベルを絞り込む" autocomplete="off">
           <ul class="picker-list"></ul>
         </div>
-      </details>
-      <details id="filter-bucket" class="menu">
-        <summary>バケット</summary>
-        <div class="menu-body"><ul class="menu-list"></ul></div>
       </details>
       <details id="filter-assignee" class="menu">
         <summary><span class="sidebar-title">担当</span></summary>
@@ -114,8 +114,6 @@
       </svg>
     </button>
   </div>
-  <div id="bucket-links" class="label-links" hidden></div>
-  <div id="label-links" class="label-links" hidden></div>
   <div id="error" class="error" role="alert" hidden></div>
 
   <main class="layout">
@@ -270,8 +268,19 @@
             <option value="manage">管理</option>
           </select>
         </label>
-        <label>バケット <input id="edit-bucket" list="bucket-options" autocomplete="off"></label>
-        <datalist id="bucket-options"></datalist>
+        <div class="chip-field">
+          <span>バケット</span>
+          <div class="chip-row">
+            <details id="edit-bucket-menu" class="menu">
+              <summary id="edit-bucket">バケットを編集</summary>
+              <div class="menu-body picker">
+                <input id="edit-bucket-input" placeholder="バケットを絞り込む・作る" aria-label="バケットを絞り込む・作る" autocomplete="off">
+                <ul class="picker-list"></ul>
+              </div>
+            </details>
+            <span id="edit-bucket-chips" class="chip-scroll"></span>
+          </div>
+        </div>
         <label>担当 <input id="edit-assignee" required></label>
         <label>期限 <input id="edit-due" type="date"></label>
         <div class="wide chip-field">
@@ -336,6 +345,7 @@
         <button id="reopen" type="button" class="btn" hidden>開き直す</button>
       </div>
     </aside>
+    <div id="detail-resize" class="detail-resize" role="separator" aria-orientation="vertical" aria-label="詳細パネルの幅" title="ドラッグで幅を変える（ダブルクリックで元の幅）" tabindex="0"></div>
 
     <aside id="note-detail" class="detail" hidden>
       <div class="detail-head">
@@ -378,8 +388,19 @@
       <form id="note-form" class="fields" hidden>
         <label class="wide">タイトル <input id="note-edit-title" placeholder="空なら作成の時刻"></label>
         <label>日付 <input id="note-edit-date" type="date" required></label>
-        <label>バケット <input id="note-edit-bucket" list="note-bucket-options" autocomplete="off"></label>
-        <datalist id="note-bucket-options"></datalist>
+        <div class="chip-field">
+          <span>バケット</span>
+          <div class="chip-row">
+            <details id="note-edit-bucket-menu" class="menu">
+              <summary id="note-edit-bucket">バケットを編集</summary>
+              <div class="menu-body picker">
+                <input id="note-edit-bucket-input" placeholder="バケットを絞り込む・作る" aria-label="バケットを絞り込む・作る" autocomplete="off">
+                <ul class="picker-list"></ul>
+              </div>
+            </details>
+            <span id="note-edit-bucket-chips" class="chip-scroll"></span>
+          </div>
+        </div>
         <div class="wide chip-field">
           <span>人</span>
           <div class="chip-row">

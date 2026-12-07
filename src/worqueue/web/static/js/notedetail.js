@@ -11,7 +11,7 @@ import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createBusy } from "./busy.js";
 import { confirmAction } from "./confirm.js";
 import { changedFields, toggleTaskBox } from "./detail.js";
-import { createBucketOptions, createDependencyField, createLabelField } from "./editfields.js";
+import { createBucketField, createDependencyField, createLabelField } from "./editfields.js";
 import { NO_BUCKET, NO_NOTE_FILTER } from "./filter.js";
 import { showImagesOnClick } from "./images.js";
 import { labelChips } from "./labels.js";
@@ -73,6 +73,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   const fold = createPanelFold(panel, {
     collapseButton: field("note-collapse"),
     expandButton: field("detail-expand"),
+    unsaved: () => unsavedFields().length > 0,
   });
   const people = createPeopleField(
     field("note-edit-person"),
@@ -97,7 +98,12 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     label: "note-edit-body-label",
     showError,
   });
-  const bucketOptions = createBucketOptions(field("note-bucket-options"), showError);
+  const bucketField = createBucketField(
+    field("note-edit-bucket-menu"),
+    field("note-edit-bucket-chips"),
+    showError,
+    drawSave,
+  );
 
   // Keeps the note shown (null for a draft or none) and tells app.js when it changes.
   function setCurrent(next) {
@@ -193,7 +199,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   function fillForm(values, noteTasks) {
     field("note-edit-title").value = values.title;
     field("note-edit-date").value = values.date;
-    field("note-edit-bucket").value = values.bucket ?? "";
+    bucketField.reset(values.bucket);
     people.reset(values.people);
     labels.reset(values.labels);
     tasks.reset(noteTasks, null);
@@ -204,12 +210,9 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   }
 
   // Shows the note to read ("view"), its edit form ("edit"), or the draft of a new note ("draft": the edit form, sent
-  // by 作成). The form reads the buckets and the people it offers each time it is shown.
+  // by 作成). The form reads the people it offers each time it is shown.
   function setMode(mode) {
-    if (mode !== "view") {
-      bucketOptions.load();
-      peopleOptions.load();
-    }
+    if (mode !== "view") peopleOptions.load();
     field("note-view").hidden = mode !== "view";
     field("note-edit").hidden = mode !== "view";
     field("note-form").hidden = mode === "view";
@@ -231,7 +234,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
       title: field("note-edit-title").value,
       date: field("note-edit-date").value,
       people: people.selected(),
-      bucket: field("note-edit-bucket").value.trim() || null,
+      bucket: bucketField.selected(),
       labels: labels.selected(),
       tasks: tasks.selected().map((task) => task.id),
       links: links.values(),

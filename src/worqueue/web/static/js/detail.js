@@ -1,23 +1,22 @@
 // Shows one task in the side panel, first to read (its fields, and its body and history as HTML) and on 編集 as
-// a form; sends its edits (its dependencies and labels picked in popups, its links as rows), history entries, and
-// its closing (done or canceled) and reopening, and asks the server to open its local links and those of its labels
+// a form; sends its edits (its bucket, dependencies, and labels picked in popups, its links as rows), history entries,
+// and its closing (done or canceled) and reopening, and asks the server to open its local links and those of its labels
 // and its bucket (in their panels, linkpanel.js). Also shows the draft of a new task, empty (on 追加 of the top bar),
 // made from one (the same form, filled with its fields), or made from a note (its bucket and labels, created with the
 // note), and creates it. Lists the notes of the
-// task, each a link to the notes view. Its bucket is typed, with the buckets of GET /api/buckets offered (read on each
-// entry into the form). Tells what is typed and not saved (by whether 保存 can be pressed), and asks before discarding
+// task, each a link to the notes view. Tells what is typed and not saved (by whether 保存 can be pressed), and asks before discarding
 // it. Its writing buttons show a write in progress and tell when it succeeded (busy.js).
 // A checkbox of a task list in the body sends the body with that item checked or unchecked. The body is typed in the
 // body field (bodyfield.js). Images pasted or dropped into it are sent with the body (images.js), and an image shown is
 // opened in the image viewer when clicked. A table of the body is edited in the table dialog (bodytables.js): into the
-// body field, or saved at once when shown. Its bucket options, labels, and dependencies are fields of editfields.js.
+// body field, or saved at once when shown. Its bucket, labels, and dependencies are fields of editfields.js.
 
 import { addTask, closeTask, editTask, getTask, logTask, openLink } from "./api.js";
 import { createBodyField } from "./bodyfield.js";
 import { addTableButtons, wireBodyTables } from "./bodytables.js";
 import { createBusy } from "./busy.js";
 import { dependencyText } from "./dependencies.js";
-import { createBucketOptions, createDependencyField, createLabelField } from "./editfields.js";
+import { createBucketField, createDependencyField, createLabelField } from "./editfields.js";
 import { NO_BUCKET } from "./filter.js";
 import { showImagesOnClick } from "./images.js";
 import { createLinkPanel } from "./linkpanel.js";
@@ -114,12 +113,16 @@ export function createDetail(run, showError) {
   const field = (id) => document.getElementById(id);
   let current = null; // the task shown: {id, version, initial, dependsOn}
   let draft = null; // the draft shown instead: {basedOn, note} (each null when not made from a task or a note)
-  // The panel open (a task or a draft) is folded away by 畳む until #detail-expand, or the user opening a task or a
-  // draft, shows it again.
+  // The panel open (a task or a draft) is folded away by 畳む or a click outside it until #detail-expand, or the user
+  // opening a task or a draft, shows it again.
   const fold = createPanelFold(panel, {
     collapseButton: field("detail-collapse"),
     expandButton: field("detail-expand"),
+    unsaved: () => unsavedFields().length > 0,
   });
+  // Counts what the user asks of the panel (opening a task or a draft, closing it): a click outside the panel that
+  // asks one does not fold it away.
+  let requests = 0;
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
   // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
@@ -143,7 +146,7 @@ export function createDetail(run, showError) {
     menu: bodyMenu,
     tableButton,
   } = createBodyField({ host: field("edit-body"), bar: field("format-bar"), label: "edit-body-label", showError });
-  const bucketOptions = createBucketOptions(field("bucket-options"), showError);
+  const bucketField = createBucketField(field("edit-bucket-menu"), field("edit-bucket-chips"), showError, drawSave);
   const labelPanel = createLinkPanel("label", showError);
   const bucketPanel = createLinkPanel("bucket", showError);
 
@@ -285,7 +288,7 @@ export function createDetail(run, showError) {
     field("edit-status-closed").hidden = !closed;
     field("edit-status-closed").textContent = closed ? detailStatusText(values.status) : "";
     field("edit-kind").value = values.kind;
-    field("edit-bucket").value = values.bucket ?? "";
+    bucketField.reset(values.bucket);
     field("edit-assignee").value = values.assignee;
     field("edit-due").value = values.due ?? "";
     dependencies.reset(dependsOn, self);
@@ -299,9 +302,7 @@ export function createDetail(run, showError) {
 
   // Shows the task to read ("view"), its edit form ("edit"), or the draft of a new task ("draft": the edit form
   // without the reason, sent by 作成, and nothing of a task that does not exist yet: no 編集, このタスクをもとに作る, or history).
-  // The form reads the buckets it offers each time it is shown.
   function setMode(mode) {
-    if (mode !== "view") bucketOptions.load();
     const isDraft = mode === "draft";
     field("detail-view").hidden = mode !== "view";
     field("detail-edit").hidden = mode !== "view";
@@ -398,7 +399,7 @@ export function createDetail(run, showError) {
       title: field("edit-title").value,
       status: field("edit-status").value,
       kind: field("edit-kind").value,
-      bucket: field("edit-bucket").value.trim() || null,
+      bucket: bucketField.selected(),
       assignee: field("edit-assignee").value,
       due: field("edit-due").value || null,
       depends_on: dependencies.selected().map((dependency) => dependency.id),
@@ -448,12 +449,14 @@ export function createDetail(run, showError) {
   // again once asked (the user wants to see what they open); 編集に戻る leaves it folded. A write shown in progress
   // goes on without it once asked: what is opened takes what is typed at once.
   async function openAfterAsking(id) {
+    requests++;
     if (!(await mayDiscard())) return;
     busy.release();
     fold.unfold();
     await open(id);
   }
   async function openDraftAfterAsking(id) {
+    requests++;
     if (!(await mayDiscard())) return;
     busy.release();
     fold.unfold();
@@ -462,6 +465,7 @@ export function createDetail(run, showError) {
   // Opens an empty draft (made from `note`, see openNew) in place of what the panel shows, after asking as
   // openAfterAsking does (a draft shown is always unsaved).
   async function openNewAfterAsking(note = null) {
+    requests++;
     if (!(await mayDiscard())) return;
     busy.release();
     fold.unfold();
@@ -471,6 +475,7 @@ export function createDetail(run, showError) {
   // Closes the panel after asking when something typed would be lost; returns a Promise of whether it was closed
   // (false: 編集に戻る, which leaves the panel as it is). True at once when nothing is unsaved (or it is closed).
   async function closeAfterAsking() {
+    requests++;
     if (!(await mayDiscard())) return false;
     close();
     return true;
@@ -513,6 +518,12 @@ export function createDetail(run, showError) {
     }),
   );
   field("detail-collapse").addEventListener("click", fold.collapse);
+  // A dialog over the page (the confirmation, the table, the image viewer), the body's menu, and the handle of the
+  // panel's width are the panel's own.
+  fold.collapseOnClickOutside({
+    keeps: (target) => target.closest("dialog, #body-menu, #detail-resize") !== null,
+    requests: () => requests,
+  });
   field("detail-close").addEventListener("click", closeAfterAsking);
   field("detail-edit").addEventListener("click", () => setMode("edit"));
   field("detail-body").addEventListener("click", (event) => {

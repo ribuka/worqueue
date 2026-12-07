@@ -1,7 +1,4 @@
-"""E2E tests of the bucket in the detail panel: to read with its panel, offered from GET /api/buckets, saved if changed.
-
-The popup the browser shows for the ``<datalist>`` is not driven: a value typed in the field stands for one picked.
-"""
+"""E2E tests of the bucket in the detail panel: to read with its panel, picked from GET /api/buckets, saved if changed."""
 
 import json
 import re
@@ -61,45 +58,75 @@ def save(page: Page) -> None:
     expect(page.locator("#edit-form")).to_be_hidden()
 
 
-def options(page: Page) -> Locator:
-    """Return the options of the bucket field."""
-    return page.locator("#bucket-options option")
+def choices(page: Page) -> Locator:
+    """Return the rows of the bucket popup of the edit form that pick a bucket (not the one that makes it)."""
+    return page.locator("#edit-bucket-menu .menu-item")
+
+
+def picked(page: Page) -> Locator:
+    """Return the chip of the bucket picked in the edit form."""
+    return page.locator("#edit-bucket-chips .bucket-chip")
+
+
+def pick(page: Page, text: str) -> None:
+    """Open the bucket popup of the edit form and pick the row ``text`` (a name, or なし)."""
+    page.click("#edit-bucket")
+    page.locator("#edit-bucket-menu .menu-item").filter(has_text=re.compile(f"^{re.escape(text)}$")).click()
+    expect(page.locator("#edit-bucket-menu .menu-body")).to_be_hidden()
+
+
+def make(page: Page, name: str) -> None:
+    """Open the bucket popup of the edit form, type ``name``, and make it by Enter."""
+    page.click("#edit-bucket")
+    page.fill("#edit-bucket-input", name)
+    page.press("#edit-bucket-input", "Enter")
+    expect(page.locator("#edit-bucket-menu .menu-body")).to_be_hidden()
 
 
 @pytest.mark.usefixtures("buckets")
 def test_the_reading_mode_shows_the_bucket_after_the_kind_or_none(page: Page, server: str) -> None:
-    """バケット comes between 種別 and 担当, with the name, or None for a task without one."""
+    """バケット comes between 種別 and 担当, as a chip without ▾ (not looking like a field to change), or None."""
     open_task(page, server, 1)
     expect(page.locator("#detail-fields dt:visible")).to_have_text(
         ["状態", "種別", "バケット", "担当", "期限", "依存先", "ラベル", "リンク"]
     )
     expect(bucket_value(page)).to_have_text("案件B")
+    summary = bucket_value(page).locator("summary")
+    expect(summary).to_have_class("bucket-chip")
+    assert summary.evaluate("node => getComputedStyle(node, '::after').content") == "none"
 
     page.locator('#queue li[data-id="2"] .issue-title').click()
     expect(bucket_value(page)).to_have_text("None")
 
 
 @pytest.mark.usefixtures("buckets")
-def test_a_bucket_typed_is_saved_and_cleared(page: Page, server: str, data: Path) -> None:
-    """The field offers every bucket (closed tasks' too); a name typed is sent and written, and an empty one removes it."""
+def test_a_bucket_picked_is_saved_and_cleared(page: Page, server: str, data: Path) -> None:
+    """The popup offers なし and every bucket (closed tasks' too); one picked is a chip, sent, and written; なし removes it."""
     edits = record_bodies(page, "PATCH")
     open_task(page, server, 2)
     page.click("#detail-edit")
-    expect(page.locator("#edit-bucket")).to_have_value("")
-    expect(options(page)).to_have_count(2)
-    assert options(page).evaluate_all("items => items.map(o => o.value)") == ["案件A", "案件B"]
+    expect(picked(page)).to_have_count(0)
+    expect(page.locator("#edit-bucket-chips")).to_be_hidden()
+    page.click("#edit-bucket")
+    expect(choices(page)).to_have_text(["なし", "案件A", "案件B"])
+    expect(choices(page).first).to_have_attribute("aria-pressed", "true")
+    page.click("#edit-bucket")
 
-    page.fill("#edit-bucket", " 案件A ")
+    pick(page, "案件A")
+    expect(picked(page)).to_have_text("案件A")
     save(page)
 
     assert edits == [{"version": edits[0]["version"], "bucket": "案件A"}]
     assert read_task(data, 2).bucket == "案件A"
-    expect(page.locator("#edit-form")).to_be_hidden()
     expect(bucket_value(page)).to_have_text("案件A")
 
     page.click("#detail-edit")
-    expect(page.locator("#edit-bucket")).to_have_value("案件A")
-    page.fill("#edit-bucket", "  ")
+    expect(picked(page)).to_have_text("案件A")
+    page.click("#edit-bucket")
+    expect(choices(page).nth(1)).to_have_attribute("aria-pressed", "true")
+    page.click("#edit-bucket")
+    pick(page, "なし")
+    expect(picked(page)).to_have_count(0)
     save(page)
 
     assert edits[1] == {"version": edits[1]["version"], "bucket": None}
@@ -109,13 +136,13 @@ def test_a_bucket_typed_is_saved_and_cleared(page: Page, server: str, data: Path
 
 @pytest.mark.usefixtures("buckets")
 def test_an_unchanged_bucket_is_not_sent(page: Page, server: str, data: Path) -> None:
-    """Saving another field sends no bucket; 保存 stays disabled while the bucket is typed back to its value."""
+    """Saving another field sends no bucket; 保存 stays disabled while the bucket is picked back to its value."""
     edits = record_bodies(page, "PATCH")
     open_task(page, server, 1)
     page.click("#detail-edit")
-    page.fill("#edit-bucket", "案件C")
+    make(page, "案件C")
     expect(page.locator("#edit-save")).to_be_enabled()
-    page.fill("#edit-bucket", " 案件B ")
+    pick(page, "案件B")
     expect(page.locator("#edit-save")).to_be_disabled()
 
     page.fill("#edit-title", "名前を変えた")
@@ -126,32 +153,44 @@ def test_an_unchanged_bucket_is_not_sent(page: Page, server: str, data: Path) ->
 
 
 @pytest.mark.usefixtures("buckets")
-def test_an_invalid_bucket_shows_the_server_error_and_keeps_the_form(page: Page, server: str, data: Path) -> None:
-    """None is refused by the server (400): its message is in the error bar, and the form keeps what was typed."""
-    open_task(page, server, 1)
+def test_the_input_narrows_the_buckets_and_makes_a_new_one(page: Page, server: str) -> None:
+    """Typing narrows the names (without なし) and offers to make a new name; a name the server refuses is not offered."""
+    open_task(page, server, 2)
     page.click("#detail-edit")
-    page.fill("#edit-bucket", "None")
-    page.click("#edit-save")
+    page.click("#edit-bucket")
 
-    expect(page.locator("#error")).to_have_text("バケットを「None」にはできません: None")
+    page.fill("#edit-bucket-input", "a")
+    expect(choices(page)).to_have_text(["案件A"])
+    expect(page.locator("#edit-bucket-menu .picker-create")).to_have_text("「a」を作る")
+    page.fill("#edit-bucket-input", " 案件A ")
+    expect(page.locator("#edit-bucket-menu .picker-create")).to_have_count(0)
+    for refused in ["None", "a,b", ".", ".."]:
+        page.fill("#edit-bucket-input", refused)
+        expect(page.locator("#edit-bucket-menu .picker-create")).to_have_count(0)
+
+    page.fill("#edit-bucket-input", " 案件C ")
+    page.locator("#edit-bucket-menu .picker-create").click()
+    expect(page.locator("#edit-bucket-menu .menu-body")).to_be_hidden()
+    expect(picked(page)).to_have_text("案件C")
     expect(page.locator("#edit-form")).to_be_visible()
-    expect(page.locator("#edit-bucket")).to_have_value("None")
-    assert read_task(data, 1).bucket == "案件B"
 
 
 @pytest.mark.usefixtures("buckets")
-def test_a_draft_sends_the_bucket_only_when_typed(page: Page, server: str, data: Path) -> None:
-    """作成 of an empty draft sends the bucket typed, and no bucket when none is typed; the draft offers the buckets."""
+def test_a_draft_sends_the_bucket_only_when_picked(page: Page, server: str, data: Path) -> None:
+    """作成 of an empty draft sends the bucket picked, and no bucket when none is; the draft offers the buckets."""
     adds = record_bodies(page, "POST")
     page.goto(server)
     page.click("#add-button")
-    expect(options(page)).to_have_count(2)
+    page.click("#edit-bucket")
+    expect(choices(page)).to_have_text(["なし", "案件A", "案件B"])
+    page.click("#edit-bucket")
     page.fill("#edit-title", "バケット付き")
-    page.fill("#edit-bucket", "案件C")
+    make(page, "案件C")
     page.click("#edit-save")
     expect(bucket_value(page)).to_have_text("案件C")
 
     page.click("#add-button")
+    expect(picked(page)).to_have_count(0)
     page.fill("#edit-title", "バケット無し")
     page.click("#edit-save")
     expect(bucket_value(page)).to_have_text("None")
@@ -167,47 +206,49 @@ def test_a_draft_made_from_a_task_starts_with_its_bucket(page: Page, server: str
     """このタスクをもとに作る fills the bucket of the task it is made from."""
     open_task(page, server, 1)
     page.click("#detail-base")
-    expect(page.locator("#edit-bucket")).to_have_value("案件B")
-    expect(options(page)).to_have_count(2)
+    expect(picked(page)).to_have_text("案件B")
 
 
 @pytest.mark.usefixtures("buckets")
 def test_a_failed_read_of_the_buckets_shows_its_error_and_offers_none(page: Page, server: str, data: Path) -> None:
-    """The error bar shows why the buckets could not be read; a name typed is still saved."""
+    """The error bar shows why the buckets could not be read; a name typed is still made and saved."""
     page.route(
         "**/api/buckets",
         lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "読めません"}'),
     )
     open_task(page, server, 2)
     page.click("#detail-edit")
+    page.click("#edit-bucket")
 
     expect(page.locator("#error")).to_have_text("読めません")
-    expect(options(page)).to_have_count(0)
-    page.fill("#edit-bucket", "案件A")
+    expect(choices(page)).to_have_text(["なし"])
+    page.click("#edit-bucket")
+    make(page, "案件A")
     save(page)
     assert read_task(data, 2).bucket == "案件A"
 
 
 @pytest.mark.usefixtures("buckets")
 def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str, hold_reads: Callable) -> None:
-    """A read started on an earlier entry into the form, answered after a later one, is dropped."""
-    open_task(page, server, 1)
-    page.wait_for_load_state("networkidle")  # the page's own read of the buckets, for the filter bar's links
+    """A read started on an earlier opening of the popup, answered after a later one, is dropped."""
+    open_task(page, server, 2)
+    page.wait_for_load_state("networkidle")  # the page's own read of the buckets
+    page.click("#detail-edit")
 
-    def enter_the_form_twice() -> None:
-        page.click("#detail-edit")
-        page.click("#edit-cancel")
-        page.click("#detail-edit")
+    def open_the_popup_twice() -> None:
+        page.click("#edit-bucket")
+        page.click("#edit-bucket")
+        page.click("#edit-bucket")
 
-    held = hold_reads(re.compile(r"/api/buckets$"), enter_the_form_twice, count=2).routes
+    held = hold_reads(re.compile(r"/api/buckets$"), open_the_popup_twice, count=2).routes
     assert len(held) == 2
 
     held[1].fulfill(content_type="application/json", body='{"buckets": [{"name": "新しい", "count": 1}]}')
-    expect(options(page)).to_have_count(1)
+    expect(choices(page)).to_have_text(["なし", "新しい"])
     with page.expect_response("**/api/buckets"):
         held[0].fulfill(content_type="application/json", body='{"buckets": [{"name": "古い", "count": 1}]}')
     page.wait_for_timeout(300)  # the late answer would have been drawn by now
-    assert options(page).evaluate_all("items => items.map(o => o.value)") == ["新しい"]
+    expect(choices(page)).to_have_text(["なし", "新しい"])
 
 
 def test_the_bucket_opens_its_panel_with_its_links_notes_and_editor(
@@ -245,7 +286,7 @@ def test_the_bucket_opens_its_panel_with_its_links_notes_and_editor(
     page.keyboard.press("Escape")
     expect(panel).to_be_hidden()
     menu.locator("summary").click()
-    page.mouse.click(5, 5)
+    page.click("#detail-title")  # outside the popup but in the detail panel: a click outside the panel folds it
     expect(panel).to_be_hidden()
 
     menu.locator("summary").click()

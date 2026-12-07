@@ -1,5 +1,5 @@
 // Draws the sidebar at the left of the page: where to look in the whole queue (its suggestions by reason, its
-// buckets, its assignees, its labels, and its ratio of manage to implement work), and its folding, kept in
+// buckets, its labels, its assignees, and its ratio of manage to implement work), and its folding, kept in
 // localStorage.
 // It counts the whole queue whatever the filter; what a press does is left to the handlers app.js gives.
 
@@ -80,18 +80,27 @@ function groupSuggestions(tasks, reasons) {
   return [...groups.values()].filter((group) => group.items.length > 0);
 }
 
+// Returns the text of the counts of a row of a condition: how many of `tasks` there are, then how many are doing and
+// how many have suggestions (not when `reasons` is null), each only when it is not 0.
+function conditionStats(tasks, reasons) {
+  const doing = tasks.filter((task) => task.status === "doing").length;
+  const suggested = reasons === null ? 0 : tasks.filter((task) => reasons.has(task.id)).length;
+  const stats = [`${tasks.length} 件`];
+  if (doing > 0) stats.push(`doing ${doing}`);
+  if (suggested > 0) stats.push(`指摘 ${suggested}`);
+  return stats.join(" · ");
+}
+
 // Returns the row of one value of a condition (a bucket or an assignee): a button `data-<key>="<value>"`, pressed
-// when `pressed`, showing `text` and, on its right, how many of `tasks` (those with the value) there are, how many are
-// doing, and how many have suggestions (not when `reasons` is null). `onPress(value)` runs on a click.
+// when `pressed`, showing `text` on its first line and the counts of `tasks` (those with the value; see
+// conditionStats) on its second. `onPress(value)` runs on a click.
 function conditionRow({ key, value, text, tasks, reasons, pressed, onPress }) {
-  const stats = [String(tasks.length), `doing ${tasks.filter((task) => task.status === "doing").length}`];
-  if (reasons !== null) stats.push(`指摘 ${tasks.filter((task) => reasons.has(task.id)).length}`);
   const button = element("button", "sidebar-row");
   button.type = "button";
   button.dataset[key] = value;
   button.setAttribute("aria-pressed", String(pressed));
   button.append(element("span", "sidebar-name", text));
-  button.append(element("span", "sidebar-stats muted", stats.join(" · ")));
+  button.append(element("span", "sidebar-stats muted", conditionStats(tasks, reasons)));
   button.addEventListener("click", () => onPress(value));
   return button;
 }

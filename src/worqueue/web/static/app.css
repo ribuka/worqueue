@@ -11,6 +11,9 @@
   --accent: #2f6fde;
   /* Reorder suggestions: a text color that asks for attention, apart from the label chips and the statuses. */
   --suggest: light-dark(#b42318, #ff8a80);
+  /* #detail-expand while the panel folded away holds something unsaved: a pale yellow, a note that something waits. */
+  --unsaved-bg: light-dark(#fff3b0, #4d3d00);
+  --unsaved-border: light-dark(#d4a72c, #9e7700);
   /* The back edges of a cycle in the dependency graph. */
   --cycle: light-dark(#cf222e, #ff7b72);
   /* A button that discards what was typed: read in white. */
@@ -454,6 +457,22 @@ input[type="radio"] {
   font-size: var(--text-sm);
 }
 
+/* A row of a bucket or an assignee: its name on the first line, its counts below it, so neither squeezes the other. */
+.sidebar-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.sidebar-row .sidebar-name {
+  min-width: 0;
+}
+
+.sidebar-row .sidebar-stats {
+  margin-left: 0;
+  font-size: var(--text-xs);
+}
+
 .sidebar-label {
   display: flex;
   align-items: center;
@@ -589,6 +608,20 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+/* A bucket (the one picked in an edit form, and the one of the detail panel to read): a square chip of the controls'
+   colors, apart from the round label chips colored by their names. */
+.bucket-chip {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--control-bg);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 .dependencies {
   display: inline-flex;
   flex-wrap: wrap;
@@ -695,6 +728,13 @@ button.label {
    fill would look like the discard button of a confirmation, .btn.danger). */
 #detail-close:hover {
   color: var(--danger);
+}
+
+/* The panel folded away holds something unsaved (panelfold.js): pale yellow, also under the pointer. */
+#detail-expand[data-unsaved],
+#detail-expand[data-unsaved]:hover {
+  background: var(--unsaved-bg);
+  border-color: var(--unsaved-border);
 }
 
 /* Fades instead of `color: GrayText` (as .btn:disabled): GrayText is about the same gray as --muted, so the
@@ -969,12 +1009,19 @@ details.task-menu > .menu-body {
   overflow-y: hidden;
 }
 
+/* The bucket field sits in the right column of the forms: its popup opens to the left, inside the panel. */
+#edit-bucket-menu > .menu-body,
+#note-edit-bucket-menu > .menu-body {
+  left: auto;
+  right: 0;
+}
+
 .chip-scroll .labels,
 .chip-scroll .dependencies {
   flex-wrap: nowrap;
 }
 
-.chip-scroll:not(:has(.label, .dependency, .person)) {
+.chip-scroll:not(:has(.label, .dependency, .person, .bucket-chip)) {
   display: none;
 }
 
@@ -1139,6 +1186,43 @@ details.task-menu > .menu-body {
    leaving their widths as they are; the list and the graph make room for it instead (below), as the right end of a
    row holds its chips and its ⋯ menu, and the graph is wide. Its z-index is above the cards (an open ⋯ menu lifts
    its card to 1) and below the filter popups (the .menu-body's 10) and the top bar (20). */
+/* The handle of the width of the task's detail panel (panelwidth.js): a strip over its left edge, shown with the panel,
+   that draws a line on hover, focus, and drag. */
+.detail-resize {
+  position: fixed;
+  top: var(--detail-top);
+  right: calc(16px + var(--detail-width) + 2 * var(--space-3) + 2 * 1px - var(--space-1));
+  bottom: 16px;
+  z-index: 6;
+  width: var(--space-2);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.detail[hidden] + .detail-resize {
+  display: none;
+}
+
+.detail-resize::after {
+  content: "";
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: var(--radius-full);
+}
+
+.detail-resize:hover::after,
+.detail-resize:focus-visible::after,
+.detail-resize[data-dragging]::after {
+  background: var(--accent);
+}
+
+.detail-resize:focus-visible {
+  outline: none;
+}
+
 .detail {
   position: fixed;
   top: var(--detail-top);
@@ -2406,26 +2490,6 @@ details.task-menu > .menu-body {
   height: 18px;
 }
 
-/* The links of the filter's only label, below the filter bar, in a row. */
-.label-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-md);
-}
-
-.inline-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-0-5);
-}
-
-.inline-link .link-folder {
-  font-size: var(--text-xs);
-}
-
 .settings {
   flex: 1;
   min-width: 0;
@@ -2523,7 +2587,13 @@ details.label-menu > summary.label {
   border-radius: var(--radius-full);
 }
 
-details.label-menu > summary::after {
+details.bucket-menu > summary.bucket-chip {
+  padding: 0 var(--space-2);
+  border-color: var(--control-border);
+}
+
+details.label-menu > summary::after,
+details.bucket-menu > summary::after {
   content: none;
 }
 

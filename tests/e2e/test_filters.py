@@ -298,6 +298,23 @@ def buckets(data: Path, now: datetime) -> None:
     close_task(data, 6, "done", None, now)
 
 
+def test_the_bar_lists_bucket_label_assignee_kind_status_after_the_search(page: Page, server: str) -> None:
+    """The menus follow the search in the order of the sidebar's sections: bucket, label, then assignee."""
+    open_page(page, server)
+
+    expect(page.locator("#filters > *")).to_have_count(7)
+    ids = page.locator("#filters > *").evaluate_all("nodes => nodes.map((node) => node.id)")
+    assert ids == [
+        "filter-search",
+        "filter-bucket",
+        "filter-label",
+        "filter-assignee",
+        "filter-kind",
+        "filter-status",
+        "filter-clear",
+    ]
+
+
 @pytest.mark.usefixtures("buckets")
 def test_the_bucket_menu_filters_the_list_by_one_bucket_or_none(page: Page, server: str) -> None:
     """The menu lists the queue's buckets in order with None last; one chosen narrows the list and stays in the hash.

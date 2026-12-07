@@ -1,4 +1,4 @@
-"""E2E tests of a label's links outside the settings: the label panel of the detail panel and the filter bar's links."""
+"""E2E tests of a label's links outside the settings: the label panel of the detail panel."""
 
 import re
 from datetime import datetime
@@ -88,35 +88,6 @@ def test_edit_this_label_moves_to_its_editor_in_the_settings(page: Page, server:
     expect(page.locator("#label-table .label-editor .links a")).to_have_text("バグの一覧")
     expect(page.locator("#label-panel")).to_be_hidden()
     expect(page.locator("#detail")).to_be_hidden()
-
-
-def test_the_filter_bar_shows_the_links_of_its_only_label(
-    page: Page, server: str, labels: None, document: Path, opened: list[tuple[str, str]]
-) -> None:
-    """With exactly one label with links in the filter, its links are below the bar; otherwise they are hidden."""
-    page.goto(f"{server}#?label=バグ")
-
-    bar = page.locator("#label-links")
-    expect(bar).to_be_visible()
-    expect(bar.locator(".label-links-head")).to_have_text("バグ のリンク:")
-    expect(bar.locator("a")).to_have_text("バグの一覧")
-    expect(bar.locator(".link-open")).to_have_text(str(document))
-    kinds = bar.locator(".inline-link > :first-child")
-    expect(kinds).to_have_count(2)
-    expect(kinds.nth(0)).to_have_attribute("data-kind", "web")
-    expect(kinds.nth(1)).to_have_attribute("data-kind", "excel")
-    with page.expect_response(lambda r: "/links/1/open" in r.url):
-        bar.locator(".link-folder").click()
-    assert opened == [("reveal", str(document.resolve()))]
-
-    page.goto(f"{server}#kanban?label=バグ")
-    expect(bar).to_be_visible()
-
-    shown = {"#?label=バグ&label=調査": "#queue li", "#?label=調査": "#queue li", "#": "#queue li", "#graph?label=バグ": "#graph .graph-isolated-task"}  # fmt: skip
-    for hash_, drawn in shown.items():
-        page.goto(f"{server}{hash_}")
-        expect(page.locator(drawn).first).to_be_visible()
-        expect(bar).to_be_hidden()
 
 
 def test_the_label_panel_links_to_the_notes_of_the_label(

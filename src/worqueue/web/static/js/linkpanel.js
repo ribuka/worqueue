@@ -27,6 +27,7 @@ const KINDS = {
     noun: "バケット",
     name: (name) => name,
     paint: (summary, name) => {
+      summary.className = "bucket-chip";
       summary.textContent = name;
     },
     read: async () => {

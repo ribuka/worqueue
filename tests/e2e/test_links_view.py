@@ -224,17 +224,6 @@ def test_a_title_opens_the_detail_a_chip_filters_and_edit_goes_to_the_settings(p
     assert hash_of(page) == "#settings?edit=バグ"
 
 
-@pytest.mark.usefixtures("tasks")
-def test_the_label_links_below_the_filter_bar_are_not_shown(page: Page, server: str) -> None:
-    """The filter's only label shows its links below the filter bar on the list, not on the links view."""
-    open_page(page, f"{server}#?label=バグ")
-    expect(page.locator("#label-links")).to_be_visible()
-
-    open_page(page, f"{server}#links?label=バグ")
-    expect(page.locator("#links-labels .links-label")).to_have_count(1)
-    expect(page.locator("#label-links")).to_be_hidden()
-
-
 def test_the_lines_without_anything_to_show(page: Page, server: str) -> None:
     """With no task at all: キューは空です, リンクのあるラベルはありません, and 閉じたタスクはありません."""
     open_page(page, f"{server}#links")
@@ -340,13 +329,11 @@ def test_a_bucket_name_narrows_to_it_and_its_links_open(
     bucket = page.locator('#links-buckets .links-bucket[data-name="案件A"]')
     press_and_wait(page, bucket.locator(".link-open"))
     assert opened == [("open", str(document.resolve()))]
-    expect(page.locator("#bucket-links")).to_be_hidden()
 
     bucket.locator(".links-bucket-name").click()
 
     expect(page.locator("#filter-bucket > summary")).to_have_text("バケット: 案件A")
     assert hash_of(page) == "#links?bucket=案件A&kind=manage"
-    expect(page.locator("#bucket-links")).to_be_hidden()
 
     bucket.locator(".links-bucket-edit").click()
     expect(page.locator("#settings")).to_be_visible()
