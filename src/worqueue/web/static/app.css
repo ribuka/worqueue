@@ -605,6 +605,20 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+/* A bucket (the one picked in an edit form, and the one of the detail panel to read): a square chip of the controls'
+   colors, apart from the round label chips colored by their names. */
+.bucket-chip {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: var(--control-bg);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 .dependencies {
   display: inline-flex;
   flex-wrap: wrap;
@@ -990,7 +1004,7 @@ details.task-menu > .menu-body {
   flex-wrap: nowrap;
 }
 
-.chip-scroll:not(:has(.label, .dependency, .person)) {
+.chip-scroll:not(:has(.label, .dependency, .person, .bucket-chip)) {
   display: none;
 }
 
@@ -2519,7 +2533,13 @@ details.label-menu > summary.label {
   border-radius: var(--radius-full);
 }
 
-details.label-menu > summary::after {
+details.bucket-menu > summary.bucket-chip {
+  padding: 0 var(--space-2);
+  border-color: var(--control-border);
+}
+
+details.label-menu > summary::after,
+details.bucket-menu > summary::after {
   content: none;
 }
 

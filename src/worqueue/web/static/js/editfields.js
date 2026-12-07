@@ -1,41 +1,97 @@
 // The fields of the detail panels' edit forms (the task's and the note's) that pick from what the server has: the
-// buckets offered to the bucket field, the labels picked in a popup, and the tasks picked in a popup.
+// bucket, the labels, and the tasks, each picked in a popup.
 
 import { getBuckets, getLabels, getQueue } from "./api.js";
 import { createDependencyPicker, dependencyChips } from "./dependencies.js";
-import { createLabelPicker, labelChips, withLabelColors } from "./labels.js";
+import { menuItem, NO_BUCKET } from "./filter.js";
+import { canCreate, createItem, createLabelPicker, labelChips, withLabelColors } from "./labels.js";
 
-// Wires the buckets offered to the bucket field (`datalist`) and returns {load()}, which reads GET /api/buckets and
-// lists their names in their order. Only the latest read is drawn; one that fails shows its error and offers none
-// (the field still takes any name).
-export function createBucketOptions(datalist, showError) {
+// Wires the bucket field: the chip of the bucket picked (`chip`, none without one) and the popup that picks it (`menu`,
+// a `details.menu` holding an input and a `.picker-list`), which reads GET /api/buckets each time it opens (only the
+// latest read is drawn; one that fails shows its error). The popup lists なし and the buckets' names in their order
+// (with the one picked, even when not among them), narrowed by the input; a name typed that is not there (and can be
+// one: see canCreate, and not NO_BUCKET) has a row that makes it, as Enter does. Picking a row closes the popup.
+// Returns {reset(name), selected()}: what is picked (a name, or null for none) is kept here until the form is saved.
+// `onPick()` is called after each change of what is picked.
+export function createBucketField(menu, chip, showError, onPick) {
+  const input = menu.querySelector("input");
+  const list = menu.querySelector(".picker-list");
+  let picked = null;
+  let known = [];
+  // Counts the reads: only the latest one answered is drawn.
   let reads = 0;
 
-  function draw(names) {
-    datalist.replaceChildren(
-      ...names.map((name) => {
-        const option = document.createElement("option");
-        option.value = name;
-        return option;
-      }),
-    );
+  const names = () => [...new Set([...known, ...(picked === null ? [] : [picked])])].sort();
+
+  function pick(name) {
+    picked = name;
+    chip.replaceChildren(...(name === null ? [] : [bucketChip(name)]));
+    onPick();
   }
 
+  function choose(name) {
+    menu.open = false;
+    input.value = "";
+    pick(name);
+  }
+
+  function creatable() {
+    const typed = input.value.trim();
+    return canCreate(typed, [...names(), NO_BUCKET]) ? typed : null;
+  }
+
+  function draw() {
+    const lower = input.value.trim().toLowerCase();
+    const item = (name, text) => menuItem(menu, picked === name, [text], "menu-item", () => choose(name));
+    const items = names()
+      .filter((name) => name.toLowerCase().includes(lower))
+      .map((name) => item(name, name));
+    if (lower === "") items.unshift(item(null, "なし"));
+    const typed = creatable();
+    if (typed !== null) items.unshift(createItem(typed, () => choose(typed)));
+    list.replaceChildren(...items);
+  }
+
+  input.addEventListener("input", draw);
+  // Enter in the popup never submits the form; in the input it makes the name typed.
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const typed = creatable();
+    if (typed !== null) choose(typed);
+  });
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    draw();
+    const mine = ++reads;
+    getBuckets()
+      .then((response) => {
+        if (mine !== reads) return;
+        known = response.buckets.map((bucket) => bucket.name);
+        if (menu.open) draw();
+      })
+      .catch((error) => {
+        if (mine === reads) showError(error.message);
+      });
+  });
+
   return {
-    load() {
-      const mine = ++reads;
-      getBuckets().then(
-        (answer) => {
-          if (mine === reads) draw(answer.buckets.map((bucket) => bucket.name));
-        },
-        (error) => {
-          if (mine !== reads) return;
-          draw([]);
-          showError(error.message);
-        },
-      );
+    reset(name) {
+      menu.open = false;
+      input.value = "";
+      known = [];
+      pick(name);
     },
+    selected: () => picked,
   };
+}
+
+// Returns the chip of the bucket `name`.
+function bucketChip(name) {
+  const span = document.createElement("span");
+  span.className = "bucket-chip";
+  span.textContent = name;
+  return span;
 }
 
 // Wires the labels field: the chips of the labels picked (`chips`) and the popup that picks them (`menu`, a
