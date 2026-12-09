@@ -15,6 +15,7 @@ its routes take it with Starlette's ``path`` convertor, because the server decod
 """
 
 import importlib.metadata
+import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,8 @@ import psutil
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from worqueue.store.bucket_ops import (
     edit_bucket,
@@ -106,6 +109,10 @@ from worqueue.web.markdown import render_markdown, table_ranges
 from worqueue.web.opener import Opener, SystemOpener, open_link
 
 STATIC = Path(__file__).parent / "static"
+# The ``Cache-Control`` of the page and its files: the browser asks the server before each use.
+# Without it, the browser guesses from ``Last-Modified`` how long its copy stays fresh and uses it
+# without asking, so a server of another version on the same port shows the old page (Issue #175).
+PAGE_CACHE_CONTROL = "no-cache"
 # How many matching closed tasks one page of ``GET /api/closed`` holds, the largest ID first.
 CLOSED_PER_PAGE = 100
 # How many closed tasks of each group ``GET /api/closed/groups`` answers, the largest ID first.
@@ -145,13 +152,13 @@ def create_app(
     """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(RequestGuard)
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", _RevalidatedStaticFiles(directory=STATIC), name="static")
     app.add_exception_handler(StaleError, _error_response(409))
     app.add_exception_handler(WorqueueError, _error_response(400))
 
     @app.get("/")
     def index() -> FileResponse:
-        return FileResponse(STATIC / "index.html")
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": PAGE_CACHE_CONTROL})
 
     _add_read_routes(app, data, now)
     _add_closed_groups_route(app, data)
@@ -164,6 +171,35 @@ def create_app(
     _add_bucket_routes(app, data)
     _add_open_route(app, data, SystemOpener() if opener is None else opener)
     return app
+
+
+class _RevalidatedStaticFiles(StaticFiles):
+    """The page's files, each answer (200 or 304) with ``PAGE_CACHE_CONTROL``."""
+
+    def file_response(
+        self, full_path: str | os.PathLike[str], stat_result: os.stat_result, scope: Scope, status_code: int = 200
+    ) -> Response:
+        """Return Starlette's answer for a file, with ``Cache-Control`` added.
+
+        Parameters
+        ----------
+        full_path : str or os.PathLike[str]
+            The file.
+        stat_result : os.stat_result
+            Its status.
+        scope : Scope
+            The request.
+        status_code : int
+            The status of a full answer.
+
+        Returns
+        -------
+        Response
+            The file, or 304 when the request's ``If-None-Match`` or ``If-Modified-Since`` still holds.
+        """
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = PAGE_CACHE_CONTROL
+        return response
 
 
 def _add_status_route(app: FastAPI, memory_refresh_seconds: int) -> None:

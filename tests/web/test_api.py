@@ -52,6 +52,27 @@ def test_the_page_and_its_files_are_served(client: TestClient) -> None:
     assert client.get("/static/js/app.js").status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/", "/static/js/app.js", "/static/app.css", "/static/favicon.svg"])
+def test_the_page_and_its_files_are_checked_before_each_use(client: TestClient, path: str) -> None:
+    """The browser is told to ask before using its copy, so another version's server shows its own page."""
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_an_unchanged_file_is_answered_304_with_the_same_cache_control(client: TestClient) -> None:
+    """A copy the browser asks about with its ETag is still answered 304, and is told the same."""
+    etag = client.get("/static/js/app.js").headers["etag"]
+    response = client.get("/static/js/app.js", headers={"If-None-Match": etag})
+    assert response.status_code == 304
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_the_api_has_no_cache_control(client: TestClient) -> None:
+    """The API's JSON is not changed: it has no ``Last-Modified``, so the browser asks each time."""
+    assert "cache-control" not in client.get("/api/status").headers
+
+
 def test_the_page_links_its_icon_and_the_icon_is_served(client: TestClient) -> None:
     """The page's icon is ``/static/favicon.svg``, served as SVG."""
     assert '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">' in client.get("/").text
