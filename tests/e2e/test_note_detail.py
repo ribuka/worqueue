@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.conftest import HAS_FOCUS, READ_BODY_SELECTION
 from worqueue.store.note import note_path, read_note
 from worqueue.store.note_ops import NewNote, NoteEdit, add_note, edit_note
 from worqueue.store.ops import NewTask, add_task
@@ -247,6 +248,24 @@ def test_delete_asks_and_removes_the_file(page: Page, server: str, data: Path) -
     expect(page.locator("#note-list > li")).to_have_count(0)
     assert not note_path(data, 1).exists()
     expect(page).to_have_url(f"{server}#notes")
+
+
+def test_body_edit_on_the_body_frame_edits_with_the_focus_at_the_start_of_the_body(
+    page: Page, server: str, note: None, expect_on_body_frame: Callable[[Locator, Locator, Locator], None]
+) -> None:
+    """本文を編集 is on the top line of the body's frame, under the buttons, and edits with the cursor in the body."""
+    open_note(page, server)
+    button = page.locator("#note-body-edit")
+    expect(button).to_have_attribute("aria-label", "本文を編集")
+    expect_on_body_frame(button, page.locator("#note-body"), page.locator(".note-actions"))
+
+    button.click()
+
+    expect(page.locator("#note-form")).to_be_visible()
+    expect(page.locator("#note-view")).to_be_hidden()
+    editor = page.locator("#note-edit-body")
+    assert editor.evaluate(HAS_FOCUS)
+    assert page.locator(NOTE_BODY_EDITOR).evaluate(READ_BODY_SELECTION) == {"from": 0, "to": 0}
 
 
 def test_a_checkbox_of_the_body_is_saved(

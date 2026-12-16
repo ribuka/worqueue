@@ -250,7 +250,15 @@
           <dt>リンク</dt><dd><ul id="detail-links" class="links"></ul></dd>
           <dt id="detail-notes-term" hidden>メモ</dt><dd id="detail-notes-field" hidden><ul id="detail-notes" class="detail-notes"></ul></dd>
         </dl>
-        <div id="detail-body" class="markdown"></div>
+        <div class="body-frame">
+          <div id="detail-body" class="markdown"></div>
+          <button id="detail-body-edit" type="button" class="icon-button body-edit" aria-label="本文を編集" title="本文を編集">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/>
+              <path d="M9.5 4 12 6.5"/>
+            </svg>
+          </button>
+        </div>
       </div>
       <form id="edit-form" class="fields" hidden>
         <label>タイトル <input id="edit-title" required></label>
@@ -383,7 +391,15 @@
           <button id="note-archive" type="button" class="btn">アーカイブ</button>
           <button id="note-delete" type="button" class="btn">削除</button>
         </div>
-        <div id="note-body" class="markdown"></div>
+        <div class="body-frame">
+          <div id="note-body" class="markdown"></div>
+          <button id="note-body-edit" type="button" class="icon-button body-edit" aria-label="本文を編集" title="本文を編集">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 2.5 13.5 5 5.5 13H3v-2.5z"/>
+              <path d="M9.5 4 12 6.5"/>
+            </svg>
+          </button>
+        </div>
       </div>
       <form id="note-form" class="fields" hidden>
         <label class="wide">タイトル <input id="note-edit-title" placeholder="空なら作成の時刻"></label>

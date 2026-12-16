@@ -1915,6 +1915,23 @@ details.task-menu > .menu-body {
   border-radius: var(--radius-md);
 }
 
+/* The body's frame holds 本文を編集 (.body-edit) on its top line, near its right corner: on the body's padding and border,
+   so that it neither covers the body's text nor narrows it. Its room above (16px, the margins of the field or buttons
+   before it collapsing into it) is more than the half of the button (13px of its 26px) that stands above the line. */
+.body-frame {
+  position: relative;
+  margin-top: var(--space-4);
+}
+
+/* The button's vertical middle on the frame's top line, on the panel's surface over the line. */
+.body-edit {
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+  translate: 0 -50%;
+  background: var(--surface-raised);
+}
+
 /* The body takes the focus by a click (Ctrl+A then selects only it; js/selectwithin.js) without a focus ring, so it
    looks as before. */
 #detail-body:focus,

@@ -145,6 +145,7 @@ export function createDetail(run, showError) {
     images,
     menu: bodyMenu,
     tableButton,
+    focusAtStart: focusBodyAtStart,
   } = createBodyField({ host: field("edit-body"), bar: field("format-bar"), label: "edit-body-label", showError });
   const bucketField = createBucketField(field("edit-bucket-menu"), field("edit-bucket-chips"), showError, drawSave);
   const labelPanel = createLinkPanel("label", showError);
@@ -526,6 +527,11 @@ export function createDetail(run, showError) {
   });
   field("detail-close").addEventListener("click", closeAfterAsking);
   field("detail-edit").addEventListener("click", () => setMode("edit"));
+  // 本文を編集 on the body's frame edits the task as 編集 does, with the focus at the start of the body.
+  field("detail-body-edit").addEventListener("click", () => {
+    setMode("edit");
+    focusBodyAtStart();
+  });
   field("detail-body").addEventListener("click", (event) => {
     const box = event.target.closest("input.task-list-item-checkbox[data-line]");
     if (box === null) return;
