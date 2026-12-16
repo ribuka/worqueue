@@ -8,7 +8,9 @@ from urllib.parse import unquote
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from tests.e2e.conftest import EXPECT_TIMEOUT_SECONDS, WRITE_TIMEOUT_MS
 from worqueue.store.label_ops import LabelEdit, edit_label
 from worqueue.store.labels import read_labels
 from worqueue.store.note_ops import NewNote, add_note
@@ -41,11 +43,35 @@ def editor(page: Page) -> Locator:
     return page.locator("#label-table .label-editor")
 
 
-def write_and_wait(page: Page, button: Locator) -> None:
-    """Press a button that changes a label (PATCH) and wait until the settings read the labels again."""
-    with page.expect_response(lambda r: r.request.method == "PATCH"):
-        button.click()
-    page.wait_for_load_state("networkidle")
+def write_and_wait(page: Page, action: Callable[[], None]) -> None:
+    """Run an action in the open editor that writes, and wait until the settings read the labels again and redraw.
+
+    The settings' redraw replaces every row, so the editor's row before the action leaving the page tells it.
+    Waiting for the network to be idle does not: once the page has been idle, it does not wait again. The redraw is
+    waited for as long as ``expect`` waits (Playwright's own wait for a function is 30 seconds).
+    """
+    row = page.locator("#label-table .label-editor-row").element_handle()
+    with page.expect_response(lambda r: r.request.method != "GET", timeout=WRITE_TIMEOUT_MS):
+        action()
+    page.wait_for_function("row => !row.isConnected", arg=row, timeout=EXPECT_TIMEOUT_SECONDS * 1000)
+
+
+def test_write_and_wait_waits_until_the_settings_read_the_labels_again(
+    page: Page, server: str, data: Path, labels: None, hold_reads: Callable
+) -> None:
+    """While the settings' read of the labels after a write is held, write_and_wait does not return (it times out)."""
+    page.goto(f"{server}#settings?edit=バグ")
+    editor(page).locator(".label-link-url").fill("https://example.com/bug")
+
+    def write() -> None:
+        with pytest.raises(PlaywrightTimeoutError):
+            write_and_wait(page, lambda: editor(page).get_by_role("button", name="追加").click())
+
+    held = hold_reads(re.compile(r"/api/labels$"), write)
+
+    assert read_labels(data)["バグ"].links == (Link("https://example.com/bug"),)
+    held.release()
+    expect(editor(page).locator(".links a")).to_have_text("https://example.com/bug")
 
 
 def test_the_gear_opens_the_settings_with_every_label(page: Page, server: str, labels: None) -> None:
@@ -102,7 +128,7 @@ def test_the_editor_adds_opens_and_removes_links_writing_each_time(
     expect(editor(page).locator(".label-link-title")).to_have_attribute("placeholder", "表示名（任意）")
     editor(page).locator(".label-link-url").fill(str(document))
     editor(page).locator(".label-link-title").fill("見積")
-    write_and_wait(page, editor(page).get_by_role("button", name="追加"))
+    write_and_wait(page, lambda: editor(page).get_by_role("button", name="追加").click())
 
     expect(editor(page).locator(".links li .link-name")).to_have_text("見積")
     expect(editor(page).get_by_role("button", name="開く", exact=True)).to_have_class(re.compile(r"\bicon-button\b"))
@@ -120,7 +146,7 @@ def test_the_editor_adds_opens_and_removes_links_writing_each_time(
     page.reload()
     expect(editor(page).locator(".links li .link-name")).to_have_text("見積")
 
-    write_and_wait(page, editor(page).get_by_role("button", name="外す"))
+    write_and_wait(page, lambda: editor(page).get_by_role("button", name="外す").click())
 
     expect(editor(page).locator(".links")).to_have_text("なし")
     assert "バグ" not in read_labels(data)
@@ -155,7 +181,7 @@ def test_adding_a_location_already_there_replaces_its_name(page: Page, server: s
 
     editor(page).locator(".label-link-url").fill("https://example.com/design")
     editor(page).locator(".label-link-title").fill("新しい名前")
-    write_and_wait(page, editor(page).get_by_role("button", name="追加"))
+    write_and_wait(page, lambda: editor(page).get_by_role("button", name="追加").click())
 
     expect(editor(page).locator(".links a")).to_have_text(["新しい名前", "https://b"])
     assert read_labels(data)["設計"].links == (Link("https://example.com/design", "新しい名前"), Link("https://b"))
@@ -284,15 +310,13 @@ def test_choosing_a_color_paints_the_chip_and_auto_takes_it_out(
     red, green, blue = (int(c) for c in re.findall(r"\d+", background))
     expect(editor(page).locator(".label-color")).to_have_value(f"#{red:02x}{green:02x}{blue:02x}")
 
-    with page.expect_response(lambda r: r.request.method == "PATCH"):
-        editor(page).locator(".label-color").fill("#D73A4A")
-    page.wait_for_load_state("networkidle")
+    write_and_wait(page, lambda: editor(page).locator(".label-color").fill("#D73A4A"))
 
     expect_colors(label_row(page, "バグ").locator(".label"), DARK_RGB, WHITE)
     expect(auto).to_be_enabled()
     assert read_labels(data)["バグ"].color == DARK
 
-    write_and_wait(page, editor(page).get_by_role("button", name="自動に戻す"))
+    write_and_wait(page, lambda: editor(page).get_by_role("button", name="自動に戻す").click())
 
     expect(label_row(page, "バグ").locator(".label")).to_have_class(re.compile(r"\blabel-[0-7]\b"))
     assert "バグ" not in read_labels(data)
