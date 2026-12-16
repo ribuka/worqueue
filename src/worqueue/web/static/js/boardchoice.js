@@ -3,7 +3,7 @@
 
 // Returns the kind localStorage keeps under `key`, or the first of `kinds` when it keeps none, one not in `kinds`, or
 // cannot be read.
-function storedKind(key, kinds) {
+export function storedKind(key, kinds) {
   let kept = null;
   try {
     kept = localStorage.getItem(key);
@@ -11,6 +11,15 @@ function storedKind(key, kinds) {
     // Storage may be blocked; the board then starts by the first kind.
   }
   return kinds.includes(kept) ? kept : kinds[0];
+}
+
+// Keeps `kind` in localStorage under `key` when it can be written; the caller keeps it on the page in any case.
+export function keepKind(key, kind) {
+  try {
+    localStorage.setItem(key, kind);
+  } catch {
+    // Storage may be blocked; the kind is kept until the page is read again.
+  }
 }
 
 // Wires the buttons of `group` once and returns {kind(), disable(reason)}: `kind()` is the kind chosen, as localStorage
@@ -30,11 +39,7 @@ export function createChoice(group, { key, attribute, kinds }, onChange) {
     button.addEventListener("click", () => {
       if (button.dataset[attribute] === kind) return;
       kind = button.dataset[attribute];
-      try {
-        localStorage.setItem(key, kind);
-      } catch {
-        // Storage may be blocked; the kind is kept until the page is read again.
-      }
+      keepKind(key, kind);
       draw();
       onChange();
     });
