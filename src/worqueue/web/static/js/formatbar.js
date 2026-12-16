@@ -74,32 +74,34 @@ function fillSwatches(grid, colors, kind) {
   }
 }
 
-// Fills the format bar `bar` (an empty `.format-bar`) from the page's #format-bar-template and wires it to the body
-// field `editor` (bodyeditor.js), whose element is `host`. Returns the bar's table button (`.format-table`), which
-// bodytables.js wires.
-export function createFormatBar(bar, editor, host) {
-  bar.append(document.getElementById("format-bar-template").content.cloneNode(true));
+// Fills the format bar `bar` (an empty `.format-bar`) from the page's template of ID `template`: its buttons' titles
+// for the platform's keys, and its color menus' swatches.
+function fillFormatBar(bar, template) {
+  bar.append(document.getElementById(template).content.cloneNode(true));
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+    for (const button of bar.querySelectorAll("[title*='Ctrl+']")) button.title = button.title.replace("Ctrl+", "⌘");
+  }
+  fillSwatches(bar.querySelector(".format-color .color-grid"), TEXT_COLORS, "文字色");
+  fillSwatches(bar.querySelector(".format-background .color-grid"), BACKGROUND_COLORS, "背景色");
+}
+
+// Wires the buttons, the menus and the link's input of the format bar `bar` (filled by fillFormatBar) to the target
+// that `target()` returns: an object with `value`, `selection` ({from, to}), `replace(from, to, text, selection)` and
+// `focus()`, as the editor of bodyeditor.js. Returns {apply(format, ...values), openLink()}: apply applies the format
+// `format(text, from, to, ...values)` to the target's selection and focuses the target; openLink opens the link's menu.
+function wireFormatBar(bar, target) {
   const menus = [...bar.querySelectorAll("details.menu")];
   const linkMenu = bar.querySelector(".format-link");
   const linkInput = linkMenu.querySelector("input");
 
-  // Applies the format `format(text, from, to, ...values)` to the editor's selection, and focuses the editor.
   function apply(format, ...values) {
-    const { from, to } = editor.selection;
-    const change = format(editor.value, from, to, ...values);
+    const edited = target();
+    const { from, to } = edited.selection;
+    const change = format(edited.value, from, to, ...values);
     if (change !== null) {
-      editor.replace(change.from, change.to, change.insert, { from: change.selectionFrom, to: change.selectionTo });
+      edited.replace(change.from, change.to, change.insert, { from: change.selectionFrom, to: change.selectionTo });
     }
-    editor.focus();
-  }
-
-  // Indents or outdents the lines of the selection when they are a list's items; otherwise does nothing (and Tab
-  // moves to the next field).
-  function shiftItems(format) {
-    const { from, to } = editor.selection;
-    if (!inListItems(editor.value, from, to)) return false;
-    apply(format);
-    return true;
+    edited.focus();
   }
 
   function insertTypedLink() {
@@ -107,36 +109,17 @@ export function createFormatBar(bar, editor, host) {
     apply(insertLink, linkInput.value);
   }
 
-  function setFontSize(size) {
-    host.dataset.fontSize = size;
-    for (const item of bar.querySelectorAll("[data-font-size]")) {
-      item.setAttribute("aria-pressed", String(item.dataset.fontSize === size));
-    }
-    editor.view.requestMeasure();
-  }
-
-  if (/Mac|iPhone|iPad/.test(navigator.platform)) {
-    for (const button of bar.querySelectorAll("[title*='Ctrl+']")) button.title = button.title.replace("Ctrl+", "⌘");
-  }
-  fillSwatches(bar.querySelector(".format-color .color-grid"), TEXT_COLORS, "文字色");
-  fillSwatches(bar.querySelector(".format-background .color-grid"), BACKGROUND_COLORS, "背景色");
-  setFontSize(keptFontSize());
-
   bar.addEventListener("click", (event) => {
-    const target = event.target.closest("button");
-    if (target === null || !bar.contains(target)) return;
-    const menu = target.closest("details.menu");
+    const button = event.target.closest("button");
+    if (button === null || !bar.contains(button)) return;
+    const menu = button.closest("details.menu");
     if (menu !== null) menu.open = false;
-    const { format, heading, fontSize, color } = target.dataset;
+    const { format, heading, color } = button.dataset;
     if (format !== undefined) apply(FORMATS[format]);
     else if (heading !== undefined) apply(setHeading, Number(heading));
     else if (color !== undefined) {
       const value = color === "" ? null : color;
       apply(menu.classList.contains("format-color") ? setTextColor : setBackgroundColor, value);
-    } else if (fontSize !== undefined) {
-      setFontSize(fontSize);
-      keepFontSize(fontSize);
-      editor.focus();
     } else if (menu === linkMenu) insertTypedLink();
   });
   // The URL typed is cleared once the menu has closed: the `toggle` event comes later than the opening, maybe after
@@ -151,19 +134,60 @@ export function createFormatBar(bar, editor, host) {
     event.preventDefault();
     insertTypedLink();
   });
-  // A menu closed by Esc or a click outside gives the focus back to the editor when it had it.
+  // A menu closed by Esc or a click outside gives the focus back to the target when it had it.
   for (const menu of menus) {
     menu.addEventListener("toggle", () => {
-      if (!menu.open && menu.contains(document.activeElement)) editor.focus();
+      if (!menu.open && menu.contains(document.activeElement)) target().focus();
     });
   }
+  return {
+    apply,
+    openLink() {
+      linkMenu.open = true;
+    },
+  };
+}
+
+// Fills the format bar `bar` (an empty `.format-bar`) from the page's #format-bar-template and wires it to the body
+// field `editor` (bodyeditor.js), whose element is `host`. Returns the bar's table button (`.format-table`), which
+// bodytables.js wires.
+export function createFormatBar(bar, editor, host) {
+  fillFormatBar(bar, "format-bar-template");
+  const { apply, openLink } = wireFormatBar(bar, () => editor);
+
+  // Indents or outdents the lines of the selection when they are a list's items; otherwise does nothing (and Tab
+  // moves to the next field).
+  function shiftItems(format) {
+    const { from, to } = editor.selection;
+    if (!inListItems(editor.value, from, to)) return false;
+    apply(format);
+    return true;
+  }
+
+  function setFontSize(size) {
+    host.dataset.fontSize = size;
+    for (const item of bar.querySelectorAll("[data-font-size]")) {
+      item.setAttribute("aria-pressed", String(item.dataset.fontSize === size));
+    }
+    editor.view.requestMeasure();
+  }
+
+  setFontSize(keptFontSize());
+  // The items of the font size (their menu is closed by wireFormatBar's handler).
+  bar.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-font-size]");
+    if (item === null || !bar.contains(item)) return;
+    setFontSize(item.dataset.fontSize);
+    keepFontSize(item.dataset.fontSize);
+    editor.focus();
+  });
 
   editor.addExtension(
     keymap.of([
       { key: "Mod-b", run: () => (apply(toggleBold), true), preventDefault: true },
       { key: "Mod-i", run: () => (apply(toggleItalic), true), preventDefault: true },
       { key: "Mod-u", run: () => (apply(toggleUnderline), true), preventDefault: true },
-      { key: "Mod-k", run: () => ((linkMenu.open = true), true), preventDefault: true },
+      { key: "Mod-k", run: () => (openLink(), true), preventDefault: true },
       { key: "Tab", run: () => shiftItems(indentLines) },
       { key: "Shift-Tab", run: () => shiftItems(outdentLines) },
     ]),
