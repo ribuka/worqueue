@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, Route, expect
+from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.ops import NewTask, TaskEdit, add_task, close_task, edit_task
 from worqueue.store.queue import read_queue
@@ -98,15 +98,6 @@ def test_saving_a_task_changed_after_opening_it_shows_an_error(
 
 # The page's reads of task 1.
 TASK_1_READS = re.compile(r"/api/tasks/1$")
-
-
-def wait_held(page: Page, held: list[Route]) -> None:
-    """Wait until an add is held."""
-    for _ in range(100):
-        if held:
-            return
-        page.wait_for_timeout(50)
-    raise AssertionError("no read was held")
 
 
 def test_a_late_read_of_another_task_does_not_replace_the_open_one(
@@ -323,33 +314,25 @@ def test_a_refused_add_shows_the_error_and_keeps_the_draft(page: Page, server: s
     expect(page.locator("#edit-title")).to_have_value("断られる")
 
 
-def hold_adds(page: Page) -> list[Route]:
-    """Hold the page's adds (POST /api/tasks) until the test continues them; return the held requests."""
-    held: list[Route] = []
-    page.route(
-        "**/api/tasks",
-        lambda route: held.append(route) if route.request.method == "POST" else route.continue_(),
-    )
-    return held
+# The page's adds.
+ADDS = re.compile(r"/api/tasks$")
 
 
 def test_a_task_opened_while_adding_is_not_replaced_by_the_added_one(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
 ) -> None:
     """Opening and editing task 1 (discarding the draft) while 作成 is answered keeps it; the row is added."""
     add_task(data, NewTask(title="既存", kind="implement"), now)
     page.goto(server)
-    held = hold_adds(page)
     open_new(page, "作る")
-    page.click("#edit-save")
-    wait_held(page, held)
+    held = hold_writes(ADDS, "POST", lambda: page.click("#edit-save"))
 
     row(page, 1).click()
     page.click("#confirm-proceed")
     expect(page.locator("#detail-view")).to_be_visible()
     page.click("#detail-edit")
     page.fill("#edit-title", "入力中")
-    held[0].continue_()
+    held.routes[0].continue_()
 
     expect(row(page, 2)).to_have_count(1)
     page.wait_for_load_state("networkidle")
@@ -357,17 +340,15 @@ def test_a_task_opened_while_adding_is_not_replaced_by_the_added_one(
     expect(page.locator("#edit-title")).to_have_value("入力中")
 
 
-def test_a_panel_closed_while_adding_is_not_reopened(page: Page, server: str) -> None:
+def test_a_panel_closed_while_adding_is_not_reopened(page: Page, server: str, hold_writes: Callable) -> None:
     """Closing the panel (discarding the draft) while 作成 is answered keeps it closed; the row is added."""
     page.goto(server)
-    held = hold_adds(page)
     open_new(page, "作る")
-    page.click("#edit-save")
-    wait_held(page, held)
+    held = hold_writes(ADDS, "POST", lambda: page.click("#edit-save"))
 
     page.click("#detail-close")
     page.click("#confirm-proceed")
-    held[0].continue_()
+    held.routes[0].continue_()
 
     expect(row(page, 1)).to_have_count(1)
     page.wait_for_load_state("networkidle")

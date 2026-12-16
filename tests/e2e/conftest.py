@@ -30,7 +30,7 @@ CHROME_UNSAFE_PORTS = frozenset(
 # How long expect_body waits for the text, as Playwright's expect does by default.
 EXPECT_TIMEOUT_SECONDS = 5
 EXPECT_POLL_MS = 50
-# How long hold_reads waits for a read to hold.
+# How long hold_reads and hold_writes wait for a request to hold.
 HOLD_TIMEOUT_MS = 5000
 # How long wait_for_write waits for the server to answer a write of the page.
 WRITE_TIMEOUT_MS = 30_000
@@ -272,7 +272,7 @@ def timed(app: ASGIApp) -> ASGIApp:
 
 @dataclass(frozen=True)
 class HeldRequests:
-    """The requests ``hold_reads`` held.
+    """The requests ``hold_reads`` or ``hold_writes`` held.
 
     Attributes
     ----------
@@ -349,12 +349,28 @@ def hold_reads(page: Page) -> Callable[..., HeldRequests]:
     ``HeldRequests``. It holds the requests of every method to the URLs.
     """
 
-    def hold(
+    def hold_the_reads(
         url: re.Pattern[str], action: Callable[[], None], count: int = 1, at_most: int | None = None
     ) -> HeldRequests:
         return hold_requests(page, url, lambda _route, held: at_most is None or held < at_most, action, count)
 
-    return hold
+    return hold_the_reads
+
+
+@pytest.fixture
+def hold_writes(page: Page) -> Callable[..., HeldRequests]:
+    """Return the function that holds the page's writes of a method to the URLs given from before the action given runs.
+
+    The function takes the URLs (``re.Pattern[str]``), the method of the writes held (e.g. ``"PATCH"``), the action,
+    and optionally ``count`` (how many writes to wait for, 1 by default). The requests of the other methods to the
+    URLs (e.g. ``GET`` of the same task) go on. It runs the action, waits until ``count`` writes are held (failing
+    after 5 seconds), and returns the ``HeldRequests``.
+    """
+
+    def hold_the_writes(url: re.Pattern[str], method: str, action: Callable[[], None], count: int = 1) -> HeldRequests:
+        return hold_requests(page, url, lambda route, _held: route.request.method == method, action, count)
+
+    return hold_the_writes
 
 
 def bound_socket(refused: Container[int]) -> socket.socket:

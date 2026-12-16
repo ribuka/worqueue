@@ -1,15 +1,16 @@
 """E2E tests of a write of a detail panel in progress and its success told by the toast (see "Web UI の詳細パネル" in docs/spec.md).
 
-The writes are held by ``page.route`` to read the panel while they run, then continued (or answered by the test).
+The writes are held by ``hold_writes`` to read the panel while they run, then continued.
 """
 
 import datetime as dt
+import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, Route, expect
+from playwright.sync_api import Locator, Page, expect
 
 from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task, close_task
@@ -17,48 +18,12 @@ from worqueue.store.task import read_task
 
 pytestmark = pytest.mark.e2e
 
-# How long a test waits for a request to be held, in steps of HELD_POLL_MS.
-HELD_POLLS = 100
-HELD_POLL_MS = 50
-
-
-def hold(page: Page, pattern: str, method: str) -> list[Route]:
-    """Hold the page's requests of ``method`` to ``pattern`` until the test continues them; let the others through.
-
-    Parameters
-    ----------
-    page : Page
-        The page whose requests are routed.
-    pattern : str
-        The glob of the URLs routed.
-    method : str
-        The method of the requests held.
-
-    Returns
-    -------
-    list[Route]
-        The held requests, appended as they are sent.
-    """
-    held: list[Route] = []
-    page.route(pattern, lambda route: held.append(route) if route.request.method == method else route.continue_())
-    return held
-
-
-def wait_held(page: Page, held: list[Route]) -> None:
-    """Wait until a request is held in ``held``.
-
-    Parameters
-    ----------
-    page : Page
-        The page that sends it.
-    held : list[Route]
-        The list of ``hold``.
-    """
-    for _ in range(HELD_POLLS):
-        if held:
-            return
-        page.wait_for_timeout(HELD_POLL_MS)
-    raise AssertionError("no request was held")
+# The URLs of the page's writes held.
+TASK_1 = re.compile(r"/api/tasks/1$")
+TASKS = re.compile(r"/api/tasks$")
+NOTE_1 = re.compile(r"/api/notes/1$")
+TASK_1_LOG = re.compile(r"/api/tasks/1/log$")
+TASK_1_CLOSE = re.compile(r"/api/tasks/1/close$")
 
 
 def has_attribute(locator: Locator, name: str) -> bool:
@@ -94,14 +59,14 @@ def task(data: Path, now: datetime) -> None:
     add_task(data, NewTask(title="タスク", kind="implement"), now)
 
 
-def test_saving_shows_its_progress_and_sends_once(page: Page, server: str, data: Path, task: None) -> None:
+def test_saving_shows_its_progress_and_sends_once(
+    page: Page, server: str, data: Path, task: None, hold_writes: Callable
+) -> None:
     """While its PATCH is held, 保存 is busy (保存中…, a spinner) and disabled, キャンセル too, and the form inert; a second click sends nothing."""
     open_editing(page, server)
-    patches = hold(page, "**/api/tasks/1", "PATCH")
     page.fill("#edit-title", "新しいタイトル")
 
-    page.click("#edit-save")
-    wait_held(page, patches)
+    patches = hold_writes(TASK_1, "PATCH", lambda: page.click("#edit-save"))
 
     save = page.locator("#edit-save")
     expect(save).to_be_disabled()
@@ -112,9 +77,9 @@ def test_saving_shows_its_progress_and_sends_once(page: Page, server: str, data:
     expect(page.locator("#edit-form")).to_have_js_property("inert", True)
     save.click(force=True)
     page.wait_for_timeout(300)
-    assert len(patches) == 1
+    assert len(patches.routes) == 1
 
-    patches[0].continue_()
+    patches.routes[0].continue_()
 
     expect(page.locator("#detail-view")).to_be_visible()
     expect(page.locator("#edit-form")).to_be_hidden()
@@ -150,23 +115,23 @@ def test_a_refused_save_ends_its_progress_without_the_toast(page: Page, server: 
     expect(page.locator("#toast")).to_be_hidden()
 
 
-def test_creating_a_draft_shows_its_progress_and_the_toast(page: Page, server: str, data: Path, task: None) -> None:
+def test_creating_a_draft_shows_its_progress_and_the_toast(
+    page: Page, server: str, data: Path, task: None, hold_writes: Callable
+) -> None:
     """作成 of an empty draft is busy as 作成中… while its POST is held, and tells 作成しました once created."""
     page.goto(server)
     expect(page.locator('#queue li[data-id="1"]')).to_be_visible()
     page.click("#add-button")
     page.fill("#edit-title", "新しいタスク")
-    posts = hold(page, "**/api/tasks", "POST")
 
-    page.click("#edit-save")
-    wait_held(page, posts)
+    posts = hold_writes(TASKS, "POST", lambda: page.click("#edit-save"))
 
     save = page.locator("#edit-save")
     expect(save).to_have_attribute("aria-busy", "true")
     expect(save).to_be_disabled()
     expect(save).to_have_text("作成中…")
 
-    posts[0].continue_()
+    posts.routes[0].continue_()
 
     expect(page.locator("#detail-title")).to_have_text("新しいタスク #2")
     expect_toast(page, "作成しました")
@@ -181,13 +146,13 @@ def log(page: Page) -> None:
 
 
 @pytest.mark.parametrize(
-    ("press", "button", "pattern", "method", "told"),
+    ("press", "button", "url", "method", "told"),
     [
-        (log, "#log-submit", "**/api/tasks/1/log", "POST", "追記しました"),
-        (lambda page: page.click("#close-done"), "#close-done", "**/api/tasks/1/close", "POST", "完了にしました"),
-        (lambda page: page.click("#close-cancel"), "#close-cancel", "**/api/tasks/1/close", "POST", "中止にしました"),
+        (log, "#log-submit", TASK_1_LOG, "POST", "追記しました"),
+        (lambda page: page.click("#close-done"), "#close-done", TASK_1_CLOSE, "POST", "完了にしました"),
+        (lambda page: page.click("#close-cancel"), "#close-cancel", TASK_1_CLOSE, "POST", "中止にしました"),
         # Enter in the reason sends the close form as by its first button, 完了にする.
-        (lambda page: page.press("#close-reason", "Enter"), "#close-done", "**/api/tasks/1/close", "POST", "完了にしました"),
+        (lambda page: page.press("#close-reason", "Enter"), "#close-done", TASK_1_CLOSE, "POST", "完了にしました"),
     ],
     ids=["log", "done", "cancel", "enter-in-reason"],
 )
@@ -197,16 +162,15 @@ def test_the_buttons_of_the_record_show_their_progress_and_the_toast(
     task: None,
     press: Callable[[Page], None],
     button: str,
-    pattern: str,
+    url: re.Pattern[str],
     method: str,
     told: str,
+    hold_writes: Callable,
 ) -> None:
     """追記, 完了にする, and 中止にする are busy and disabled while their write is held, then tell it in the toast."""
     open_task(page, server)
-    held = hold(page, pattern, method)
 
-    press(page)
-    wait_held(page, held)
+    held = hold_writes(url, method, lambda: press(page))
 
     expect(page.locator(button)).to_have_attribute("aria-busy", "true")
     expect(page.locator(button)).to_be_disabled()
@@ -214,26 +178,26 @@ def test_the_buttons_of_the_record_show_their_progress_and_the_toast(
     for other in ("#log-submit", "#close-done", "#close-cancel"):
         expect(page.locator(other)).to_be_disabled()
 
-    held[0].continue_()
+    held.routes[0].continue_()
 
     expect_toast(page, told)
     assert not has_attribute(page.locator(button), "aria-busy")
 
 
-def test_reopening_shows_its_progress_and_the_toast(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_reopening_shows_its_progress_and_the_toast(
+    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
+) -> None:
     """開き直す is busy and disabled while its PATCH is held, then tells 開き直しました."""
     add_task(data, NewTask(title="終えた", kind="implement"), now)
     close_task(data, 1, "done", None, now)
     open_task(page, f"{server}#?status=closed")
-    patches = hold(page, "**/api/tasks/1", "PATCH")
 
-    page.click("#reopen")
-    wait_held(page, patches)
+    patches = hold_writes(TASK_1, "PATCH", lambda: page.click("#reopen"))
 
     expect(page.locator("#reopen")).to_have_attribute("aria-busy", "true")
     expect(page.locator("#reopen")).to_be_disabled()
 
-    patches[0].continue_()
+    patches.routes[0].continue_()
 
     expect(page.locator("#detail-status")).to_have_text("todo")
     expect_toast(page, "開き直しました")
@@ -258,34 +222,32 @@ def test_save_can_be_pressed_only_with_changes(
 
 
 def test_the_spinner_stays_still_with_reduced_motion(
-    page: Page, server: str, task: None, style: Callable[[Locator, str], str]
+    page: Page, server: str, task: None, style: Callable[[Locator, str], str], hold_writes: Callable
 ) -> None:
     """With the reduced motion preferred, the spinner of a busy 保存 is shown without its animation."""
     page.emulate_media(reduced_motion="reduce")
     open_editing(page, server)
-    patches = hold(page, "**/api/tasks/1", "PATCH")
     page.fill("#edit-title", "新しいタイトル")
 
-    page.press("#edit-title", "Enter")
-    wait_held(page, patches)
+    patches = hold_writes(TASK_1, "PATCH", lambda: page.press("#edit-title", "Enter"))
 
     spinner = page.locator("#edit-save .spinner")
     expect(spinner).to_be_visible()
     assert style(spinner, "animationName") == "none"
-    patches[0].continue_()
+    patches.routes[0].continue_()
     expect_toast(page, "保存しました")
 
 
-def test_saving_a_note_shows_its_progress_and_the_toast(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_saving_a_note_shows_its_progress_and_the_toast(
+    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
+) -> None:
     """The note's 保存 is busy as 保存中… while its PATCH is held, with キャンセル disabled and the form inert, then tells 保存しました."""
     add_note(data, NewNote(title="定例", date=dt.date(2026, 12, 1)), now)
     page.goto(f"{server}#notes?note=1")
     page.click("#note-edit")
-    patches = hold(page, "**/api/notes/1", "PATCH")
     page.fill("#note-edit-title", "週次の定例")
 
-    page.click("#note-save")
-    wait_held(page, patches)
+    patches = hold_writes(NOTE_1, "PATCH", lambda: page.click("#note-save"))
 
     save = page.locator("#note-save")
     expect(save).to_have_attribute("aria-busy", "true")
@@ -294,21 +256,21 @@ def test_saving_a_note_shows_its_progress_and_the_toast(page: Page, server: str,
     expect(page.locator("#note-cancel")).to_be_disabled()
     expect(page.locator("#note-form")).to_have_js_property("inert", True)
 
-    patches[0].continue_()
+    patches.routes[0].continue_()
 
     expect(page.locator("#note-form")).to_be_hidden()
     expect_toast(page, "保存しました")
 
 
-def test_opening_another_task_while_saving_ends_the_progress(page: Page, server: str, data: Path, now: datetime) -> None:
+def test_opening_another_task_while_saving_ends_the_progress(
+    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
+) -> None:
     """Task 2 opened while task 1's PATCH is held can be edited at once; the save goes on and still tells 保存しました."""
     add_task(data, NewTask(title="タスク", kind="implement"), now)
     add_task(data, NewTask(title="別のタスク", kind="implement"), now)
     open_editing(page, server)
-    patches = hold(page, "**/api/tasks/1", "PATCH")
     page.fill("#edit-title", "新しいタイトル")
-    page.click("#edit-save")
-    wait_held(page, patches)
+    patches = hold_writes(TASK_1, "PATCH", lambda: page.click("#edit-save"))
 
     page.locator('#queue li[data-id="2"] .issue-title').click()
     page.click("#confirm-proceed")  # the title typed is still unsaved while it is sent
@@ -324,30 +286,28 @@ def test_opening_another_task_while_saving_ends_the_progress(page: Page, server:
     page.fill("#edit-title", "別のタスク（改）")
     expect(save).to_be_enabled()
 
-    patches[0].continue_()
+    patches.routes[0].continue_()
 
     expect_toast(page, "保存しました")
     assert read_task(data, 1).title == "新しいタイトル"
 
 
 def test_what_is_typed_in_another_task_opened_while_saving_is_kept(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
 ) -> None:
     """The title typed in task 2, opened while task 1's PATCH is held, stays once the save is done; the queue reads it."""
     add_task(data, NewTask(title="タスク", kind="implement"), now)
     add_task(data, NewTask(title="別のタスク", kind="implement"), now)
     open_editing(page, server)
-    patches = hold(page, "**/api/tasks/1", "PATCH")
     page.fill("#edit-title", "新しいタイトル")
-    page.click("#edit-save")
-    wait_held(page, patches)
+    patches = hold_writes(TASK_1, "PATCH", lambda: page.click("#edit-save"))
     page.locator('#queue li[data-id="2"] .issue-title').click()
     page.click("#confirm-proceed")  # the title typed is still unsaved while it is sent
     expect(page.locator("#detail-title")).to_have_text("別のタスク #2")
     page.click("#detail-edit")
     page.fill("#edit-title", "別のタスク（改）")
 
-    patches[0].continue_()
+    patches.routes[0].continue_()
 
     expect_toast(page, "保存しました")  # told once the page is read again
     expect(page.locator('#queue li[data-id="1"] .issue-title')).to_have_text("新しいタイトル")

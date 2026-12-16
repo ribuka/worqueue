@@ -10,7 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, Request, Route, expect
+from playwright.sync_api import Locator, Page, Request, expect
 
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import body_of, read_task, write_task
@@ -312,31 +312,25 @@ def test_a_checkbox_asks_before_discarding_an_unsaved_entry(page: Page, server: 
 
 
 def test_a_checkbox_does_nothing_while_a_write_of_the_panel_runs(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
 ) -> None:
     """While an entry is being sent, a checkbox sends nothing (追記 is disabled meanwhile, so one entry is sent)."""
     add_task(data, NewTask(title="タスク", kind="implement", body="- [ ] 一つ目"), now)
     open_task(page, server, 1)
-    held: list[Route] = []
-    page.route("**/api/tasks/1/log", lambda route: held.append(route))
     edits: list[Request] = []
     page.on("request", lambda request: edits.append(request) if request.method == "PATCH" else None)
     toggle_history(page)
     page.fill("#log-content", "一回目")
-    page.click("#log-submit")
-    for _ in range(100):
-        if held:
-            break
-        page.wait_for_timeout(50)
-    assert len(held) == 1
+    held = hold_writes(re.compile(r"/api/tasks/1/log$"), "POST", lambda: page.click("#log-submit"))
+    assert len(held.routes) == 1
 
     page.locator("#detail-body .task-list-item-checkbox").click()
     page.wait_for_timeout(300)
 
     assert edits == []
-    held[0].continue_()
+    held.routes[0].continue_()
     expect(page.locator("#history")).to_contain_text("一回目")
-    assert len(held) == 1
+    assert len(held.routes) == 1
     assert body_of(read_task(data, 1).markdown) == "- [ ] 一つ目"
     expect(page.locator("#error")).to_be_hidden()
 
