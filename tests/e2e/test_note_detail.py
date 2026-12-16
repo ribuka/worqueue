@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Request, expect
 
 from tests.e2e.conftest import HAS_FOCUS, READ_BODY_SELECTION
 from worqueue.store.note import note_path, read_note
@@ -119,10 +119,30 @@ def test_the_hash_opens_the_note_and_a_missing_one_shows_an_error(
     expect(page.locator("#note-detail")).to_be_hidden()
 
 
-def test_a_draft_with_an_empty_title_is_created_with_the_time(
+# The time the draft is opened at in the tests of its title (the browser's local time), and the title it starts with.
+DRAFT_OPENED = datetime(2026, 12, 16, 14, 3, 27).astimezone()
+DRAFT_TITLE = "2026-12-16T14:03:27_"
+
+
+def is_note_add(request: Request) -> bool:
+    """Return whether the request creates a note (``POST /api/notes``)."""
+    return request.method == "POST" and request.url.endswith("/api/notes")
+
+
+def open_draft_at(page: Page, server: str, opened: datetime) -> Locator:
+    """Open the notes view and its draft with the browser's clock fixed at ``opened``; return the draft's title field."""
+    page.clock.set_fixed_time(opened)
+    page.goto(f"{server}#notes")
+    page.click("#add-button")
+    title = page.locator("#note-edit-title")
+    expect(title).to_have_value(DRAFT_TITLE)
+    return title
+
+
+def test_a_draft_with_an_emptied_title_is_created_with_the_time(
     page: Page, server: str, data: Path, now: datetime, pick_bucket: Callable
 ) -> None:
-    """追加 of the notes view opens the draft; 作成 with an empty title writes the time of creation.
+    """追加 of the notes view opens the draft; 作成 with the title emptied sends none: the server writes the time.
 
     The draft has today's date; the note created is shown to read with the hash naming it.
     """
@@ -133,13 +153,18 @@ def test_a_draft_with_an_empty_title_is_created_with_the_time(
         datetime.now().astimezone().date().isoformat()
     )
     expect(page.locator("#note-save")).to_have_text("作成")
+    page.fill("#note-edit-title", "")
     page.fill("#note-edit-date", "2026-12-04")
     page.fill("#note-edit-person", "佐藤")
     page.press("#note-edit-person", "Enter")
     pick_bucket("案件Y", "note-edit-bucket")
     type_body(page, "本文の文字")
-    page.click("#note-save")
+    with page.expect_request(is_note_add) as add:
+        page.click("#note-save")
 
+    sent = add.value.post_data_json
+    assert sent is not None
+    assert "title" not in sent
     expect(page.locator("#note-view")).to_be_visible()
     expect(page).to_have_url(f"{server}#notes?note=1")
     saved = read_note(data, 1)
@@ -151,6 +176,61 @@ def test_a_draft_with_an_empty_title_is_created_with_the_time(
         "本文の文字",
     )
     expect(page.locator("#note-list > li")).to_have_count(1)
+
+
+def test_the_draft_title_starts_with_the_time_muted_and_what_is_typed_goes_on_after_it(
+    page: Page, server: str, data: Path, style: Callable[[Locator, str], str], pick_bucket: Callable
+) -> None:
+    """The draft's title starts as the time it is opened and ``_``, muted, with the cursor at its end (Issue #181).
+
+    What is typed goes on after the ``_`` in the usual color (as the date field's), and is the title of the note.
+    """
+    title = open_draft_at(page, server, DRAFT_OPENED)
+    expect(title).to_be_focused()
+    assert title.evaluate("(input) => [input.selectionStart, input.selectionEnd]") == [20, 20]
+    expect(title).to_have_attribute("data-prefilled", "")
+    muted = style(title, "color")
+    usual = style(page.locator("#note-edit-date"), "color")
+    assert muted != usual
+
+    page.keyboard.type("定例")
+    expect(title).to_have_value(f"{DRAFT_TITLE}定例")
+    expect(title).not_to_have_attribute("data-prefilled", re.compile(".*"))
+    assert style(title, "color") == usual
+    pick_bucket("案件Y", "note-edit-bucket")
+    page.click("#note-save")
+
+    expect(page.locator("#note-view")).to_be_visible()
+    assert read_note(data, 1).title == "2026-12-16T14:03:27_定例"
+
+
+def test_a_draft_title_left_as_it_starts_is_created_as_the_time(
+    page: Page, server: str, data: Path, pick_bucket: Callable
+) -> None:
+    """作成 with nothing typed in the draft's title sends the time it was opened, without the ``_`` (Issue #181)."""
+    open_draft_at(page, server, DRAFT_OPENED)
+    pick_bucket("案件Y", "note-edit-bucket")
+    with page.expect_request(is_note_add) as add:
+        page.click("#note-save")
+
+    sent = add.value.post_data_json
+    assert sent is not None
+    assert sent["title"] == "2026-12-16T14:03:27"
+    expect(page.locator("#note-view")).to_be_visible()
+    assert read_note(data, 1).title == "2026-12-16T14:03:27"
+
+
+def test_the_edit_form_title_is_not_prefilled(page: Page, server: str, note: None) -> None:
+    """The edit form of a note opened after the draft shows its title as it is, not muted (Issue #181)."""
+    open_draft_at(page, server, DRAFT_OPENED)
+    page.locator('#note-list > li[data-id="1"]').click()
+    page.click("#confirm-proceed")
+    expect(page.locator("#note-title")).to_contain_text("メモ 1")
+    page.click("#note-edit")
+
+    title = page.locator("#note-edit-title")
+    expect(title).to_have_value("定例")
+    expect(title).not_to_have_attribute("data-prefilled", re.compile(".*"))
 
 
 def test_editing_saves_the_changed_fields(

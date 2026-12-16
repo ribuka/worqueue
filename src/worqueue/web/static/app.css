@@ -1016,6 +1016,11 @@ details.task-menu > .menu-body {
   right: 0;
 }
 
+/* The time the note's draft was opened, put in its title to type on from: muted until something is typed in it. */
+#note-edit-title[data-prefilled] {
+  color: var(--muted);
+}
+
 .chip-scroll .labels,
 .chip-scroll .dependencies {
   flex-wrap: nowrap;

@@ -36,16 +36,19 @@ const FIELD_NAMES = {
 // The name of a draft (always unsaved: it is no note yet).
 const DRAFT_NAME = "新しいメモ";
 
-// Returns today's date in the local time as YYYY-MM-DD (the date of a new note).
-function today() {
+// Returns the time now in the local time as YYYY-MM-DDTHH:MM:SS (24-hour), as the server writes a note's time.
+function localTime() {
   const now = new Date();
   const two = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  const date = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  return `${date}T${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`;
 }
 
-// Returns the fields of an empty draft (on 追加): an empty title (the server puts the time it is created), today.
-function emptyDraft() {
-  return { title: "", date: today(), people: [], bucket: null, labels: [], tasks: [], links: [], body: "" };
+// Returns the fields of an empty draft (on 追加) opened at `time` (YYYY-MM-DDTHH:MM:SS): the title `<time>_` to type
+// on from, the date of `time`.
+function emptyDraft(time) {
+  const date = time.slice(0, 10);
+  return { title: `${time}_`, date, people: [], bucket: null, labels: [], tasks: [], links: [], body: "" };
 }
 
 // Returns the fields of a note as the edit form takes them (its tasks by their IDs), with its body.
@@ -64,6 +67,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   const field = (id) => document.getElementById(id);
   let current = null; // the note shown: {id, version, archived, initial, tasks}
   let draft = false; // whether the draft of a new note is shown instead
+  let draftTime = ""; // the time the draft was opened (YYYY-MM-DDTHH:MM:SS), its title first `<draftTime>_`
   // Counts opens and closes: a response read for an earlier one is dropped.
   let generation = 0;
   // Counts the writes of the panel running (from its asking): a checkbox of the body does nothing while any runs.
@@ -152,17 +156,22 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     if (!again) fold.toTop();
   }
 
-  // Shows, in place of what the panel showed, an empty draft of a new note with the focus on the title.
+  // Shows, in place of what the panel showed, an empty draft of a new note with the focus at the end of the title:
+  // the time it is opened and `_`, muted (data-prefilled) until something is typed in it.
   function openNew() {
     generation++;
     draft = true;
+    draftTime = localTime();
     setCurrent(null);
     field("note-title").textContent = DRAFT_NAME;
-    fillForm(emptyDraft(), []);
+    fillForm(emptyDraft(draftTime), []);
+    const title = field("note-edit-title");
+    title.dataset.prefilled = "";
     setMode("draft");
     fold.show();
     fold.toTop();
-    field("note-edit-title").focus();
+    title.focus();
+    title.setSelectionRange(title.value.length, title.value.length);
   }
 
   // Shows the fields of the note in the reading mode: its tasks ([{id, title, status}]) each a button that opens it
@@ -213,6 +222,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   // Shows the note to read ("view"), its edit form ("edit"), or the draft of a new note ("draft": the edit form, sent
   // by 作成). The form reads the people it offers each time it is shown.
   function setMode(mode) {
+    if (mode !== "draft") delete field("note-edit-title").dataset.prefilled;
     if (mode !== "view") peopleOptions.load();
     field("note-view").hidden = mode !== "view";
     field("note-edit").hidden = mode !== "view";
@@ -303,6 +313,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     setCurrent(null);
     fold.close();
     bodyMenu.reset();
+    delete field("note-edit-title").dataset.prefilled;
   }
 
   // Returns `fields` with the images their body refers to, if any.
@@ -316,13 +327,15 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     return editNote(current.id, { version: current.version, ...withImages(editedFields()) });
   }
 
-  // Creates the note of the draft from all the fields of the form (the title only when typed; a bucket is picked: see
-  // the form's submit), and shows it to read unless another note or the draft was opened, or the panel closed, while
-  // it was being created.
+  // Creates the note of the draft from all the fields of the form (a bucket is picked: see the form's submit), and
+  // shows it to read unless another note or the draft was opened, or the panel closed, while it was being created.
+  // The title: the time the draft was opened when nothing is typed after its `_`, none when emptied (the server puts
+  // the time it is created), else as typed.
   async function create() {
     const mine = generation;
     const { title, ...values } = formValues();
-    const { note } = await addNote({ ...withImages(values), ...(title.trim() === "" ? {} : { title }) });
+    const sent = title === `${draftTime}_` ? draftTime : title;
+    const { note } = await addNote({ ...withImages(values), ...(sent.trim() === "" ? {} : { title: sent }) });
     if (mine === generation) await open(note.id);
   }
 
@@ -370,6 +383,8 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   }
 
   for (const type of ["input", "change"]) field("note-form").addEventListener(type, drawSave);
+  // What is typed in the draft's title is no longer muted, even if it is put back as it was.
+  field("note-edit-title").addEventListener("input", () => delete field("note-edit-title").dataset.prefilled);
   // Sent by 保存 or by Enter in a field (no submitter), which counts as 保存; not without a bucket (checked before it is
   // shown in progress).
   field("note-form").addEventListener("submit", (event) => {
