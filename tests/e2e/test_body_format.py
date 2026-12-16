@@ -137,19 +137,24 @@ BAR_LAYOUT = """(bar) => ({
   clientWidth: bar.clientWidth,
 })"""
 
-# The color and opacity of each of the format bar's 15 controls (its buttons and its menus' <summary>), and the color
-# of an element in CanvasText beside the bar (the body's text color, in the same color scheme).
+# The color and opacity of each of the format bar's 15 controls (its buttons and its menus' <summary>), the color of
+# an element in CanvasText beside the bar (the body's text color, in the same color scheme), the background of each
+# separator, and that of an element in --muted beside the bar with the --border background (the separator's before).
 BAR_COLORS = """(bar) => {
   const reference = document.createElement('span');
-  reference.style.color = 'CanvasText';
   bar.parentElement.append(reference);
+  reference.style.color = 'CanvasText';
   const canvasText = getComputedStyle(reference).color;
+  reference.style.color = 'var(--muted)';
+  reference.style.background = 'var(--border)';
+  const mutedBorder = getComputedStyle(reference).backgroundColor;
   reference.remove();
   const controls = [...bar.querySelectorAll(':scope > button, :scope > details > summary')].map((control) => {
     const style = getComputedStyle(control);
     return { label: control.getAttribute('aria-label'), color: style.color, opacity: style.opacity };
   });
-  return { canvasText, controls };
+  const separators = [...bar.querySelectorAll('.format-separator')].map((s) => getComputedStyle(s).backgroundColor);
+  return { canvasText, controls, mutedBorder, separators };
 }"""
 
 
@@ -198,7 +203,10 @@ def test_the_format_bar_fits_its_buttons_in_one_row(page: Page, server: str, dat
 def test_the_format_bar_draws_its_buttons_in_the_text_color(
     page: Page, server: str, data: Path, now: datetime, scheme: Literal["light", "dark"]
 ) -> None:
-    """The 15 controls of the format bar of a task and of a note are in CanvasText, not faded as if disabled."""
+    """The 15 controls of the format bar of a task and of a note are in CanvasText, not faded as if disabled.
+
+    The separators keep the --border of the bar's --muted.
+    """
     add_task(data, NewTask(title="本文", kind="implement"), now)
     add_note(data, NewNote(title="定例"), now)
     page.emulate_media(color_scheme=scheme)
@@ -217,6 +225,7 @@ def test_the_format_bar_draws_its_buttons_in_the_text_color(
         assert len(colors["controls"]) == 15
         expected = {"color": colors["canvasText"], "opacity": "1"}
         assert [c for c in colors["controls"] if {"color": c["color"], "opacity": c["opacity"]} != expected] == []
+        assert colors["separators"] == [colors["mutedBorder"]] * 2
 
 
 @pytest.mark.parametrize("menu", ["format-heading", "format-color", "format-background", "format-link", "format-more"])
