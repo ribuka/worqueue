@@ -230,3 +230,104 @@ def test_a_drop_on_a_board_being_read_again_uses_the_versions_of_the_cards_shown
     expect(page.locator("#error")).to_contain_text("変わりました")
     assert (data / "tasks" / "1.md").read_bytes() == after
     held.release()
+
+
+def widths(page: Page) -> dict[str, float]:
+    """Return the width of each status column, by its status."""
+    statuses = ("todo", "doing", "waiting", "closed")
+    return {status: column(page, status).evaluate("c => c.getBoundingClientRect().width") for status in statuses}
+
+
+def fold_button(page: Page) -> Locator:
+    """Return the locator of the button that folds and opens the closed column."""
+    return column(page, "closed").locator("h2 > .column-fold")
+
+
+def test_the_closed_column_folds_into_a_strip_that_widens_the_others_and_opens_again(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Folded, the closed column is a strip of 36px with its count and no cards; opened, it is as before."""
+    add(data, now, "todo", "todo")
+    close_task(data, 2, "done", None, now)
+    open_board(page, server)
+    before = widths(page)
+    button = fold_button(page)
+    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(button).to_have_attribute("aria-label", "closed の列を畳む")
+    expect(button).to_have_attribute("title", "closed の列を畳む")
+
+    button.click()
+
+    folded = widths(page)
+    assert folded["closed"] == 36
+    assert folded["todo"] > before["todo"]
+    expect(card(page, "closed", 2)).to_be_hidden()
+    expect(column(page, "closed").locator(".column-count")).to_be_visible()
+    expect(column(page, "closed").locator(".column-count")).to_have_text("1")
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(button).to_have_attribute("aria-label", "closed の列を開く")
+    expect(button).to_have_attribute("title", "closed の列を開く")
+
+    button.click()
+
+    assert widths(page) == before
+    expect(card(page, "closed", 2)).to_be_visible()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(button).to_have_attribute("aria-label", "closed の列を畳む")
+
+
+def test_the_closed_column_stays_folded_on_a_reload_and_opens_for_a_value_it_does_not_know(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Whether the column is folded is kept in localStorage; a value other than open or folded opens it."""
+    add(data, now, "todo", "todo")
+    close_task(data, 2, "done", None, now)
+    open_board(page, server)
+    fold_button(page).click()
+    assert page.evaluate("localStorage.getItem('worqueue.board.closed')") == "folded"
+
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    expect(fold_button(page)).to_have_attribute("aria-expanded", "false")
+    expect(card(page, "closed", 2)).to_be_hidden()
+    assert widths(page)["closed"] == 36
+
+    page.evaluate("localStorage.setItem('worqueue.board.closed', 'xyz')")
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    expect(fold_button(page)).to_have_attribute("aria-expanded", "true")
+    expect(card(page, "closed", 2)).to_be_visible()
+
+
+def test_a_card_dropped_on_the_folded_closed_column_is_done(page: Page, server: str, data: Path, now: datetime) -> None:
+    """The strip of the folded closed column still takes a drop, which completes the task."""
+    add(data, now, "todo", "todo")
+    open_board(page, server)
+    fold_button(page).click()
+
+    card(page, "todo", 1).drag_to(column(page, "closed"))
+
+    expect(column(page, "closed").locator(".column-count")).to_have_text("1")
+    assert read_task(data, 1).status == "done"
+    assert read_queue(data) == [2]
+    expect(card(page, "closed", 1)).to_be_hidden()
+
+
+def test_a_filter_of_the_closed_tasks_shows_the_folded_column_open_without_the_button(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """With the closed column alone, it is open and has no button; back to the default filter, it is folded again."""
+    add(data, now, "todo", "todo")
+    close_task(data, 2, "done", None, now)
+    open_board(page, server)
+    fold_button(page).click()
+
+    page.goto(f"{server}#kanban?status=closed")
+    expect(card(page, "closed", 2)).to_be_visible()
+    expect(page.locator("#board .column-fold")).to_have_count(0)
+    page.goto(f"{server}#kanban?status=todo")
+    expect(column(page, "closed")).to_be_hidden()
+
+    page.goto(f"{server}#kanban")
+    expect(fold_button(page)).to_have_attribute("aria-expanded", "false")
+    expect(card(page, "closed", 2)).to_be_hidden()

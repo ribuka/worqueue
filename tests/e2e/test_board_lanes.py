@@ -359,3 +359,38 @@ def test_the_closed_cell_of_each_lane_shows_its_20_newest(page: Page, server: st
     expect(cell(page, "B", "closed").locator(".more")).to_be_hidden()
     expect(count(page, "A")).to_have_text("1 件 · closed 22 件")
     expect(page.locator('#board .lane-header h2[data-status="closed"] .column-count')).to_have_text("23")
+
+
+def test_folding_the_closed_column_makes_its_heading_and_cells_strips_that_take_a_drop(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The closed heading's button folds it and every lane's closed cell into strips of 36px, which take a drop.
+
+    A drop on a lane's strip completes the task, and the lanes' counts keep their closed tasks.
+    """
+    add(data, now, {"bucket": "A"}, {"bucket": "A"}, {"bucket": "B"}, {"bucket": "B"}, {"bucket": "A"})
+    for task_id in (2, 4):
+        close_task(data, task_id, "done", None, now)
+    keep_rows(page, "bucket")
+    open_board(page, server)
+    heading = page.locator('#board .lane-header > h2[data-status="closed"]')
+    button = heading.locator(".column-fold")
+    expect(button).to_have_attribute("aria-expanded", "true")
+    wide = box(cell(page, "A", "todo"))["width"]
+
+    button.click()
+
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(button).to_have_attribute("aria-label", "closed の列を開く")
+    assert box(heading)["width"] == 36
+    for value in ("A", "B"):
+        assert box(cell(page, value, "closed"))["width"] == 36
+        expect(cell(page, value, "closed").locator(".card")).to_be_hidden()
+    assert box(cell(page, "A", "todo"))["width"] > wide
+    expect(page.locator("#board .lane-count")).to_have_text(["2 件 · closed 1 件", "1 件 · closed 1 件"])
+
+    card(page, "A", "todo", 1).drag_to(cell(page, "A", "closed"))
+
+    expect(count(page, "A")).to_have_text("1 件 · closed 2 件")
+    assert read_task(data, 1).status == "done"
+    expect(button).to_have_attribute("aria-expanded", "false")

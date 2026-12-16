@@ -2299,6 +2299,53 @@ details.task-menu > .menu-body {
   font-weight: var(--weight-regular);
 }
 
+/* The closed column's heading holds the button that folds the column (closedfold.js) at its end. */
+.column[data-status="closed"] > h2,
+.lane-header > h2[data-status="closed"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Its padding hangs over the heading's line, so that the heading is no higher than those of the other columns. */
+.column-fold {
+  margin-block: calc(-1 * var(--space-1));
+  margin-inline-start: auto;
+}
+
+/* The closed column folded: a strip of 36px at the right, and the open columns share the rest of the width. The row
+   of the headings and each lane's cells keep the same tracks, so that a heading and its cells line up. */
+.board-columns[data-closed-folded],
+.lanes[data-closed-folded] > .lane-header,
+.lanes[data-closed-folded] .lane-cells {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 36px;
+}
+
+.board-columns[data-closed-folded] > .column[data-status="closed"],
+.lanes[data-closed-folded] .lane-cells > .cell[data-status="closed"] {
+  align-items: center;
+  padding-inline: 0;
+}
+
+/* The strip's heading: the button that opens the column at the top, then `closed` and its count written downwards. */
+.board-columns[data-closed-folded] > .column[data-status="closed"] > h2,
+.lanes[data-closed-folded] > .lane-header > h2[data-status="closed"] {
+  writing-mode: vertical-rl;
+  padding: 0;
+}
+
+[data-closed-folded] .column-fold {
+  order: -1;
+  margin: 0;
+  writing-mode: horizontal-tb;
+}
+
+/* The strip holds no cards: a drop on it still closes the task (statusdrop.js), marked by the strip's border alone. */
+.board-columns[data-closed-folded] > .column[data-status="closed"] > :is(.cards, .more),
+.lanes[data-closed-folded] .lane-cells > .cell[data-status="closed"] > :is(.cards, .more) {
+  display: none;
+}
+
 .cards {
   display: flex;
   flex-direction: column;
