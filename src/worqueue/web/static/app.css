@@ -1426,7 +1426,9 @@ details.task-menu > .menu-body {
 
 /* The format bar above the body's editor (formatbar.js): one row of 22px buttons (icon-buttons padded 2px, as the
    table's), 2px apart, its groups split by vertical lines. Its menus open below their buttons; those near its right
-   end open to the left, so that none passes the panel's side. */
+   end open to the left, so that none passes the panel's side. Its buttons are drawn in CanvasText, not the --muted of
+   the other icon-buttons: in --muted they looked like they could not be pressed (Issue #177). The bar itself stays
+   --muted, as its separators' --border is a share of its color. */
 .format-bar {
   display: flex;
   flex-wrap: nowrap;
@@ -1443,6 +1445,7 @@ details.task-menu > .menu-body {
   width: 22px;
   height: 22px;
   padding: var(--space-0-5);
+  color: CanvasText;
 }
 
 .format-bar details.menu > summary {
@@ -1454,7 +1457,6 @@ details.task-menu > .menu-body {
 .format-bar details.menu > summary:hover,
 .format-bar details.menu[open] > summary {
   border-color: var(--border);
-  color: CanvasText;
 }
 
 .format-bar details.menu > summary::after {
