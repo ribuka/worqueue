@@ -148,7 +148,7 @@ def test_opening_a_program_shows_the_error(
 
 def test_links_are_added_renamed_and_removed_in_the_edit_form(page: Page, server: str, data: Path, now: datetime) -> None:
     """リンクを追加 adds a row; a row's name can change; 削除 takes it out; each 保存 writes the links."""
-    add_task(data, NewTask(title="a", kind="implement"), now)
+    add_task(data, NewTask(title="a", kind="implement", bucket="案件A"), now)
     open_task(page, server, 1)
 
     page.click("#detail-edit")
@@ -193,7 +193,7 @@ def test_unchanged_links_cannot_be_saved(page: Page, server: str, data: Path, no
 
 def test_an_invalid_location_shows_the_error(page: Page, server: str, data: Path, now: datetime) -> None:
     """A location the server refuses is shown in the error bar, and nothing is written."""
-    add_task(data, NewTask(title="a", kind="implement"), now)
+    add_task(data, NewTask(title="a", kind="implement", bucket="案件A"), now)
     before = (data / "tasks" / "1.md").read_bytes()
     open_task(page, server, 1)
 

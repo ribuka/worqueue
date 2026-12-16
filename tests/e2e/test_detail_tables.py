@@ -64,7 +64,7 @@ def open_dialog_on(
     page: Page, server: str, data: Path, now: datetime, text: str, offset: int, put_cursor: Callable[[int], None]
 ) -> None:
     """Make task 1 with body ``text``, edit it, and open the dialog with the cursor put at ``offset`` by ``put_cursor``."""
-    add_task(data, NewTask(title="表", kind="implement", body=text), now)
+    add_task(data, NewTask(title="表", kind="implement", bucket="案件A", body=text), now)
     open_editing(page, server)
     put_cursor(offset)
     page.click("#format-bar .format-table")
@@ -132,11 +132,14 @@ def test_a_new_table_goes_after_the_cursors_line_and_is_saved(
     assert body(data) == f"メモ\n\n{table}\n\n続き"
 
 
-def test_a_table_put_in_an_empty_draft_is_created_with_it(page: Page, server: str, data: Path) -> None:
+def test_a_table_put_in_an_empty_draft_is_created_with_it(
+    page: Page, server: str, data: Path, pick_bucket: Callable
+) -> None:
     """In an empty draft, the table is the whole body of the task created."""
     page.goto(server)
     page.click("#add-button")
     page.fill("#edit-title", "表の下書き")
+    pick_bucket("案件A")
 
     page.click("#format-bar .format-table")
     cell(page, -1, 0).fill("a")

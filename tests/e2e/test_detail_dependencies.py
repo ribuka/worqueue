@@ -20,9 +20,9 @@ TITLES = ("設計", "実装", "レビュー", "リリース")
 
 
 def make(data: Path, now: datetime, *titles: str) -> None:
-    """Add a task of each title, in order."""
+    """Add a task of each title, in order, with a bucket (保存 needs one)."""
     for title in titles:
-        add_task(data, NewTask(title=title, kind="implement"), now)
+        add_task(data, NewTask(title=title, kind="implement", bucket="案件A"), now)
 
 
 def set_dependencies(data: Path, task_id: int, depends_on: tuple[int, ...]) -> None:
@@ -122,7 +122,7 @@ def test_the_chips_follow_the_picks_and_saving_sends_the_whole_list(
 ) -> None:
     """Picks show at once, the save keeps the old order with new ones after, and an unchanged form cannot be saved."""
     make(data, now, *TITLES)
-    add_task(data, NewTask(title="依存する", kind="implement", depends_on=(3,)), now)
+    add_task(data, NewTask(title="依存する", kind="implement", bucket="案件A", depends_on=(3,)), now)
     edits: list[dict] = []
 
     def record(request: Request) -> None:

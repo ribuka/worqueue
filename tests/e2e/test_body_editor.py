@@ -84,7 +84,7 @@ def test_opening_changes_nothing_and_an_edit_changes_only_its_line(
     expect_body: Callable[[str], None],
 ) -> None:
     """Opened as it is, the body is unsaved in nothing; one character typed changes only its line once saved."""
-    add_task(data, NewTask(title="本文", kind="implement", body=WRITTEN), now)
+    add_task(data, NewTask(title="本文", kind="implement", bucket="案件A", body=WRITTEN), now)
     open_editing(page, server)
     before = page.request.get(f"{server}api/tasks/1").json()["body"]
 

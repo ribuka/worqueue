@@ -24,9 +24,9 @@ EXPAND_UNSAVED = "詳細パネルを開く（未保存の変更があります�
 
 @pytest.fixture
 def tasks(data: Path, now: datetime) -> None:
-    """Create 1 and 2, with a body each."""
-    add_task(data, NewTask(title="一つ目", kind="implement", body="一つ目の本文"), now)
-    add_task(data, NewTask(title="二つ目", kind="implement", body="二つ目の本文"), now)
+    """Create 1 and 2, with a bucket and a body each."""
+    add_task(data, NewTask(title="一つ目", kind="implement", bucket="案件A", body="一つ目の本文"), now)
+    add_task(data, NewTask(title="二つ目", kind="implement", bucket="案件A", body="二つ目の本文"), now)
 
 
 def open_task(page: Page, server: str, task_id: int, view: str = "") -> None:

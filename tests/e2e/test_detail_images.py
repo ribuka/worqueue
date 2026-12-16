@@ -43,8 +43,8 @@ LOADED_IMAGE = "() => { const i = document.querySelector('#detail-body img'); re
 
 @pytest.fixture
 def task(data: Path, now: datetime) -> None:
-    """Create task 1, without a body."""
-    add_task(data, NewTask(title="図のタスク", kind="implement"), now)
+    """Create task 1, with a bucket and without a body."""
+    add_task(data, NewTask(title="図のタスク", kind="implement", bucket="案件A"), now)
 
 
 @pytest.fixture
@@ -117,12 +117,13 @@ def test_the_markdown_syntax_of_a_dropped_name_is_escaped(
 
 
 def test_an_image_pasted_in_an_empty_draft_is_created_with_it(
-    page: Page, server: str, png: dict, expect_body: Callable[[str], None]
+    page: Page, server: str, png: dict, expect_body: Callable[[str], None], pick_bucket: Callable
 ) -> None:
     """作成 of an empty draft sends the images its body refers to."""
     page.goto(server)
     page.click("#add-button")
     page.fill("#edit-title", "新しい図")
+    pick_bucket("案件A")
 
     dispatch(page, "paste", [png])
 

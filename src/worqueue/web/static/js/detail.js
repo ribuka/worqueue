@@ -423,17 +423,16 @@ export function createDetail(run, showError) {
     return editTask(current.id, { version: current.version, ...fields, ...(reason ? { reason } : {}) });
   }
 
-  // Creates the task of the draft from all the fields of the form (the bucket only when typed), and shows it to read
-  // unless another task or draft was opened, or the panel closed, while it was being created. A refused one (400)
-  // leaves the draft as typed.
+  // Creates the task of the draft from all the fields of the form (a bucket is picked: see the form's submit), and
+  // shows it to read unless another task or draft was opened, or the panel closed, while it was being created. A
+  // refused one (400) leaves the draft as typed.
   async function create() {
     const mine = generation;
     const from = {
       ...(draft.basedOn === null ? {} : { based_on: draft.basedOn }),
       ...(draft.note === null ? {} : { note: draft.note }),
     };
-    const { bucket, ...values } = formValues();
-    const { task } = await addTask({ ...withImages(values), ...(bucket === null ? {} : { bucket }), ...from });
+    const { task } = await addTask({ ...withImages(formValues()), ...from });
     if (mine === generation) await open(task.id);
   }
 
@@ -483,9 +482,11 @@ export function createDetail(run, showError) {
   }
 
   for (const type of ["input", "change"]) field("edit-form").addEventListener(type, drawSave);
-  // Each form is sent by its button or by Enter in a field (no submitter), which counts as its first button.
+  // Each form is sent by its button or by Enter in a field (no submitter), which counts as its first button. The edit
+  // form is not sent without a bucket (checked before it is shown in progress).
   field("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (bucketField.missing()) return;
     const button = field("edit-save");
     if (draft === null) {
       write(save, Object.values(FIELD_NAMES), reload, { button, text: "保存中…", done: "保存しました" });

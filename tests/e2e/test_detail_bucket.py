@@ -69,17 +69,9 @@ def picked(page: Page) -> Locator:
 
 
 def pick(page: Page, text: str) -> None:
-    """Open the bucket popup of the edit form and pick the row ``text`` (a name, or なし)."""
+    """Open the bucket popup of the edit form and pick the row ``text``."""
     page.click("#edit-bucket")
     page.locator("#edit-bucket-menu .menu-item").filter(has_text=re.compile(f"^{re.escape(text)}$")).click()
-    expect(page.locator("#edit-bucket-menu .menu-body")).to_be_hidden()
-
-
-def make(page: Page, name: str) -> None:
-    """Open the bucket popup of the edit form, type ``name``, and make it by Enter."""
-    page.click("#edit-bucket")
-    page.fill("#edit-bucket-input", name)
-    page.press("#edit-bucket-input", "Enter")
     expect(page.locator("#edit-bucket-menu .menu-body")).to_be_hidden()
 
 
@@ -99,17 +91,22 @@ def test_the_reading_mode_shows_the_bucket_after_the_kind_or_none(page: Page, se
     expect(bucket_value(page)).to_have_text("None")
 
 
+def expect_bucket_asked(page: Page) -> None:
+    """Expect the error that a bucket must be picked, with the focus on the bucket field's button."""
+    expect(page.locator("#error")).to_have_text("バケットを選んでください")
+    expect(page.locator("#edit-bucket")).to_be_focused()
+
+
 @pytest.mark.usefixtures("buckets")
-def test_a_bucket_picked_is_saved_and_cleared(page: Page, server: str, data: Path) -> None:
-    """The popup offers なし and every bucket (closed tasks' too); one picked is a chip, sent, and written; なし removes it."""
+def test_a_bucket_picked_is_saved(page: Page, server: str, data: Path) -> None:
+    """The popup offers every bucket (closed tasks' too) and no なし; one picked is a chip, sent, and written."""
     edits = record_bodies(page, "PATCH")
     open_task(page, server, 2)
     page.click("#detail-edit")
     expect(picked(page)).to_have_count(0)
     expect(page.locator("#edit-bucket-chips")).to_be_hidden()
     page.click("#edit-bucket")
-    expect(choices(page)).to_have_text(["なし", "案件A", "案件B"])
-    expect(choices(page).first).to_have_attribute("aria-pressed", "true")
+    expect(choices(page)).to_have_text(["案件A", "案件B"])
     page.click("#edit-bucket")
 
     pick(page, "案件A")
@@ -123,24 +120,38 @@ def test_a_bucket_picked_is_saved_and_cleared(page: Page, server: str, data: Pat
     page.click("#detail-edit")
     expect(picked(page)).to_have_text("案件A")
     page.click("#edit-bucket")
-    expect(choices(page).nth(1)).to_have_attribute("aria-pressed", "true")
-    page.click("#edit-bucket")
-    pick(page, "なし")
-    expect(picked(page)).to_have_count(0)
-    save(page)
-
-    assert edits[1] == {"version": edits[1]["version"], "bucket": None}
-    assert read_task(data, 2).bucket is None
-    expect(bucket_value(page)).to_have_text("None")
+    expect(choices(page)).to_have_text(["案件A", "案件B"])
+    expect(choices(page).first).to_have_attribute("aria-pressed", "true")
 
 
 @pytest.mark.usefixtures("buckets")
-def test_an_unchanged_bucket_is_not_sent(page: Page, server: str, data: Path) -> None:
+def test_a_task_without_a_bucket_is_saved_only_once_one_is_picked(page: Page, server: str, data: Path) -> None:
+    """保存 of a task without a bucket sends nothing and asks for one, keeping the edit form as typed (Issue #180)."""
+    edits = record_bodies(page, "PATCH")
+    open_task(page, server, 2)
+    page.click("#detail-edit")
+    page.fill("#edit-title", "名前を変えた")
+    page.click("#edit-save")
+
+    expect_bucket_asked(page)
+    expect(page.locator("#edit-form")).to_be_visible()
+    expect(page.locator("#edit-save")).to_have_text("保存")
+    expect(page.locator("#edit-title")).to_have_value("名前を変えた")
+    assert edits == []
+    assert read_task(data, 2).title == "二つ目"
+
+    pick(page, "案件A")
+    save(page)
+    assert (read_task(data, 2).title, read_task(data, 2).bucket) == ("名前を変えた", "案件A")
+
+
+@pytest.mark.usefixtures("buckets")
+def test_an_unchanged_bucket_is_not_sent(page: Page, server: str, data: Path, pick_bucket: Callable) -> None:
     """Saving another field sends no bucket; 保存 stays disabled while the bucket is picked back to its value."""
     edits = record_bodies(page, "PATCH")
     open_task(page, server, 1)
     page.click("#detail-edit")
-    make(page, "案件C")
+    pick_bucket("案件C")
     expect(page.locator("#edit-save")).to_be_enabled()
     pick(page, "案件B")
     expect(page.locator("#edit-save")).to_be_disabled()
@@ -176,29 +187,35 @@ def test_the_input_narrows_the_buckets_and_makes_a_new_one(page: Page, server: s
 
 
 @pytest.mark.usefixtures("buckets")
-def test_a_draft_sends_the_bucket_only_when_picked(page: Page, server: str, data: Path) -> None:
-    """作成 of an empty draft sends the bucket picked, and no bucket when none is; the draft offers the buckets."""
+def test_a_draft_is_created_only_with_a_bucket(page: Page, server: str, data: Path, pick_bucket: Callable) -> None:
+    """作成 of an empty draft needs a bucket (Issue #180); the draft offers the buckets without なし.
+
+    Without one, it sends nothing and asks for one, keeping the draft as typed; once one is picked, it is created with
+    it.
+    """
     adds = record_bodies(page, "POST")
     page.goto(server)
     page.click("#add-button")
     page.click("#edit-bucket")
-    expect(choices(page)).to_have_text(["なし", "案件A", "案件B"])
+    expect(choices(page)).to_have_text(["案件A", "案件B"])
     page.click("#edit-bucket")
-    page.fill("#edit-title", "バケット付き")
-    make(page, "案件C")
-    page.click("#edit-save")
-    expect(bucket_value(page)).to_have_text("案件C")
-
-    page.click("#add-button")
     expect(picked(page)).to_have_count(0)
     page.fill("#edit-title", "バケット無し")
     page.click("#edit-save")
-    expect(bucket_value(page)).to_have_text("None")
 
-    assert [add.get("bucket") for add in adds] == ["案件C", None]
-    assert "bucket" not in adds[1]
-    assert read_task(data, 4).bucket == "案件C"
-    assert read_task(data, 5).bucket is None
+    expect_bucket_asked(page)
+    expect(page.locator("#edit-form")).to_be_visible()
+    expect(page.locator("#edit-save")).to_have_text("作成")
+    expect(page.locator("#edit-title")).to_have_value("バケット無し")
+    assert adds == []
+
+    page.fill("#edit-title", "バケット付き")
+    pick_bucket("案件X")
+    page.click("#edit-save")
+    expect(bucket_value(page)).to_have_text("案件X")
+
+    assert [add["bucket"] for add in adds] == ["案件X"]
+    assert (read_task(data, 4).title, read_task(data, 4).bucket) == ("バケット付き", "案件X")
 
 
 @pytest.mark.usefixtures("buckets")
@@ -210,8 +227,10 @@ def test_a_draft_made_from_a_task_starts_with_its_bucket(page: Page, server: str
 
 
 @pytest.mark.usefixtures("buckets")
-def test_a_failed_read_of_the_buckets_shows_its_error_and_offers_none(page: Page, server: str, data: Path) -> None:
-    """The error bar shows why the buckets could not be read; a name typed is still made and saved."""
+def test_a_failed_read_of_the_buckets_shows_its_error_and_still_makes_one(
+    page: Page, server: str, data: Path, pick_bucket: Callable
+) -> None:
+    """The error bar shows why the buckets could not be read, and no bucket is offered; a name typed is still saved."""
     page.route(
         "**/api/buckets",
         lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "読めません"}'),
@@ -221,9 +240,9 @@ def test_a_failed_read_of_the_buckets_shows_its_error_and_offers_none(page: Page
     page.click("#edit-bucket")
 
     expect(page.locator("#error")).to_have_text("読めません")
-    expect(choices(page)).to_have_text(["なし"])
+    expect(choices(page)).to_have_count(0)
     page.click("#edit-bucket")
-    make(page, "案件A")
+    pick_bucket("案件A")
     save(page)
     assert read_task(data, 2).bucket == "案件A"
 
@@ -244,11 +263,11 @@ def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str,
     assert len(held) == 2
 
     held[1].fulfill(content_type="application/json", body='{"buckets": [{"name": "新しい", "count": 1}]}')
-    expect(choices(page)).to_have_text(["なし", "新しい"])
+    expect(choices(page)).to_have_text(["新しい"])
     with page.expect_response("**/api/buckets"):
         held[0].fulfill(content_type="application/json", body='{"buckets": [{"name": "古い", "count": 1}]}')
     page.wait_for_timeout(300)  # the late answer would have been drawn by now
-    expect(choices(page)).to_have_text(["なし", "新しい"])
+    expect(choices(page)).to_have_text(["新しい"])
 
 
 def test_the_bucket_opens_its_panel_with_its_links_notes_and_editor(

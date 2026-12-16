@@ -55,8 +55,8 @@ def expect_toast(page: Page, text: str) -> None:
 
 @pytest.fixture
 def task(data: Path, now: datetime) -> None:
-    """Add task 1, open."""
-    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    """Add task 1, open, with a bucket (保存 needs one)."""
+    add_task(data, NewTask(title="タスク", kind="implement", bucket="案件A"), now)
 
 
 def test_saving_shows_its_progress_and_sends_once(
@@ -116,13 +116,14 @@ def test_a_refused_save_ends_its_progress_without_the_toast(page: Page, server: 
 
 
 def test_creating_a_draft_shows_its_progress_and_the_toast(
-    page: Page, server: str, data: Path, task: None, hold_writes: Callable
+    page: Page, server: str, data: Path, task: None, hold_writes: Callable, pick_bucket: Callable
 ) -> None:
     """作成 of an empty draft is busy as 作成中… while its POST is held, and tells 作成しました once created."""
     page.goto(server)
     expect(page.locator('#queue li[data-id="1"]')).to_be_visible()
     page.click("#add-button")
     page.fill("#edit-title", "新しいタスク")
+    pick_bucket("案件A")
 
     posts = hold_writes(TASKS, "POST", lambda: page.click("#edit-save"))
 
@@ -242,7 +243,7 @@ def test_saving_a_note_shows_its_progress_and_the_toast(
     page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
 ) -> None:
     """The note's 保存 is busy as 保存中… while its PATCH is held, with キャンセル disabled and the form inert, then tells 保存しました."""
-    add_note(data, NewNote(title="定例", date=dt.date(2026, 12, 1)), now)
+    add_note(data, NewNote(title="定例", date=dt.date(2026, 12, 1), bucket="案件A"), now)
     page.goto(f"{server}#notes?note=1")
     page.click("#note-edit")
     page.fill("#note-edit-title", "週次の定例")
@@ -266,7 +267,7 @@ def test_opening_another_task_while_saving_ends_the_progress(
     page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
 ) -> None:
     """Task 2 opened while task 1's PATCH is held can be edited at once; the save goes on and still tells 保存しました."""
-    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    add_task(data, NewTask(title="タスク", kind="implement", bucket="案件A"), now)
     add_task(data, NewTask(title="別のタスク", kind="implement"), now)
     open_editing(page, server)
     page.fill("#edit-title", "新しいタイトル")
@@ -296,7 +297,7 @@ def test_what_is_typed_in_another_task_opened_while_saving_is_kept(
     page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
 ) -> None:
     """The title typed in task 2, opened while task 1's PATCH is held, stays once the save is done; the queue reads it."""
-    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    add_task(data, NewTask(title="タスク", kind="implement", bucket="案件A"), now)
     add_task(data, NewTask(title="別のタスク", kind="implement"), now)
     open_editing(page, server)
     page.fill("#edit-title", "新しいタイトル")

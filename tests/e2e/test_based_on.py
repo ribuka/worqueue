@@ -22,9 +22,9 @@ BASE = "このタスクをもとに作る"
 
 @pytest.fixture
 def source(data: Path, now: datetime) -> int:
-    """Create task 1, with a body, labels, and a due date, and task 2 after it; return 1."""
+    """Create task 1, with a bucket, a body, labels, and a due date, and task 2 after it; return 1."""
     task = NewTask(
-        title="月次の報告", kind="manage", assignee="佐藤", due=date(2026, 11, 30), labels=("定型", "報告"),
+        title="月次の報告", kind="manage", assignee="佐藤", bucket="案件A", due=date(2026, 11, 30), labels=("定型", "報告"),
         body="1. 集計する\n2. 送る",
     )  # fmt: skip
     add_task(data, task, now)

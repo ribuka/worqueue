@@ -94,7 +94,7 @@ def test_edit_cancel_and_save_switch_between_the_modes(
     page: Page, server: str, data: Path, now: datetime, fill_body: Callable[[str], None]
 ) -> None:
     """編集 shows the form, キャンセル sends nothing and puts the values back, and 保存 shows the new values."""
-    add_task(data, NewTask(title="元のタイトル", kind="implement", body="元の本文"), now)
+    add_task(data, NewTask(title="元のタイトル", kind="implement", bucket="案件A", body="元の本文"), now)
     before = (data / "tasks" / "1.md").read_bytes()
     open_task(page, server, 1)
 

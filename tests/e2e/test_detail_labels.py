@@ -23,7 +23,7 @@ def test_labels_are_picked_and_created_in_the_popup_and_saved_alone(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
     """Unchecking, checking, and creating with Enter show at once; saving sends only the labels and writes them."""
-    add_task(data, NewTask(title="ログイン", kind="implement", labels=("バグ", "画面")), now)
+    add_task(data, NewTask(title="ログイン", kind="implement", bucket="案件A", labels=("バグ", "画面")), now)
     add_task(data, NewTask(title="調べる", kind="implement", labels=("調査",)), now)
     before = (data / "tasks" / "1.md").read_bytes()
     edits: list[dict] = []

@@ -54,7 +54,7 @@ def test_a_closed_task_is_edited_without_its_status_and_can_be_logged(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
     """A done task opened from the closed list shows its status as text in the edit form and saves other fields."""
-    add_task(data, NewTask(title="終えた", kind="implement"), now)
+    add_task(data, NewTask(title="終えた", kind="implement", bucket="案件A"), now)
     close_task(data, 1, "done", None, now)
     open_task(page, f"{server}#?status=closed", 1)
     expect(page.locator("#detail-status")).to_have_text("✓ done（完了）")
