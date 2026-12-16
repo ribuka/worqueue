@@ -5,6 +5,7 @@
 import { card, metaFields } from "./boardcard.js";
 import { createChoice } from "./boardchoice.js";
 import { createLanes } from "./boardlanes.js";
+import { canFold, createClosedFold } from "./closedfold.js";
 import { wireColumnDrop } from "./columndrop.js";
 import { showsStatus } from "./filter.js";
 import { createGroupColumns } from "./groupboard.js";
@@ -35,9 +36,10 @@ export function createBoard(root, { onDrop, onChoice, ...handlers }) {
   const columnsChoice = createChoice(root.querySelector("#board-columns-choice"), COLUMNS, onChoice);
   const rowsChoice = createChoice(root.querySelector("#board-rows-choice"), ROWS, onChoice);
   const container = root.querySelector(".board-columns");
-  const statusColumns = createStatusColumns(container, { onDrop, ...handlers });
+  const fold = createClosedFold();
+  const statusColumns = createStatusColumns(container, fold, { onDrop, ...handlers });
   const groupColumns = createGroupColumns(container, root.querySelector(".board-empty"), { onDrop, ...handlers });
-  const lanes = createLanes(container, { onDrop, ...handlers });
+  const lanes = createLanes(container, fold, { onDrop, ...handlers });
 
   function render(board) {
     container.dataset.columns = board.columns;
@@ -61,10 +63,12 @@ export function createBoard(root, { onDrop, onChoice, ...handlers }) {
   return { render, columns: columnsChoice.kind, rows };
 }
 
-// Wires the status columns of `container` once and returns {render(board), hide()} (see createBoard).
-function createStatusColumns(container, { onDrop, ...handlers }) {
+// Wires the status columns of `container` once and returns {render(board), hide()} (see createBoard); `fold` folds
+// their closed column (see createClosedFold).
+function createStatusColumns(container, fold, { onDrop, ...handlers }) {
   let current = { tasks: [], shown: [], closed: [] };
   const columns = [...container.querySelectorAll(".column[data-status]")];
+  const closedHeading = container.querySelector(`.column[data-status="${CLOSED}"] > h2`);
 
   for (const column of columns) {
     const status = column.dataset.status;
@@ -80,10 +84,12 @@ function createStatusColumns(container, { onDrop, ...handlers }) {
       column.hidden = true;
       column.querySelector(".cards").replaceChildren();
     }
+    fold.render(container, closedHeading, false);
   }
 
   function render(board) {
     current = board;
+    fold.render(container, closedHeading, canFold(board.filter.status));
     for (const column of columns) {
       const status = column.dataset.status;
       column.hidden = !showsStatus(board.filter.status, status);

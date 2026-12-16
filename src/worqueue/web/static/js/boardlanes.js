@@ -4,6 +4,7 @@
 // down a column, a move in the queue within a cell, and none on another lane and another column.
 
 import { card, metaFields } from "./boardcard.js";
+import { canFold } from "./closedfold.js";
 import { wireColumnDrop } from "./columndrop.js";
 import { assigneeText, showsStatus } from "./filter.js";
 import { columnValues, fieldAction, valueOf } from "./groupboard.js";
@@ -49,8 +50,9 @@ export function laneDropAction(board, draggedId, lane, status, place) {
 // of the value to {total, tasks}; empty when they were not read), `reasons` the suggestions (a Map of reasonsById).
 // `onDrop(id, action, board)` runs on a drop that writes (see laneDropAction), with the board drawn when it was
 // dropped; `onOpen`, `onLabel`, and `onBase` as card says. Which lanes are folded is kept on the page, by the field and
-// the value, while the lanes are drawn again.
-export function createLanes(container, { onDrop, ...handlers }) {
+// the value, while the lanes are drawn again. `fold` folds the closed column: its heading and each lane's cell of it
+// (see createClosedFold).
+export function createLanes(container, fold, { onDrop, ...handlers }) {
   let current = null;
   // The ID of the card dragged now: dragover cannot read the drag's data, and a cell takes no diagonal drop.
   let dragged = null;
@@ -66,7 +68,7 @@ export function createLanes(container, { onDrop, ...handlers }) {
     const statuses = [...OPEN_STATUSES, CLOSED].filter((status) => showsStatus(board.filter.status, status));
     const values = columnValues(board.rows, board.tasks, board.filter);
     const lanes = element("div", "lanes");
-    lanes.append(header(board, statuses));
+    lanes.append(header(board, statuses, lanes));
     if (values.length === 0) lanes.append(element("p", "board-empty muted", "キューは空です"));
     lanes.append(...values.map((value) => lane(board, statuses, value)));
     lanes.addEventListener("dragstart", (event) => {
@@ -79,8 +81,9 @@ export function createLanes(container, { onDrop, ...handlers }) {
     container.append(lanes);
   }
 
-  // Returns the row of the columns' headings: the status (or closed) and its count, as on the status columns.
-  function header(board, statuses) {
+  // Returns the row of the columns' headings: the status (or closed) and its count, as on the status columns. The
+  // closed heading holds the button that folds the closed column of `lanes`.
+  function header(board, statuses, lanes) {
     const div = element("div", "lane-header");
     for (const status of statuses) {
       const count = element("span", "column-count");
@@ -89,6 +92,7 @@ export function createLanes(container, { onDrop, ...handlers }) {
       const heading = element("h2");
       heading.dataset.status = status;
       heading.append(status, " ", count);
+      if (status === CLOSED) fold.render(lanes, heading, canFold(board.filter.status));
       div.append(heading);
     }
     return div;
