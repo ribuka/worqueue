@@ -92,6 +92,7 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     images,
     menu: bodyMenu,
     tableButton,
+    focusAtStart: focusBodyAtStart,
   } = createBodyField({
     host: field("note-edit-body"),
     bar: field("note-format-bar"),
@@ -382,6 +383,11 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   field("note-collapse").addEventListener("click", fold.collapse);
   field("note-close").addEventListener("click", closeAfterAsking);
   field("note-edit").addEventListener("click", () => setMode("edit"));
+  // 本文を編集 on the body's frame edits the note as 編集 does, with the focus at the start of the body.
+  field("note-body-edit").addEventListener("click", () => {
+    setMode("edit");
+    focusBodyAtStart();
+  });
   field("note-archive").addEventListener("click", () =>
     write(() => editNote(current.id, { version: current.version, archived: !current.archived }), []),
   );

@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, Request, expect
 
+from tests.e2e.conftest import HAS_FOCUS, READ_BODY_SELECTION, READ_BOX
+from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import body_of, read_task, write_task
 
@@ -269,6 +271,69 @@ def test_a_click_on_the_body_draws_no_focus_ring(
 
     expect(body).to_be_focused()
     assert style(body, "outlineStyle") == "none"
+
+
+def test_body_edit_sits_on_the_top_line_of_the_body_frame(
+    page: Page, server: str, data: Path, now: datetime, expect_on_body_frame: Callable[[Locator, Locator, Locator], None]
+) -> None:
+    """本文を編集 is on the frame's top line near its right corner, over neither the body's text nor the fields."""
+    add_task(data, NewTask(title="本文のあるタスク", kind="implement", body="本文の最初の段落"), now)
+
+    open_task(page, server, 1)
+
+    button = page.locator("#detail-body-edit")
+    expect(button).to_be_visible()
+    expect(button).to_have_attribute("aria-label", "本文を編集")
+    expect(button).to_have_attribute("title", "本文を編集")
+    expect(button.locator("svg")).to_have_count(1)
+    expect_on_body_frame(button, page.locator("#detail-body"), page.locator("#detail-fields"))
+
+
+@pytest.mark.parametrize("field_was", ["below", "above"])
+def test_body_edit_edits_with_the_focus_at_the_start_of_the_body_shown(
+    page: Page, server: str, data: Path, now: datetime, field_was: str
+) -> None:
+    """本文を編集 edits with the cursor at the start of the body, and the panel scrolls its field's top into view.
+
+    The field is first out of view: below the panel's bottom (a low window), or above under the heading's row (the
+    notes of the task, shown only to read, are taller than the edit form's fields before the body).
+    """
+    body = "\n\n".join(f"段落 {number}" for number in range(1, 81))
+    add_task(data, NewTask(title="本文の長いタスク", kind="implement", body=body), now)
+    if field_was == "below":
+        page.set_viewport_size({"width": 1280, "height": 480})
+    else:
+        for number in range(1, 41):
+            add_note(data, NewNote(title=f"会議 {number}", date=date(2026, 12, 1), tasks=(1,)), now)
+    open_task(page, server, 1)
+    page.locator("#detail-body-edit").evaluate("(button) => button.scrollIntoView({ block: 'start' })")
+
+    page.click("#detail-body-edit")
+
+    expect(page.locator("#edit-form")).to_be_visible()
+    expect(page.locator("#detail-view")).to_be_hidden()
+    editor = page.locator("#edit-body")
+    assert editor.evaluate(HAS_FOCUS)
+    assert editor.locator(".cm-editor").evaluate(READ_BODY_SELECTION) == {"from": 0, "to": 0}
+    top = editor.evaluate(READ_BOX)["top"]
+    assert page.locator("#detail .detail-head").evaluate(READ_BOX)["bottom"] <= top
+    assert top < page.locator("#detail").evaluate(READ_BOX)["bottom"]
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["without-body", "done"])
+def test_body_edit_is_there_for_an_empty_body_and_a_closed_task(
+    page: Page, server: str, data: Path, now: datetime, closed: bool
+) -> None:
+    """本文を編集 is shown with 本文はありません and for a done task, and shows the edit form."""
+    add_task(data, NewTask(title="本文なし", kind="implement"), now)
+    if closed:
+        close_task(data, 1, "done", None, now)
+    open_task(page, f"{server}#?status=closed" if closed else server, 1)
+
+    expect(page.locator("#detail-body")).to_have_text("本文はありません")
+    expect(page.locator("#detail-body-edit")).to_be_visible()
+    page.click("#detail-body-edit")
+    expect(page.locator("#edit-form")).to_be_visible()
 
 
 def test_a_checkbox_of_the_body_checks_its_item_in_the_body(page: Page, server: str, data: Path, now: datetime) -> None:

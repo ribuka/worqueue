@@ -54,6 +54,23 @@ SELECT = """async (element, [from, to]) => {
   view.focus();
   view.dispatch({ selection: { anchor: from, head: to } });
 }"""
+# The box of the element given in the viewport (its getBoundingClientRect).
+READ_BOX = """(element) => {
+  const { top, bottom, left, right } = element.getBoundingClientRect();
+  return { top, bottom, left, right };
+}"""
+# The selection ({from, to}) of the CodeMirror editor whose element (.cm-editor) is given.
+READ_BODY_SELECTION = """async (element) => {
+  const { EditorView } = await import("/static/vendor/codemirror.js");
+  const { from, to } = EditorView.findFromDOM(element).state.selection.main;
+  return { from, to };
+}"""
+# Whether the focus is in the element given.
+HAS_FOCUS = "(element) => element.contains(document.activeElement)"
+# Where 本文を編集 may be on the body's frame: its middle this far from the frame's top line at most, and its right edge
+# this far inside the frame's right edge (8px by app.css).
+BODY_EDIT_MIDDLE_PX = 2
+BODY_EDIT_INSET_PX = (4, 12)
 # The page's selection with whitespace removed, and whether both of its ends are in the element given.
 READ_SELECTION = """(element) => {
   const selection = window.getSelection();
@@ -219,6 +236,37 @@ def put_body_cursor(page: Page) -> Callable[[int], None]:
 def select_body(page: Page) -> Callable[[int, int], None]:
     """Return the function that focuses the body field and selects its characters [start, end) given."""
     return lambda start, end: page.locator(BODY_EDITOR).evaluate(SELECT, [start, end])
+
+
+def overlap(one: dict[str, float], other: dict[str, float]) -> bool:
+    """Return whether two boxes (as READ_BOX reads them) overlap."""
+    return (
+        one["left"] < other["right"]
+        and other["left"] < one["right"]
+        and one["top"] < other["bottom"]
+        and other["top"] < one["bottom"]
+    )
+
+
+@pytest.fixture
+def expect_on_body_frame() -> Callable[[Locator, Locator, Locator], None]:
+    """Return the function that checks that 本文を編集 is on the top line of the body's frame, near its right corner.
+
+    The function takes the button, the body (the element with the frame), and the element above the frame. It asserts
+    that the button's vertical middle is on the body's top edge (within BODY_EDIT_MIDDLE_PX), that its right edge is
+    BODY_EDIT_INSET_PX inside the body's, and that it overlaps neither the body's first element nor the element above.
+    """
+
+    def check(button: Locator, body: Locator, above: Locator) -> None:
+        place = button.evaluate(READ_BOX)
+        frame = body.evaluate(READ_BOX)
+        assert abs((place["top"] + place["bottom"]) / 2 - frame["top"]) <= BODY_EDIT_MIDDLE_PX
+        low, high = BODY_EDIT_INSET_PX
+        assert low <= frame["right"] - place["right"] <= high
+        assert not overlap(place, body.locator(":scope > :first-child").evaluate(READ_BOX))
+        assert not overlap(place, above.evaluate(READ_BOX))
+
+    return check
 
 
 def timed(app: ASGIApp) -> ASGIApp:

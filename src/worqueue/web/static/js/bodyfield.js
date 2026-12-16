@@ -10,8 +10,8 @@ import { wireRichPaste } from "./richpaste.js";
 
 // Makes the body field in `host` (an empty element) with its format bar in `bar` (an empty `.format-bar`), named by the
 // element of ID `label`; an error (of an image or the clipboard) is shown by `showError(message)`. Returns {editor,
-// images, menu, tableButton}: the editor (createBodyEditor), its images (createImageInput), its context menu
-// (createBodyMenu), and the format bar's table button, which bodytables.js wires.
+// images, menu, tableButton, focusAtStart}: the editor (createBodyEditor), its images (createImageInput), its context
+// menu (createBodyMenu), the format bar's table button, which bodytables.js wires, and focusAtStart() (see below).
 export function createBodyField({ host, bar, label, showError }) {
   const editor = createBodyEditor(host, { label });
   const tableButton = createFormatBar(bar, editor, host);
@@ -19,5 +19,22 @@ export function createBodyField({ host, bar, label, showError }) {
   const images = createImageInput(editor, showError);
   wireRichPaste(editor);
   const menu = createBodyMenu(editor, images, showError);
-  return { editor, images, menu, tableButton };
+
+  // Puts the cursor at the start of the body and the focus in the editor, then scrolls the detail panel to show the
+  // field (`.body-field`), as `scrollIntoView({block: "nearest"})` would, but with its top first: below the panel's
+  // heading's row (.detail-head), which sticks at the panel's top and would cover it, even when the field is taller than
+  // the panel. The editor's focus does not scroll (CodeMirror focuses with preventScroll).
+  function focusAtStart() {
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    editor.focus();
+    const panel = host.closest(".detail");
+    const field = host.closest(".body-field").getBoundingClientRect();
+    const shownTop = panel.querySelector(".detail-head").getBoundingClientRect().bottom;
+    const shownBottom = panel.getBoundingClientRect().top + panel.clientTop + panel.clientHeight;
+    const above = field.top - shownTop;
+    if (above < 0) panel.scrollTop += above;
+    else if (field.bottom > shownBottom) panel.scrollTop += Math.min(field.bottom - shownBottom, above);
+  }
+
+  return { editor, images, menu, tableButton, focusAtStart };
 }
