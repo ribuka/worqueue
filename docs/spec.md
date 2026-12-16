@@ -1206,6 +1206,8 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `Ctrl+Shift+V`（プレーンテキストで貼り付け）は下の「本文の貼り付け」（Issue #116）。
 - 文字の大きさ：`小` `--text-sm`（13px。本文の欄の項目名の文字）・`中` `--text-md`（15px）・`大` `--text-lg`（17px）（2026-12-05 変更。Issue #127。前は 12・14・16px）。エディタの要素（`#edit-body`）の `data-font-size`（`small`・`medium`・`large`）で決める。効くのは本文のエディタだけ（閲覧モードの本文とほかの欄は変えない）。見出しの大きさなどライブプレビューの比は `em` なので、文字の大きさに合わせて変わる。
   - 選んだ大きさは `localStorage` の `worqueue.bodyFontSize` に覚える。読めない・書けない・値が違うときは `小` で動く（読み書きは `try`/`catch`）。ページを読み直しても、別のタスクを開いても残る。サーバーの設定には覚えない。
+- 表のダイアログの書式ツールバー（2026-12-16 決定。Issue #178）：表のダイアログにも、同じ部品でボタン 8 個（太字・斜体・下線・取り消し線・文字色・背景色・リンク・コード）の書式ツールバーがある（下の「Web UI の表のダイアログ」の「ダイアログ」）。
+  - 部品の分け方（`js/formatbar.js`）：ボタンの押下・一覧・リンクの入力欄・一覧が閉じたときのフォーカスは、相手に依らない `wireFormatBar(bar, target)` が持つ。`target()` が返す相手は `{value, selection: {from, to}, replace(from, to, text, selection), focus()}`（本文の欄のエディタと同じ形）。`createFormatBar(bar, editor, host)` は本文の欄用で、文字の大きさと CodeMirror のキー（`Tab` の字下げも）を足す。`createCellFormatBar(bar, cell)` は表のセル用で、`cell()` のテキストエリアを相手にし、セルの `keydown` の処理を返す。
 - 入れないもの：狭い幅での折り返しやボタンの出し分け、色のボタンの「前の色をすぐ塗る」動き。書式を残す貼り付けと右クリックのメニューは下の節（Issue #116）。
 - E2E（`tests/e2e/test_body_format.py`）：`formatting.js` の関数は、`page.evaluate` で `import('/static/js/formatting.js')` して例をまとめて確かめる（JS のテストの仕組みを足さない。`test_detail_tables.py` と同じやり方）。
 
@@ -1354,13 +1356,24 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
 
 #### ダイアログ（`<dialog id="table-dialog">`・`js/tabledialog.js` の `openTableDialog(table)`）
 
-- 形：見出し `<h2 id="table-dialog-title">表の編集</h2>`、格子（`#table-grid`）、`OK`（`#table-ok`、`class="primary"`）と `キャンセル`（`#table-cancel`）。`showModal()` で開き、`OK` なら表を、閉じたなら `null` を返す Promise。開いている間の呼び出しはすぐ `null`。`max-width: min(90vw, 960px)`、`max-height: 90vh`。広い格子はダイアログの中でスクロールする。
+- 形：見出し `<h2 id="table-dialog-title">表の編集</h2>`、書式ツールバー（`#table-format-bar`。下の「書式ツールバー」）、格子（`#table-grid`）、`OK`（`#table-ok`、`class="primary"`）と `キャンセル`（`#table-cancel`）。`showModal()` で開き、`OK` なら表を、閉じたなら `null` を返す Promise。開いている間の呼び出しはすぐ `null`。`min-width: 448px`（下の「書式ツールバー」の一覧のため）、`max-width: min(90vw, 960px)`、`max-height: 90vh`。広い格子はダイアログの中でスクロールする。
 - 格子（`.table-editor` の中の `<table class="table-edit-grid">`）：一番上の行に各列のつまみ、各行の左に行のつまみ、各セルに `<textarea class="table-cell" rows="1">`（入力のたびに高さを中身に合わせ、文字の揃えは列の揃え）。見出しの行（`tr[data-row="-1"]`）のセルは太字で、つまみが無い（見出しの行は動かせず、消せない）。開くと見出しの最初のセルにフォーカス。セルの中の Enter は改行（書き戻すと `<br>`）。
 - 端の `＋`：格子の右に縦長の `#table-add-column`（`列を追加`）、下に横長の `#table-add-row`（`行を追加`）。幅・高さ 16px の帯で、ふだんは `opacity: 0`、`:hover`・`:focus-visible` で背景と `＋` を出す。押すと末尾に列か行を足し、足した列の見出しのセルか、足した行の最初のセルにフォーカス。
 - つまみ（`⋮⋮`。`<button class="table-handle row-handle|column-handle" draggable="true">`、`aria-label` は `行 <n> の操作`・`列 <n> の操作`）：ふだんは `opacity: 0`。格子の `pointerover` で、ポインタの下の行のつまみと列のつまみに `.hovered` を付けて出す。`:focus-visible` とメニューを開いている間（`aria-expanded="true"`）も出す。
 - つまみのメニュー（`.menu-body.table-menu`、`role="menu"`。つまみの下に出す）：行は `上に行を追加`・`下に行を追加`・`行を削除`、列は `左に列を追加`・`右に列を追加`・`揃えなし`・`左寄せ`・`中央寄せ`・`右寄せ`（今の揃えが `aria-pressed="true"`。`.menu-item` の ✓ の印）・`列を削除`（列が 1 つなら `disabled`）。行は見出しの行だけになるまで消せる（見出しと区切りの行だけの表も、表として表示される。2026-12-03 確認）。メニューの外のクリックか Esc で閉じる（このときの Esc はダイアログを閉じない）。同じつまみをもう一度押しても閉じる。
 - ドラッグ：つまみを HTML5 のドラッグ＆ドロップで動かす（キューと同じ）。`dataTransfer` の型は `application/x-worqueue-table-row`・`application/x-worqueue-table-column` で、本文の欄などに落としても何も起きない。行は見出し以外の行の上半分に落とすとその前、下半分ならその後（見出しの行には落とせない）。列はセルの左半分ならその前、右半分ならその後で、中身と揃えも一緒に動く。落とす先は `drop-before`・`drop-after` の線（行は上下、列は左右）。
 - キーボード：セルの Tab は次のセル、Shift+Tab は前のセル（見出しから、左から右・上から下）。最後のセルの Tab は行を足し、その最初のセルへ。最初のセルの Shift+Tab は何もしない。
+- 書式ツールバー（2026-12-16 決定。Issue #178）：見出しと格子の間の `<div id="table-format-bar" class="format-bar" role="toolbar" aria-label="書式">`。フォーカスしているセルの選択に、本文の欄と同じ決まり（上の「本文の書式ツールバー」の `js/formatting.js`）で行の中の書式を付け外しする。
+  - 理由：セルに太字や色を付けるのに `**` や `<span style="color: …">` を手で打つのは面倒（v0.4.1 の利用者の要望）。
+  - 形：中身は `<template id="table-format-bar-template">` に書き、`createCellFormatBar` が 1 回だけ写して入れる。見た目は本文の書式ツールバーと同じ `.format-bar` の決まり。左から `太字`・`斜体`・`下線`・`取り消し線`、区切り、`文字色`・`背景色`（一覧はそれぞれ 44 色と `色なし`）、区切り、`リンク`（URL と `挿入` の入力欄）・`コード`（`.format-code`、線の SVG の `</>`。直のボタン）。各ボタンの `aria-label`・`title`・文字・アイコンは本文の書式ツールバーの同じボタンと同じ（コードは新しい）。
+  - 出さないもの：見出し・箇条書き・番号付き・チェックリスト・字上げ・字下げ・表・引用・文字の大きさ。理由：GFM の表のセルは段落の中の書式しか持てない（見出し・リスト・引用は書けない）。効かないボタンを押せない状態で並べると、薄いボタンが使えないように見える問題（Issue #177）を繰り返す。コードを直のボタンにするのは、その他の一覧に残る項目がコードだけになるため。
+  - 一覧はボタンの下で右へ開く（本文の書式ツールバーの右端の 2 つと違い、`format-menu-end` を付けない）。ダイアログの `min-width: 448px` は、一番狭い表（見出しだけの 1 列）でも一覧がダイアログの中に収まるため。2026-12-16 確かめた値（Chromium、1280 × 720）：リンクの一覧（幅 278px）の右端はダイアログの左端から 460px で、ダイアログの幅は `min-width` で 480px（左右の `padding` 1em を含む）。新しい表（3 列）のダイアログは幅 678px・高さ 273px で、文字色の一覧の下端はダイアログの下端の 71px 上。見出しだけの 1 列の表では高さ 213px で、11px 上。
+  - 相手のセル：格子の中で最後にフォーカスしたセル（`#table-grid` の `focusin` で覚える）。ボタンを押すとフォーカスがボタンに移るので、押す直前のセルを覚えておく。そのセルが格子から無くなっていれば（行・列の削除やドロップでの描き直し）、見出しの最初のセル。開いたときは見出しの最初のセルにフォーカスするので、それが相手。
+  - 押すと：相手のセルの `value` と選択（`selectionStart`・`selectionEnd`。フォーカスが外れても残る）を `formatting.js` の関数に渡し、返った変更を、セルにフォーカスして `setSelectionRange(from, to)` の後に `document.execCommand("insertText", false, insert)` で入れる。その後、選択を変更後の選択にし、セルにフォーカスを戻す。`execCommand` が `false` を返したときは `setRangeText(insert, from, to)` で入れ、`input` のイベント（`bubbles: true`）を出す。理由：`insertText` はブラウザの取り消し（`Ctrl+Z`）で 1 回で戻り、`input` のイベントが出て表のモデルとセルの高さが今の処理で更新される。`execCommand` は非推奨だが Chromium と Firefox で動く。使えないブラウザでは取り消しが効かないことを受け入れる。
+  - セルの中の改行（`\n`）をまたぐ選択は、本文の欄の複数行と同じく行ごとに付け外しする（`formatting.js` の決まりのまま）。
+  - ショートカット（セルの `keydown`。Mac は ⌘）：`Ctrl+B`・`Ctrl+I`・`Ctrl+U` で太字・斜体・下線（ブラウザの既定の動きは止める）、`Ctrl+K` でリンクの入力欄を開いてフォーカスする。`Tab`・`Shift+Tab` は今どおりセルの移動。
+  - 一覧が閉じたとき、フォーカスがその中にあれば相手のセルに戻す。リンクの入力欄の `Enter` は挿入で、ダイアログを閉じない。
+  - 一覧を開いているときの Esc は一覧だけを閉じ、ダイアログは閉じない（つまみのメニューと同じ）。ダイアログの `keydown` で、書式ツールバーに開いた一覧があれば `preventDefault()` し、ダイアログの `cancel` を出させない。一覧は `js/menu.js` が `document` の `keydown` で閉じる。理由：`cancel` は `keydown` の後に出るので、`cancel` の時にはもう一覧が閉じていて、開いていたかが分からない。2026-12-16 確認（Chromium、E2E）：`keydown` の既定を止めると `cancel` は出ない。
 - 閉じ方：`キャンセル` と Esc（`cancel` のイベント。既定の閉じは止める）は、変わっていなければすぐ閉じ、変わっていれば `confirmDiscard(["表"], {cancel: true})` で確かめる（`編集に戻る` ならダイアログに戻る）。ダイアログの外のクリックでは閉じない（ユーザーの判断。誤って閉じて表の入力を失わないように）。
 - ページを離れるとき：ダイアログが開いていて表が変わっていれば、ブラウザの確認を出す（`confirmBeforeUnload`。詳細パネルの未保存の変更と同じ）。理由：`OK` までの変更はダイアログの中にだけあり、本文の欄にも詳細パネルの未保存の変更にもまだ入っていない（PR #93 のレビュー）。
 

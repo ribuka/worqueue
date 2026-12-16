@@ -1,8 +1,9 @@
 // The dialog that edits a table of the body as a grid of cells: `＋` at its right and bottom edges adds a column or a
 // row, the handle (⋮⋮) of a row or a column moves it by a drag and opens its menu (add, remove, align), and Tab moves
-// between the cells. It asks before discarding changes (also when the page is left), and a click outside it does
-// nothing.
+// between the cells. Its format bar (formatbar.js) formats the selection of the cell focused last. It asks before
+// discarding changes (also when the page is left), and a click outside it does nothing.
 
+import { createCellFormatBar } from "./formatbar.js";
 import {
   addColumn,
   addRow,
@@ -18,6 +19,7 @@ import { confirmBeforeUnload, confirmDiscard } from "./unsaved.js";
 
 const dialog = document.getElementById("table-dialog");
 const grid = document.getElementById("table-grid");
+const formatBar = document.getElementById("table-format-bar");
 
 // The types of the data of a drag of a handle: only the dialog's rows and columns take them.
 const ROW_TYPE = "application/x-worqueue-table-row";
@@ -37,6 +39,13 @@ let table = null; // the table as edited
 let finish = null; // resolves the Promise of openTableDialog
 let dragging = null; // the handle dragged: {kind: "row" or "column", index}
 let menuHandle = null; // the handle whose menu is open
+let focusedCell = null; // the cell's field focused last, which the format bar formats
+
+// The format bar formats the cell focused last; when it has left the grid (its row or column removed, or the grid
+// drawn again), the header's first cell.
+const formatKey = createCellFormatBar(formatBar, () =>
+  focusedCell !== null && grid.contains(focusedCell) ? focusedCell : cellAt(-1, 0),
+);
 
 // Shows the dialog with `opened` (a table of table.js) and returns a Promise of the table edited (OK) or null
 // (closed without OK). While it is open, another call gets null at once.
@@ -163,6 +172,7 @@ function cellElement(row, column, text) {
     event.preventDefault();
     moveFocus(field, event.shiftKey);
   });
+  field.addEventListener("keydown", formatKey);
   td.append(field);
   wireColumnDrop(td, column);
   return td;
@@ -362,6 +372,11 @@ function columnItems(column) {
 confirmBeforeUnload(() => dialog.open && !sameTable(initial, table));
 document.getElementById("table-ok").addEventListener("click", () => close(table));
 document.getElementById("table-cancel").addEventListener("click", cancel);
+// Esc with a menu of the format bar open closes only that menu (menu.js closes it on the document): stopping the
+// keydown's default stops the dialog's `cancel`.
+dialog.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && formatBar.querySelector("details.menu[open]") !== null) event.preventDefault();
+});
 // Esc closes an open menu first, then asks as キャンセル does; the dialog never closes by itself.
 dialog.addEventListener("cancel", (event) => {
   event.preventDefault();
@@ -377,6 +392,9 @@ dialog.addEventListener("cancel", (event) => {
 dialog.addEventListener("click", (event) => {
   if (menuHandle === null || event.target.closest(".table-menu") || event.target === menuHandle) return;
   closeMenu();
+});
+grid.addEventListener("focusin", (event) => {
+  if (event.target.classList.contains("table-cell")) focusedCell = event.target;
 });
 grid.addEventListener("pointerover", showHandles);
 grid.addEventListener("pointerleave", () => {

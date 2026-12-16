@@ -522,8 +522,40 @@
     </details>
   </template>
 
+  <template id="table-format-bar-template">
+    <button type="button" class="icon-button" data-format="bold" aria-label="太字" title="太字（Ctrl+B）"><span class="format-letter format-bold" aria-hidden="true">B</span></button>
+    <button type="button" class="icon-button" data-format="italic" aria-label="斜体" title="斜体（Ctrl+I）"><span class="format-letter format-italic" aria-hidden="true">I</span></button>
+    <button type="button" class="icon-button" data-format="underline" aria-label="下線" title="下線（Ctrl+U）"><span class="format-letter format-underline" aria-hidden="true">U</span></button>
+    <button type="button" class="icon-button" data-format="strike" aria-label="取り消し線" title="取り消し線"><span class="format-letter format-strike" aria-hidden="true">S</span></button>
+    <span class="format-separator" role="separator" aria-orientation="vertical"></span>
+    <details class="menu format-menu format-color">
+      <summary class="icon-button" aria-label="文字色" title="文字色"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11 8 2.5l3.5 8.5M5.75 8h4.5"/><rect class="format-band" x="2" y="12.5" width="12" height="2.5" rx="0.5" stroke="none"/></svg></summary>
+      <div class="menu-body">
+        <div class="color-grid"></div>
+        <button type="button" class="menu-item" data-color="">色なし</button>
+      </div>
+    </details>
+    <details class="menu format-menu format-background">
+      <summary class="icon-button" aria-label="背景色" title="背景色"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="format-fill" x="1.5" y="1.5" width="13" height="13" rx="2" stroke="none"/><path d="M4.5 12.5 8 4l3.5 8.5M5.75 9.5h4.5"/></svg></summary>
+      <div class="menu-body">
+        <div class="color-grid"></div>
+        <button type="button" class="menu-item" data-color="">色なし</button>
+      </div>
+    </details>
+    <span class="format-separator" role="separator" aria-orientation="vertical"></span>
+    <details class="menu format-menu format-link">
+      <summary class="icon-button" aria-label="リンク" title="リンク（Ctrl+K）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5l-.75.75"/><path d="M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.75-.75"/></svg></summary>
+      <div class="menu-body link-input">
+        <input placeholder="URL" aria-label="リンクの URL" autocomplete="off">
+        <button type="button" class="btn">挿入</button>
+      </div>
+    </details>
+    <button type="button" class="icon-button format-code" data-format="code" aria-label="コード" title="コード"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5 1.75 8 5 11.5M11 4.5 14.25 8 11 11.5M9.25 3l-2.5 10"/></svg></button>
+  </template>
+
   <dialog id="table-dialog" class="table-dialog" aria-labelledby="table-dialog-title">
     <h2 id="table-dialog-title">表の編集</h2>
+    <div id="table-format-bar" class="format-bar" role="toolbar" aria-label="書式"></div>
     <div id="table-grid"></div>
     <div class="form-actions">
       <button id="table-ok" type="button" class="btn primary">OK</button>
