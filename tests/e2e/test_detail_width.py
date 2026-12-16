@@ -1,4 +1,4 @@
-"""E2E tests of the width of the detail panel: dragged by the handle at its left edge, kept across loads.
+"""E2E tests of the width of the detail panels (the task's and the note's): dragged by the handle, kept across loads.
 
 Drags are Playwright's synthetic mouse operations; the widths are of the panel's content (--detail-width).
 """
@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
+from worqueue.store.note_ops import NewNote, add_note
 from worqueue.store.ops import NewTask, add_task
 
 pytestmark = pytest.mark.e2e
@@ -25,6 +26,12 @@ def task(data: Path, now: datetime) -> None:
     add_task(data, NewTask(title="一つ目", kind="implement"), now)
 
 
+@pytest.fixture
+def note(data: Path, now: datetime) -> None:
+    """Create note 1."""
+    add_note(data, NewNote(title="定例"), now)
+
+
 def open_task(page: Page, server: str) -> None:
     """Open the page and task 1 in the panel."""
     page.goto(server)
@@ -32,9 +39,16 @@ def open_task(page: Page, server: str) -> None:
     expect(page.locator("#detail")).to_be_visible()
 
 
-def width(page: Page) -> float:
-    """Return the width of the panel's content."""
-    return page.locator("#detail").evaluate("node => parseFloat(getComputedStyle(node).width)")
+def open_note(page: Page, server: str) -> None:
+    """Open the page on the notes' view and note 1 in its panel."""
+    page.goto(f"{server}#notes")
+    page.locator('#note-list > li[data-id="1"]').click()
+    expect(page.locator("#note-detail")).to_be_visible()
+
+
+def width(page: Page, panel: str = "#detail") -> float:
+    """Return the width of the content of the panel ``panel`` (a selector)."""
+    return page.locator(panel).evaluate("node => parseFloat(getComputedStyle(node).width)")
 
 
 def drag_by(page: Page, dx: float) -> None:
@@ -140,3 +154,43 @@ def test_the_default_width_is_kept_within_a_narrow_window(page: Page, server: st
     expect(page.locator("#detail-resize")).to_have_attribute("aria-valuenow", str(round(640 * MAX_SHARE)))
     page.locator("#detail-resize").dblclick()
     assert width(page) == round(640 * MAX_SHARE)
+
+
+@pytest.mark.usefixtures("note")
+def test_the_handle_sits_on_the_left_edge_of_the_note_panel_shown(page: Page, server: str) -> None:
+    """The handle is over the note's panel's left edge while it is shown, and hidden while it is folded or closed."""
+    open_note(page, server)
+    handle = page.locator("#detail-resize")
+    expect(handle).to_be_visible()
+    edge = page.locator("#note-detail").bounding_box()
+    box = handle.bounding_box()
+    assert edge is not None
+    assert box is not None
+    assert box["x"] < edge["x"] < box["x"] + box["width"]
+
+    page.click("#note-collapse")
+    expect(handle).to_be_hidden()
+    page.click("#detail-expand")
+    expect(handle).to_be_visible()
+    page.click("#note-close")
+    expect(handle).to_be_hidden()
+
+
+@pytest.mark.usefixtures("note")
+def test_a_drag_on_the_note_panel_widens_it_and_the_task_panel(page: Page, server: str) -> None:
+    """Dragging the note's panel's edge left widens it and the room the list makes; the task's panel gets the width.
+
+    The window (1280px) is wide enough that 60% of it is above the width dragged to.
+    """
+    open_note(page, server)
+    padding = page.locator("main.layout").evaluate("node => parseFloat(getComputedStyle(node).paddingRight)")
+
+    drag_by(page, -100)
+
+    assert width(page, "#note-detail") == pytest.approx(DEFAULT + 100, abs=1)
+    after = page.locator("main.layout").evaluate("node => parseFloat(getComputedStyle(node).paddingRight)")
+    assert after == pytest.approx(padding + 100, abs=1)
+    expect(page.locator("#note-detail")).to_be_visible()
+
+    open_task(page, server)
+    assert width(page) == pytest.approx(DEFAULT + 100, abs=1)

@@ -911,15 +911,15 @@ GitHub の issue の一覧のように、状態の絞り込みの state（下の
   - `--detail-top`（パネルの上端）：`max(上の帯の下の縁 + 12px, main.layout の上端)`（どちらも画面の中の位置）。ページの上の方では `.layout` の上端（絞り込みの帯・エラーの帯の下）から、スクロールして `.layout` の上端が帯の下に入ると帯の下 12px から。`js/app.js` の `followDetailTop()` が、`window` の `scroll` と `body` の大きさの変化（`ResizeObserver`。上の帯や絞り込みの帯の折り返し、エラーの帯の出し入れ、ウィンドウの大きさ）のたびに測って `document.documentElement` に書く（`:root` の初期値は `68px`）。
     - 理由：絞り込みの帯・エラーの帯にかぶせない。上の帯の下にそのまま固定すると、絞り込みの帯の右端の `条件をクリア`（`#filter-clear`）がパネルの下に隠れて押せなかった（Issue #77 の実装で分かった。Issue では重なりを受け入れるとしていた）。どの帯も `.layout` より上にあるので、`.layout` の上端より下に置けば重ならない。上の帯は折り返して高さが変わるので、決まった値を置かず測る。
   - パネルの中のスクロールの位置：別のタスク・下書きを開くと先頭に戻す（`open(id)` で開いていたタスクと違うとき、`openDraft`・`openNew`）。開いているタスクの読み直し（書き込みの後の `reload()`、同じカードをもう一度クリックしたとき）では位置を残す。理由：パネルは 1 つの要素で中身を差し替えるので、戻さないと切り替え先の項目と本文が途中から出る（Issue #77 のレビューの指摘。当時はタイトルと編集のボタンも上に隠れたが、今は見出しの行が残る）。書き込みの後に戻すと、下の方の `追記` や本文のチェックボックスを押すたびに先頭に飛ぶ。
-  - 幅を変える（2026-12-08 決定。ユーザーの要望。`js/panelwidth.js` の `createPanelWidth`）：タスクの詳細パネルの左の縁のつまみ（`<div id="detail-resize" class="detail-resize" role="separator" aria-orientation="vertical" aria-label="詳細パネルの幅" tabindex="0">`。`#detail` のすぐ後ろ）をドラッグすると、`--detail-width` を変える。
+  - 幅を変える（2026-12-08 決定。ユーザーの要望。`js/panelwidth.js` の `createPanelWidth`）：詳細パネル（タスクとメモ。メモは 2026-12-16 決定。Issue #179）の左の縁のつまみ（`<div id="detail-resize" class="detail-resize" role="separator" aria-orientation="vertical" aria-label="詳細パネルの幅" tabindex="0">`。`#detail` のすぐ後ろ）をドラッグすると、`--detail-width` を変える。
     - 理由：本文の長いタスクを広く読みたいときと、一覧を広く見たいときがある（ユーザーの要望）。
-    - つまみ：`position: fixed` の幅 8px の帯を、パネルの左の縁の上に置く（`top: var(--detail-top)`・`bottom: 16px`・`right` は `--detail-width` から計算・`z-index: 6`・`cursor: col-resize`）。パネルを出していないとき（`.detail[hidden] + .detail-resize`）は隠す。hover・フォーカス・ドラッグ中（`data-dragging`）に、縦の線（2px・`--accent`）を出す。`title` は `ドラッグで幅を変える（ダブルクリックで元の幅）`。
+    - つまみ：`position: fixed` の幅 8px の帯を、パネルの左の縁の上に置く（`top: var(--detail-top)`・`bottom: 16px`・`right` は `--detail-width` から計算・`z-index: 6`・`cursor: col-resize`）。タスクの詳細パネル（`#detail`）もメモの詳細パネル（`#note-detail`）も出していないとき（どちらも `hidden`。畳んでいるとき・閉じているとき。`.layout:not(:has(> .detail:not([hidden]))) > .detail-resize`）は隠す。hover・フォーカス・ドラッグ中（`data-dragging`）に、縦の線（2px・`--accent`）を出す。`title` は `ドラッグで幅を変える（ダブルクリックで元の幅）`。
     - 幅は最小 360px、最大は画面の幅の 60%（`window.innerWidth * 0.6` を丸めた値。360px より狭くはしない）。幅を選んでいないときの既定の 420px にも上限をかける（画面が 700px より狭いと、420px より狭くなる）。`aria-valuenow`・`aria-valuemin`・`aria-valuemax` に今の幅と範囲を書く。
     - ドラッグ：`pointerdown` で `setPointerCapture`（文字の選択を止める）、押した位置からの横の移動の分だけ幅を変える（左へ動かすと広がる）。放したとき（`lostpointercapture`）に覚える。
     - ダブルクリック：既定の 420px（`:root` の値）に戻し、覚えた幅を消す。キーボード：つまみにフォーカスして `←` で 16px 広げ、`→` で 16px 狭める（そのたびに覚える）。
     - 覚え方：`localStorage` の `worqueue.detailWidth` に幅（px の整数）。読み書きは `try`/`catch` で包み、失敗しても動く（覚えないだけ）。読み込んだときと、ウィンドウの大きさが変わったとき（`resize`）に、覚えた幅（無ければ既定の幅）を今の範囲に収めて `document.documentElement` の `--detail-width` に書く（既定の幅が範囲に収まっていれば書かず、CSS の値のまま）。
     - 一覧・図・リンクの見方の `.layout` の `padding-right` は `--detail-width` から計算するので、パネルの幅に合わせて空きも変わる。かんばんは列の上にかぶさる幅が変わる（広げるほど右の列が隠れるが、使う人が決めることなので受け入れる）。
-    - メモの詳細パネルにはつまみを置かないが、同じ `--detail-width` なので同じ幅になる（自動の判断）。
+    - メモの詳細パネルでも同じつまみ 1 つで幅を変える（2026-12-16 決定。Issue #179。ユーザーの要望：メモのパネルの幅を変えるのにタスクのパネルを開く必要があった）。2 つのパネルは同時に開かず（`js/app.js` の `openInPanel`）、同じ場所（`right: 16px`）・同じ幅（`--detail-width`）なので、つまみの位置の計算は 1 つのまま、どちらのパネルの左の縁にも重なる。幅は 1 つ（`worqueue.detailWidth`）を共有し、メモのパネルで変えた幅はタスクのパネルの幅でもある（自動の判断。パネルを切り替えても幅が変わらず、一覧の空きも動かない。つまみを 2 つにすると、`createPanelWidth` が 2 つの幅を持ち、片方で変えた幅をもう片方が古い値で書き戻しうる）。
     - つまみの上のクリックとドラッグでは、外のクリックで畳まない（下の「畳む・開き直す」の「外のクリックで畳む」）。
   - `z-index: 5`：カード（`position: relative`。`⋯` を開いたカードは `1`）より上、絞り込みの帯のポップアップ（`.menu-body` の `10`）と上の帯（`20`）より下。
   - かんばん（`main.layout` の `data-view="board"`。`showView()` が見方を書く）：パネルはかんばんの右の上にかぶせ、列の幅を変えない。パネルの下（主に closed の列）のカードは、パネルを閉じるまでクリックもドロップもできない。
@@ -1675,7 +1675,7 @@ Bucket related（2026-12-05 決定。Issue #157）：
 
 #### メモの詳細パネル（`<aside id="note-detail" class="detail">`。`js/notedetail.js`）
 
-- 置き方（`position: fixed`・幅・一覧の右の余白）は `.detail` の CSS をそのまま使う。畳む（`#note-collapse`）と `#detail-expand` での開き直しもタスクのパネルと同じ（`js/panelfold.js`。`#detail-expand` は 2 つのパネルで共有し、`js/app.js` が両方の `expand()` につなぐ。開いているのはいつも片方だけ）。
+- 置き方（`position: fixed`・幅・一覧の右の余白）は `.detail` の CSS をそのまま使う。幅はタスクのパネルと同じつまみ（`#detail-resize`）で変えられ、変えた幅は 2 つのパネルで共有する（2026-12-16 決定。Issue #179。上の「Web UI の詳細パネル」の「幅を変える」）。畳む（`#note-collapse`）と `#detail-expand` での開き直しもタスクのパネルと同じ（`js/panelfold.js`。`#detail-expand` は 2 つのパネルで共有し、`js/app.js` が両方の `expand()` につなぐ。開いているのはいつも片方だけ）。
 - タスクの詳細パネルとメモの詳細パネルは同時に開かない。片方を開くときは、もう片方を閉じる（未保存の変更があれば先に確認。`js/app.js` の `openInPanel`）。理由（自動の判断）：画面の右の同じ場所を使い、一覧の幅が二重に狭まらないように。
 - hash の `note`：
   - メモの見方を `note=<ID>` 付きで開くと（再読み込み・戻る・タスクの詳細パネルのリンク・行のクリック）、そのメモのパネルを開く。今のメモと違う `note` に変わったら、先にタスクのパネルを閉じ、メモのパネルの未保存の変更を確認する（`編集に戻る` なら URL を戻す）。畳んでいたパネルは、開くときに畳みを解く（タスクのパネルと同じく、開く操作は畳みを解く。PR #134 のレビュー）。

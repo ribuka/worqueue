@@ -1,6 +1,6 @@
 // Changes the width of the detail panels (--detail-width, which the task's and the note's share) by the handle at the
-// left edge of the task's panel: dragged, or moved by the arrow keys, and back to the default on a double click. The
-// width chosen is kept in localStorage and kept within the window.
+// left edge of the panel shown (either, as they never show together): dragged, or moved by the arrow keys, and back to
+// the default on a double click. The width chosen is kept in localStorage and kept within the window.
 
 // The key of localStorage that keeps the width chosen, in CSS pixels.
 const STORAGE_KEY = "worqueue.detailWidth";
