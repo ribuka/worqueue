@@ -1314,6 +1314,24 @@ details.task-menu > .menu-body {
   gap: var(--space-2);
 }
 
+/* The row of 保存 and キャンセル of the edit forms (the task's and the note's) stays at the panel's bottom edge while the
+   form is shown, so that a long body does not push it out of the panel; at the form's end it stops there, and the task's
+   record after the form scrolls it up with the form. As the heading's row (.detail-head): the negative margin takes it
+   over the panel's side padding, and its padding pads itself. Its bottom is the panel's bottom padding taken back: a
+   sticky box keeps inside the scroll container's padding, which would leave a gap below it showing the body. Its
+   z-index is above the body editor (whose scroller is a stacking context of z-index 0) and below the popups in the form
+   (the .menu-body's 10) and the heading's row (11). */
+#edit-form > .form-actions,
+#note-form > .form-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--space-3));
+  z-index: 9;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-raised);
+  border-top: 1px solid var(--border);
+}
+
 /* The body field: its name and the format bar above the field (as a label of .fields). */
 .body-field {
   display: flex;
