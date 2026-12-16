@@ -316,16 +316,13 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
     return editNote(current.id, { version: current.version, ...withImages(editedFields()) });
   }
 
-  // Creates the note of the draft from all the fields of the form (the title and the bucket only when typed), and
-  // shows it to read unless another note or the draft was opened, or the panel closed, while it was being created.
+  // Creates the note of the draft from all the fields of the form (the title only when typed; a bucket is picked: see
+  // the form's submit), and shows it to read unless another note or the draft was opened, or the panel closed, while
+  // it was being created.
   async function create() {
     const mine = generation;
-    const { title, bucket, ...values } = formValues();
-    const typed = {
-      ...(title.trim() === "" ? {} : { title }),
-      ...(bucket === null ? {} : { bucket }),
-    };
-    const { note } = await addNote({ ...withImages(values), ...typed });
+    const { title, ...values } = formValues();
+    const { note } = await addNote({ ...withImages(values), ...(title.trim() === "" ? {} : { title }) });
     if (mine === generation) await open(note.id);
   }
 
@@ -373,9 +370,11 @@ export function createNoteDetail({ run, showError, onShown, onOpenTask, onMakeTa
   }
 
   for (const type of ["input", "change"]) field("note-form").addEventListener(type, drawSave);
-  // Sent by 保存 or by Enter in a field (no submitter), which counts as 保存.
+  // Sent by 保存 or by Enter in a field (no submitter), which counts as 保存; not without a bucket (checked before it is
+  // shown in progress).
   field("note-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (bucketField.missing()) return;
     const button = field("note-save");
     if (draft) write(create, [DRAFT_NAME], reloadUnlessUnsaved, { button, text: "作成中…", done: "作成しました" });
     else write(save, Object.values(FIELD_NAMES), reload, { button, text: "保存中…", done: "保存しました" });

@@ -37,7 +37,7 @@ def expected(data: Path, now: datetime) -> dict[int, str]:
     make(NewTask(title="期限まで 2 日", kind="implement", due=due(2), labels=(LABEL,)))
     make(NewTask(title="期限は今日", kind="implement", due=due(0)))
     make(NewTask(title="期限を過ぎた", kind="implement", due=due(-1)))
-    make(NewTask(title="着手できる", kind="implement", depends_on=(1,)))
+    make(NewTask(title="着手できる", kind="implement", bucket="案件A", depends_on=(1,)))
     make(NewTask(title="止まっている", kind="manage", assignee="佐藤"))
     make(NewTask(title="二つの指摘", kind="implement", due=due(3), depends_on=(1,), labels=(LABEL,)))
     make(NewTask(title="指摘なし", kind="implement", labels=(LABEL,)))

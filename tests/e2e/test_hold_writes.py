@@ -24,7 +24,7 @@ def test_a_held_patch_lets_a_get_of_the_same_url_go_on(
     page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
 ) -> None:
     """While the PATCH of task 1 is held, the page's GET of task 1 is answered; the PATCH is sent once continued."""
-    add_task(data, NewTask(title="タスク", kind="implement"), now)
+    add_task(data, NewTask(title="タスク", kind="implement", bucket="案件A"), now)
     page.goto(server)
     page.locator('#queue li[data-id="1"] .issue-title').click()
     page.click("#detail-edit")

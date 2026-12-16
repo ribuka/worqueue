@@ -19,10 +19,10 @@ pytestmark = pytest.mark.e2e
 
 @pytest.fixture
 def tasks(data: Path, now: datetime) -> None:
-    """Create tasks 1 to 3; task 3 has the label バグ, which the label picker then knows."""
-    add_task(data, NewTask(title="一つ目", kind="implement"), now)
-    add_task(data, NewTask(title="二つ目", kind="implement"), now)
-    add_task(data, NewTask(title="三つ目", kind="implement", labels=("バグ",)), now)
+    """Create tasks 1 to 3, with a bucket; task 3 has the label バグ, which the label picker then knows."""
+    add_task(data, NewTask(title="一つ目", kind="implement", bucket="案件A"), now)
+    add_task(data, NewTask(title="二つ目", kind="implement", bucket="案件A"), now)
+    add_task(data, NewTask(title="三つ目", kind="implement", bucket="案件A", labels=("バグ",)), now)
 
 
 def row(page: Page, task_id: int) -> Locator:

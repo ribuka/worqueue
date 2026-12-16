@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import pytest
 import uvicorn
-from playwright.sync_api import Locator, Page, Position, Response, Route
+from playwright.sync_api import Locator, Page, Position, Response, Route, expect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from worqueue.store import writing
@@ -267,6 +267,25 @@ def expect_on_body_frame() -> Callable[[Locator, Locator, Locator], None]:
         assert not overlap(place, above.evaluate(READ_BOX))
 
     return check
+
+
+@pytest.fixture
+def pick_bucket(page: Page) -> Callable[..., None]:
+    """Return the function that picks a bucket in an edit form, as 保存 and 作成 need one (Issue #180).
+
+    The function takes the bucket's name and the id of the field's button (``edit-bucket`` for the task's form, the
+    default; ``note-edit-bucket`` for the note's). It types the name in the field's popup and clicks the row of that
+    name, or the row that makes it while no bucket read has it (the popup offers the buckets once its read is answered).
+    """
+
+    def pick(name: str, field: str = "edit-bucket") -> None:
+        page.click(f"#{field}")
+        page.fill(f"#{field}-input", name)
+        rows = page.locator(f"#{field}-menu").locator(".menu-item, .picker-create")
+        rows.filter(has_text=re.compile(f"^(「{re.escape(name)}」を作る|{re.escape(name)})$")).first.click()
+        expect(page.locator(f"#{field}-chips .bucket-chip")).to_have_text(name)
+
+    return pick
 
 
 def timed(app: ASGIApp) -> ASGIApp:

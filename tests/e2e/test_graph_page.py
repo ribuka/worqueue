@@ -20,9 +20,9 @@ pytestmark = pytest.mark.e2e
 
 
 def make(data: Path, now: datetime, *titles: str, labels: tuple[str, ...] = ()) -> None:
-    """Create one task per title at the end of the queue (IDs 1, 2, ... on a new data/)."""
+    """Create one task per title at the end of the queue (IDs 1, 2, ... on a new data/), with a bucket."""
     for title in titles:
-        add_task(data, NewTask(title=title, kind="implement", labels=labels), now)
+        add_task(data, NewTask(title=title, kind="implement", bucket="案件A", labels=labels), now)
 
 
 def set_dependencies(data: Path, depends: dict[int, tuple[int, ...]]) -> None:

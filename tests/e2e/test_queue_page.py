@@ -16,21 +16,35 @@ from worqueue.store.task import body_of, read_task
 pytestmark = pytest.mark.e2e
 
 
-def open_new(page: Page, title: str, kind: str = "implement") -> None:
-    """Open the empty draft by 追加 and type its title and kind."""
-    page.click("#add-button")
-    expect(page.locator("#detail-title")).to_have_text("新しいタスク")
-    page.fill("#edit-title", title)
-    page.select_option("#edit-kind", kind)
+@pytest.fixture
+def open_new(page: Page, pick_bucket: Callable[..., None]) -> Callable[..., None]:
+    """Return the function that opens the empty draft by 追加 and types its title and kind, with the bucket 案件A."""
+
+    def open_draft(title: str, kind: str = "implement") -> None:
+        page.click("#add-button")
+        expect(page.locator("#detail-title")).to_have_text("新しいタスク")
+        page.fill("#edit-title", title)
+        page.select_option("#edit-kind", kind)
+        pick_bucket("案件A")
+
+    return open_draft
 
 
-def add_on_page(page: Page, title: str, kind: str = "implement") -> None:
-    """Add a task by the empty draft of 追加 and wait for its row, and for the detail panel to open it to read."""
-    open_new(page, title, kind)
-    page.click("#edit-save")
-    expect(page.locator("#queue li", has_text=title)).to_have_count(1)
-    expect(page.locator("#detail-title")).to_have_text(re.compile(rf"^{re.escape(title)} #\d+$"))
-    expect(page.locator("#detail-view")).to_be_visible()
+@pytest.fixture
+def add_on_page(page: Page, open_new: Callable[..., None]) -> Callable[..., None]:
+    """Return the function that adds a task by the empty draft of 追加 (see open_new) and waits until it is read.
+
+    It waits for the task's row, and for the detail panel to open it to read.
+    """
+
+    def add(title: str, kind: str = "implement") -> None:
+        open_new(title, kind)
+        page.click("#edit-save")
+        expect(page.locator("#queue li", has_text=title)).to_have_count(1)
+        expect(page.locator("#detail-title")).to_have_text(re.compile(rf"^{re.escape(title)} #\d+$"))
+        expect(page.locator("#detail-view")).to_be_visible()
+
+    return add
 
 
 def row(page: Page, task_id: int) -> Locator:
@@ -38,13 +52,15 @@ def row(page: Page, task_id: int) -> Locator:
     return page.locator(f'#queue li[data-id="{task_id}"]')
 
 
-def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, server: str, data: Path) -> None:
+def test_the_queue_page_adds_reorders_edits_logs_and_completes(
+    page: Page, server: str, data: Path, add_on_page: Callable[..., None]
+) -> None:
     """Each operation of the page is written to data/ and shown on the page."""
     page.goto(server)
     expect(page.locator("#queue-empty")).to_be_visible()
 
-    add_on_page(page, "一つ目", "manage")
-    add_on_page(page, "二つ目")
+    add_on_page("一つ目", "manage")
+    add_on_page("二つ目")
     expect(page.locator("#sidebar-ratio .sidebar-ratio-text")).to_have_text("管理 1（50%） / 実装 1（50%）")
 
     row(page, 2).drag_to(row(page, 1), target_position={"x": 20, "y": 2})
@@ -75,11 +91,11 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(page: Page, serve
 
 
 def test_saving_a_task_changed_after_opening_it_shows_an_error(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, add_on_page: Callable[..., None]
 ) -> None:
     """A file changed after the page read it is not overwritten, and the error bar says so."""
     page.goto(server)
-    add_on_page(page, "タスク")
+    add_on_page("タスク")
     row(page, 1).click()
     expect(page.locator("#detail-view")).to_be_visible()
     edit_task(data, 1, TaskEdit(title="CLI で変えた"), None, now)
@@ -101,12 +117,12 @@ TASK_1_READS = re.compile(r"/api/tasks/1$")
 
 
 def test_a_late_read_of_another_task_does_not_replace_the_open_one(
-    page: Page, server: str, hold_reads: Callable
+    page: Page, server: str, hold_reads: Callable, add_on_page: Callable[..., None]
 ) -> None:
     """Opening task 2 while task 1 is still being read keeps task 2 and what was typed for it."""
     page.goto(server)
-    add_on_page(page, "一つ目")
-    add_on_page(page, "二つ目")
+    add_on_page("一つ目")
+    add_on_page("二つ目")
     held = hold_reads(TASK_1_READS, row(page, 1).click)
 
     row(page, 2).click()
@@ -121,11 +137,13 @@ def test_a_late_read_of_another_task_does_not_replace_the_open_one(
     expect(page.locator("#edit-title")).to_have_value("入力中")
 
 
-def test_a_late_read_does_not_reopen_a_closed_panel(page: Page, server: str, hold_reads: Callable) -> None:
+def test_a_late_read_does_not_reopen_a_closed_panel(
+    page: Page, server: str, hold_reads: Callable, add_on_page: Callable[..., None]
+) -> None:
     """Closing the panel while a task is being read keeps it closed."""
     page.goto(server)
-    add_on_page(page, "一つ目")
-    add_on_page(page, "二つ目")
+    add_on_page("一つ目")
+    add_on_page("二つ目")
     row(page, 2).click()
     expect(page.locator("#detail-view")).to_be_visible()
     held = hold_reads(TASK_1_READS, row(page, 1).click)
@@ -219,12 +237,12 @@ def test_the_add_button_opens_an_empty_draft_with_the_focus_on_the_title(
 
 
 def test_creating_the_empty_draft_adds_the_task_as_typed(
-    page: Page, server: str, data: Path, now: datetime, fill_body: Callable[[str], None]
+    page: Page, server: str, data: Path, now: datetime, fill_body: Callable[[str], None], open_new: Callable[..., None]
 ) -> None:
     """作成 adds the task at the bottom of the queue with the fields typed, not based on any, and opens it to read."""
     add_task(data, NewTask(title="既存", kind="implement"), now)
     page.goto(server)
-    open_new(page, "新しく作る", "manage")
+    open_new("新しく作る", "manage")
     page.fill("#edit-assignee", "佐藤")
     page.fill("#edit-due", "2026-12-24")
     fill_body("本文")
@@ -286,10 +304,10 @@ def test_adding_asks_before_discarding_what_the_panel_has_typed(
     assert read_task(data, 1).title == "一つ目"
 
 
-def test_adding_again_asks_before_discarding_the_draft(page: Page, server: str) -> None:
+def test_adding_again_asks_before_discarding_the_draft(page: Page, server: str, open_new: Callable[..., None]) -> None:
     """A draft is always unsaved: 追加 while it is shown asks first, and 破棄して移る opens a new empty one."""
     page.goto(server)
-    open_new(page, "打ちかけ")
+    open_new("打ちかけ")
 
     page.click("#add-button")
     expect(page.locator("#confirm-message")).to_have_text("新しいタスク")
@@ -297,7 +315,9 @@ def test_adding_again_asks_before_discarding_the_draft(page: Page, server: str) 
     expect(page.locator("#edit-title")).to_have_value("")
 
 
-def test_a_refused_add_shows_the_error_and_keeps_the_draft(page: Page, server: str) -> None:
+def test_a_refused_add_shows_the_error_and_keeps_the_draft(
+    page: Page, server: str, open_new: Callable[..., None]
+) -> None:
     """A 400 for 作成 is shown in the error bar; the draft stays as typed."""
     page.goto(server)
     page.route(
@@ -306,7 +326,7 @@ def test_a_refused_add_shows_the_error_and_keeps_the_draft(page: Page, server: s
         if route.request.method == "POST"
         else route.continue_(),
     )
-    open_new(page, "断られる")
+    open_new("断られる")
     page.click("#edit-save")
 
     expect(page.locator("#error")).to_contain_text("断った")
@@ -319,12 +339,12 @@ ADDS = re.compile(r"/api/tasks$")
 
 
 def test_a_task_opened_while_adding_is_not_replaced_by_the_added_one(
-    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable
+    page: Page, server: str, data: Path, now: datetime, hold_writes: Callable, open_new: Callable[..., None]
 ) -> None:
     """Opening and editing task 1 (discarding the draft) while 作成 is answered keeps it; the row is added."""
     add_task(data, NewTask(title="既存", kind="implement"), now)
     page.goto(server)
-    open_new(page, "作る")
+    open_new("作る")
     held = hold_writes(ADDS, "POST", lambda: page.click("#edit-save"))
 
     row(page, 1).click()
@@ -340,10 +360,12 @@ def test_a_task_opened_while_adding_is_not_replaced_by_the_added_one(
     expect(page.locator("#edit-title")).to_have_value("入力中")
 
 
-def test_a_panel_closed_while_adding_is_not_reopened(page: Page, server: str, hold_writes: Callable) -> None:
+def test_a_panel_closed_while_adding_is_not_reopened(
+    page: Page, server: str, hold_writes: Callable, open_new: Callable[..., None]
+) -> None:
     """Closing the panel (discarding the draft) while 作成 is answered keeps it closed; the row is added."""
     page.goto(server)
-    open_new(page, "作る")
+    open_new("作る")
     held = hold_writes(ADDS, "POST", lambda: page.click("#edit-save"))
 
     page.click("#detail-close")

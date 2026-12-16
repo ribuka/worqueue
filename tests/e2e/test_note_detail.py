@@ -120,7 +120,7 @@ def test_the_hash_opens_the_note_and_a_missing_one_shows_an_error(
 
 
 def test_a_draft_with_an_empty_title_is_created_with_the_time(
-    page: Page, server: str, data: Path, now: datetime
+    page: Page, server: str, data: Path, now: datetime, pick_bucket: Callable
 ) -> None:
     """追加 of the notes view opens the draft; 作成 with an empty title writes the time of creation.
 
@@ -136,10 +136,7 @@ def test_a_draft_with_an_empty_title_is_created_with_the_time(
     page.fill("#note-edit-date", "2026-12-04")
     page.fill("#note-edit-person", "佐藤")
     page.press("#note-edit-person", "Enter")
-    page.click("#note-edit-bucket")
-    page.fill("#note-edit-bucket-input", "案件Y")
-    page.press("#note-edit-bucket-input", "Enter")
-    expect(page.locator("#note-edit-bucket-chips .bucket-chip")).to_have_text("案件Y")
+    pick_bucket("案件Y", "note-edit-bucket")
     type_body(page, "本文の文字")
     page.click("#note-save")
 
@@ -202,6 +199,57 @@ def test_an_empty_title_is_refused_and_kept(
     expect(page.locator("#error")).not_to_be_empty()
     expect(page.locator("#note-form")).to_be_visible()
     assert read_note(data, 1).title == "定例"
+
+
+def expect_bucket_asked(page: Page) -> None:
+    """Expect the error that a bucket must be picked, with the focus on the note's bucket field's button."""
+    expect(page.locator("#error")).to_have_text("バケットを選んでください")
+    expect(page.locator("#note-edit-bucket")).to_be_focused()
+
+
+def test_a_note_is_created_and_saved_only_with_a_bucket(
+    page: Page, server: str, data: Path, now: datetime, pick_bucket: Callable
+) -> None:
+    """A note is created and saved only with a bucket (Issue #180); its popup offers the buckets without なし.
+
+    作成 of the draft and 保存 of a note without a bucket send nothing and ask for one, keeping the form as typed; a
+    bucket picked saves it.
+    """
+    add_note(data, NewNote(title="バケット無し", date=dt.date(2026, 12, 1)), now)
+    add_note(data, NewNote(title="バケット付き", date=dt.date(2026, 12, 2), bucket="案件X"), now)
+    adds: list[str] = []
+    page.on("request", lambda r: adds.append(r.url) if r.method == "POST" and r.url.endswith("/api/notes") else None)
+    page.goto(f"{server}#notes")
+    page.click("#add-button")
+    page.fill("#note-edit-title", "下書き")
+    page.click("#note-save")
+
+    expect_bucket_asked(page)
+    expect(page.locator("#note-save")).to_have_text("作成")
+    expect(page.locator("#note-edit-title")).to_have_value("下書き")
+    assert adds == []
+
+    page.locator('#note-list > li[data-id="1"]').click()
+    page.click("#confirm-proceed")
+    expect(page.locator("#note-title")).to_contain_text("メモ 1")
+    page.click("#note-edit")
+    page.click("#note-edit-bucket")
+    expect(page.locator("#note-edit-bucket-menu .menu-item")).to_have_text(["案件X"])
+    page.click("#note-edit-bucket")
+    page.fill("#note-edit-title", "名前を変えた")
+    page.click("#note-save")
+
+    expect_bucket_asked(page)
+    expect(page.locator("#note-form")).to_be_visible()
+    expect(page.locator("#note-save")).to_have_text("保存")
+    expect(page.locator("#note-edit-title")).to_have_value("名前を変えた")
+    assert read_note(data, 1).title == "バケット無し"
+
+    pick_bucket("案件X", "note-edit-bucket")
+    page.click("#note-save")
+
+    expect(page.locator("#note-view")).to_be_visible()
+    assert (read_note(data, 1).title, read_note(data, 1).bucket) == ("名前を変えた", "案件X")
 
 
 def test_archive_and_unarchive_write_at_once(

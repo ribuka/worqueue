@@ -8,11 +8,12 @@ import { canCreate, createItem, createLabelPicker, labelChips, withLabelColors }
 
 // Wires the bucket field: the chip of the bucket picked (`chip`, none without one) and the popup that picks it (`menu`,
 // a `details.menu` holding an input and a `.picker-list`), which reads GET /api/buckets each time it opens (only the
-// latest read is drawn; one that fails shows its error). The popup lists なし and the buckets' names in their order
-// (with the one picked, even when not among them), narrowed by the input; a name typed that is not there (and can be
-// one: see canCreate, and not NO_BUCKET) has a row that makes it, as Enter does. Picking a row closes the popup.
-// Returns {reset(name), selected()}: what is picked (a name, or null for none) is kept here until the form is saved.
-// `onPick()` is called after each change of what is picked.
+// latest read is drawn; one that fails shows its error). The popup lists the buckets' names in their order (with the
+// one picked, even when not among them), narrowed by the input; a name typed that is not there (and can be one: see
+// canCreate, and not NO_BUCKET) has a row that makes it, as Enter does. Picking a row closes the popup. It has no row
+// for none: the form is sent only with a bucket (see missing).
+// Returns {reset(name), selected(), missing()}: what is picked (a name, or null for none) is kept here until the form
+// is saved. `onPick()` is called after each change of what is picked.
 export function createBucketField(menu, chip, showError, onPick) {
   const input = menu.querySelector("input");
   const list = menu.querySelector(".picker-list");
@@ -42,11 +43,9 @@ export function createBucketField(menu, chip, showError, onPick) {
 
   function draw() {
     const lower = input.value.trim().toLowerCase();
-    const item = (name, text) => menuItem(menu, picked === name, [text], "menu-item", () => choose(name));
     const items = names()
       .filter((name) => name.toLowerCase().includes(lower))
-      .map((name) => item(name, name));
-    if (lower === "") items.unshift(item(null, "なし"));
+      .map((name) => menuItem(menu, picked === name, [name], "menu-item", () => choose(name)));
     const typed = creatable();
     if (typed !== null) items.unshift(createItem(typed, () => choose(typed)));
     list.replaceChildren(...items);
@@ -83,6 +82,14 @@ export function createBucketField(menu, chip, showError, onPick) {
       pick(name);
     },
     selected: () => picked,
+    // Returns whether no bucket is picked, showing then that one must be (as an error) and focusing the popup's
+    // button: a form without a bucket is not sent (the user's choice: a bucket forgotten is caught when saving).
+    missing() {
+      if (picked !== null) return false;
+      showError("バケットを選んでください");
+      menu.querySelector("summary").focus();
+      return true;
+    },
   };
 }
 
