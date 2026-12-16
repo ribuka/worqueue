@@ -30,7 +30,7 @@ CHROME_UNSAFE_PORTS = frozenset(
 # How long expect_body waits for the text, as Playwright's expect does by default.
 EXPECT_TIMEOUT_SECONDS = 5
 EXPECT_POLL_MS = 50
-# How long hold_reads waits for a read to hold.
+# How long hold_reads and hold_writes wait for a request to hold.
 HOLD_TIMEOUT_MS = 5000
 # How long wait_for_write waits for the server to answer a write of the page.
 WRITE_TIMEOUT_MS = 30_000
@@ -271,58 +271,106 @@ def timed(app: ASGIApp) -> ASGIApp:
 
 
 @dataclass(frozen=True)
-class HeldReads:
-    """The reads ``hold_reads`` held.
+class HeldRequests:
+    """The requests ``hold_reads`` or ``hold_writes`` held.
 
     Attributes
     ----------
     routes : list[Route]
-        The held reads, in the order the page sent them. A test may answer each itself (``continue_``, ``fulfill``)
-        instead of calling ``release``.
+        The held requests, in the order the page sent them. A test may answer each itself (``continue_``,
+        ``fulfill``) instead of calling ``release``.
     release : Callable[[], None]
-        Lets the held reads go on, and every later one.
+        Lets the held requests go on, and every later one.
     """
 
     routes: list[Route]
     release: Callable[[], None]
 
 
+def hold_requests(
+    page: Page, url: re.Pattern[str], holds: Callable[[Route, int], bool], action: Callable[[], None], count: int
+) -> HeldRequests:
+    """Hold the page's requests to ``url`` that ``holds`` picks from before ``action`` runs, and wait for ``count``.
+
+    Parameters
+    ----------
+    page : Page
+        The page whose requests are routed.
+    url : re.Pattern[str]
+        The URLs of the requests routed.
+    holds : Callable[[Route, int], bool]
+        Whether to hold a request, given its route and how many requests are held already; one not held goes on.
+    action : Callable[[], None]
+        Makes the page send the requests.
+    count : int
+        How many held requests to wait for.
+
+    Returns
+    -------
+    HeldRequests
+        The held requests, once ``count`` are held.
+
+    Raises
+    ------
+    AssertionError
+        If fewer than ``count`` requests are held in 5 seconds.
+    """
+    held: list[Route] = []
+    holding = True
+
+    def handle(route: Route) -> None:
+        if holding and holds(route, len(held)):
+            held.append(route)
+        else:
+            route.continue_()
+
+    def release() -> None:
+        nonlocal holding
+        holding = False
+        for route in held:
+            route.continue_()
+
+    page.route(url, handle)
+    action()
+    for _ in range(HOLD_TIMEOUT_MS // EXPECT_POLL_MS):
+        if len(held) >= count:
+            return HeldRequests(held, release)
+        page.wait_for_timeout(EXPECT_POLL_MS)
+    raise AssertionError(f"{len(held)} of {count} requests to {url.pattern} were held")
+
+
 @pytest.fixture
-def hold_reads(page: Page) -> Callable[..., HeldReads]:
+def hold_reads(page: Page) -> Callable[..., HeldRequests]:
     """Return the function that holds the page's reads of the URLs given from before the action given runs.
 
     The function takes the URLs (``re.Pattern[str]``) and the action, and optionally ``count`` (how many reads to wait
     for, 1 by default) and ``at_most`` (how many reads to hold; the later ones go on, as if released; all by default).
-    It runs the action, waits until ``count`` reads are held (failing after 5 seconds), and returns the ``HeldReads``.
+    It runs the action, waits until ``count`` reads are held (failing after 5 seconds), and returns the
+    ``HeldRequests``. It holds the requests of every method to the URLs.
     """
 
-    def hold(
+    def hold_the_reads(
         url: re.Pattern[str], action: Callable[[], None], count: int = 1, at_most: int | None = None
-    ) -> HeldReads:
-        held: list[Route] = []
-        holding = True
+    ) -> HeldRequests:
+        return hold_requests(page, url, lambda _route, held: at_most is None or held < at_most, action, count)
 
-        def handle(route: Route) -> None:
-            if holding and (at_most is None or len(held) < at_most):
-                held.append(route)
-            else:
-                route.continue_()
+    return hold_the_reads
 
-        def release() -> None:
-            nonlocal holding
-            holding = False
-            for route in held:
-                route.continue_()
 
-        page.route(url, handle)
-        action()
-        for _ in range(HOLD_TIMEOUT_MS // EXPECT_POLL_MS):
-            if len(held) >= count:
-                return HeldReads(held, release)
-            page.wait_for_timeout(EXPECT_POLL_MS)
-        raise AssertionError(f"{len(held)} of {count} reads of {url.pattern} were held")
+@pytest.fixture
+def hold_writes(page: Page) -> Callable[..., HeldRequests]:
+    """Return the function that holds the page's writes of a method to the URLs given from before the action given runs.
 
-    return hold
+    The function takes the URLs (``re.Pattern[str]``), the method of the writes held (e.g. ``"PATCH"``), the action,
+    and optionally ``count`` (how many writes to wait for, 1 by default). The requests of the other methods to the
+    URLs (e.g. ``GET`` of the same task) go on. It runs the action, waits until ``count`` writes are held (failing
+    after 5 seconds), and returns the ``HeldRequests``.
+    """
+
+    def hold_the_writes(url: re.Pattern[str], method: str, action: Callable[[], None], count: int = 1) -> HeldRequests:
+        return hold_requests(page, url, lambda route, _held: route.request.method == method, action, count)
+
+    return hold_the_writes
 
 
 def bound_socket(refused: Container[int]) -> socket.socket:

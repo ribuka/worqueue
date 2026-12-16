@@ -3,6 +3,7 @@
 Drags are Playwright's synthetic mouse operations (``drag_to``); they do not go through the OS's drag and drop.
 """
 
+import re
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -174,31 +175,27 @@ def test_a_refused_draft_keeps_what_was_typed(
     expect_body("書きかけ")
 
 
-def hold_creations(page: Page) -> list[Route]:
-    """Hold the page's ``POST /api/tasks`` until the test continues them; return the held requests."""
-    held: list[Route] = []
-    page.route("**/api/tasks", lambda route: held.append(route))
-    return held
+# The page's creations of a task.
+CREATIONS = re.compile(r"/api/tasks$")
 
 
-def create_held(page: Page, server: str, source: int) -> list[Route]:
+def create_held(page: Page, server: str, source: int, hold_writes: Callable) -> list[Route]:
     """Open the draft from the source's row and press 作成, its creation held; return the held request."""
     page.goto(server)
-    held = hold_creations(page)
     base_on(row(page, source))
-    page.locator("#edit-save").click()
-    for _ in range(100):
-        if held:
-            return held
-        page.wait_for_timeout(50)
-    raise AssertionError("no creation was held")
+    return hold_writes(CREATIONS, "POST", page.locator("#edit-save").click).routes
 
 
 def test_a_late_creation_does_not_replace_a_draft_opened_after_it(
-    page: Page, server: str, source: int, expect_body: Callable[[str], None], fill_body: Callable[[str], None]
+    page: Page,
+    server: str,
+    source: int,
+    expect_body: Callable[[str], None],
+    fill_body: Callable[[str], None],
+    hold_writes: Callable,
 ) -> None:
     """Opening another draft while the first is being created keeps the second and what was typed in it."""
-    held = create_held(page, server, source)
+    held = create_held(page, server, source, hold_writes)
 
     base_on(row(page, 2))
     page.locator("#confirm-proceed").click()  # the draft being created is still unsaved
@@ -212,9 +209,11 @@ def test_a_late_creation_does_not_replace_a_draft_opened_after_it(
     expect(row(page, 3)).to_be_visible()
 
 
-def test_a_late_creation_does_not_reopen_a_closed_panel(page: Page, server: str, source: int) -> None:
+def test_a_late_creation_does_not_reopen_a_closed_panel(
+    page: Page, server: str, source: int, hold_writes: Callable
+) -> None:
     """Closing the panel while the draft is being created keeps it closed."""
-    held = create_held(page, server, source)
+    held = create_held(page, server, source, hold_writes)
 
     page.locator("#detail-close").click()
     page.locator("#confirm-proceed").click()
