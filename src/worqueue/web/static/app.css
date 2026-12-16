@@ -1425,11 +1425,11 @@ details.task-menu > .menu-body {
   cursor: pointer;
 }
 
-/* The format bar above the body's editor (formatbar.js): one row of 22px buttons (icon-buttons padded 2px, as the
-   table's), 2px apart, its groups split by vertical lines. Its menus open below their buttons; those near its right
-   end open to the left, so that none passes the panel's side. Its buttons are drawn in CanvasText, not the --muted of
-   the other icon-buttons: in --muted they looked like they could not be pressed (Issue #177). The bar itself stays
-   --muted, as its separators' --border is a share of its color. */
+/* The format bars (formatbar.js), above the body's editor and in the table dialog: one row of 22px buttons
+   (icon-buttons padded 2px, as the table's), 2px apart, its groups split by vertical lines. Its menus open below their
+   buttons; in the body's bar, those near its right end open to the left, so that none passes the panel's side. Its
+   buttons are drawn in CanvasText, not the --muted of the other icon-buttons: in --muted they looked like they could
+   not be pressed (Issue #177). The bar itself stays --muted, as its separators' --border is a share of its color. */
 .format-bar {
   display: flex;
   flex-wrap: nowrap;
@@ -1573,9 +1573,12 @@ details.task-menu > .menu-body {
   font-size: var(--text-lg);
 }
 
-/* The table dialog (tabledialog.js): the grid of the cells, with the handles of the columns above it and of the rows
-   on its left, and the ＋ of a column at its right and of a row at its bottom. */
+/* The table dialog (tabledialog.js): its format bar, and the grid of the cells, with the handles of the columns above
+   it and of the rows on its left, and the ＋ of a column at its right and of a row at its bottom. Its min-width keeps
+   the format bar's menus inside it for a narrow table: the link's (278px wide, opening to the right of the 7th button)
+   ends 460px from its left edge, inside its 480px (448px and the padding of 1em each side). */
 .table-dialog {
+  min-width: 448px;
   max-width: min(90vw, 960px);
   max-height: 90vh;
   border: 1px solid var(--border);
@@ -1587,6 +1590,11 @@ details.task-menu > .menu-body {
 .table-dialog h2 {
   margin: 0 0 var(--space-3);
   font-size: var(--text-lg);
+}
+
+/* The dialog's format bar (formatbar.js) between its title and the grid. */
+#table-format-bar {
+  margin-bottom: var(--space-2);
 }
 
 /* A wide grid, or a menu below the last row, scrolls with the dialog (a modal dialog scrolls by itself). */

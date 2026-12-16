@@ -1,6 +1,7 @@
-// The format bar of the body field (`.format-bar` of index.html) and the editor's shortcuts: each button, menu item
-// and key applies a format of formatting.js to the editor's selection (bodyeditor.js) in one edit that undo takes back.
-// Also the body field's font size (小・中・大, kept in localStorage).
+// The format bars (`.format-bar` of index.html) and their shortcuts: each button, menu item and key applies a format of
+// formatting.js to the selection of its target in one edit that undo takes back. The body field's bar targets its
+// editor (bodyeditor.js) and also sets its font size (小・中・大, kept in localStorage); the table dialog's bar
+// (tabledialog.js) targets the cell focused last, with the formats a table's cell can hold.
 
 import { keymap } from "../vendor/codemirror.js";
 import {
@@ -35,6 +36,9 @@ const FORMATS = {
   quote: toggleQuote,
   code: toggleCode,
 };
+
+// Whether the keys' modifier is ⌘ (a Mac), not Ctrl.
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 // The font sizes of the body field (`data-font-size` of the editor's host; app.css gives each its size), the first
 // the default, and where the size chosen is kept.
@@ -78,7 +82,7 @@ function fillSwatches(grid, colors, kind) {
 // for the platform's keys, and its color menus' swatches.
 function fillFormatBar(bar, template) {
   bar.append(document.getElementById(template).content.cloneNode(true));
-  if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+  if (MAC) {
     for (const button of bar.querySelectorAll("[title*='Ctrl+']")) button.title = button.title.replace("Ctrl+", "⌘");
   }
   fillSwatches(bar.querySelector(".format-color .color-grid"), TEXT_COLORS, "文字色");
@@ -193,4 +197,51 @@ export function createFormatBar(bar, editor, host) {
     ]),
   );
   return bar.querySelector(".format-table");
+}
+
+// A table's cell (a textarea) as the target of a format bar (see wireFormatBar). `replace` selects the characters and
+// types the text over them, so that the browser's undo takes the change back at once and the cell's `input` event
+// updates the table; where the browser cannot type it (execCommand returns false), the text is put and the `input`
+// event sent without the undo.
+function cellTarget(field) {
+  return {
+    get value() {
+      return field.value;
+    },
+    get selection() {
+      return { from: field.selectionStart, to: field.selectionEnd };
+    },
+    replace(from, to, text, selection) {
+      field.focus();
+      field.setSelectionRange(from, to);
+      if (!document.execCommand("insertText", false, text)) {
+        field.setRangeText(text, from, to);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      field.setSelectionRange(selection.from, selection.to);
+    },
+    focus() {
+      field.focus();
+    },
+  };
+}
+
+// The formats of the cell's shortcuts with the platform's modifier (Ctrl, ⌘ on a Mac), by the key.
+const CELL_KEYS = { b: toggleBold, i: toggleItalic, u: toggleUnderline };
+
+// Fills the format bar `bar` (an empty `.format-bar`) from the page's #table-format-bar-template and wires it to the
+// table's cell (a textarea) that `cell()` returns. Returns the handler of a cell's `keydown`: Ctrl+B, Ctrl+I and
+// Ctrl+U (⌘ on a Mac) apply their formats and Ctrl+K opens the link's menu, without the browser's own action.
+export function createCellFormatBar(bar, cell) {
+  fillFormatBar(bar, "table-format-bar-template");
+  const { apply, openLink } = wireFormatBar(bar, () => cellTarget(cell()));
+  return (event) => {
+    const modifier = MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    if (!modifier || event.altKey || event.shiftKey || event.isComposing) return;
+    const key = event.key.toLowerCase();
+    if (key === "k") openLink();
+    else if (Object.hasOwn(CELL_KEYS, key)) apply(CELL_KEYS[key]);
+    else return;
+    event.preventDefault();
+  };
 }

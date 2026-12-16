@@ -1,7 +1,8 @@
 """E2E tests of the table dialog, its model (table.js), and its entries; and of a wide table shown.
 
 The entries are the body field's table button and the edit button of a table shown; the dialog's grid has ＋, the
-handles with their menus and drags, and Tab; it asks before discarding changes.
+handles with their menus and drags, and Tab; its format bar formats the cell focused last; it asks before discarding
+changes.
 
 Hovers and drags are Playwright's synthetic mouse operations (``hover``, ``drag_to``); they do not go through the OS's
 drag and drop.
@@ -472,9 +473,11 @@ def unload_dialogs(page: Page) -> list[str]:
 
 
 
-def open_dialog_from_a_table_shown(page: Page, server: str, data: Path, now: datetime) -> None:
-    """Make task 1 with a table, open it to read, and open the dialog from the table, with the focus in a cell."""
-    add_task(data, NewTask(title="表", kind="implement", body="| a |\n| - |"), now)
+def open_dialog_from_a_table_shown(
+    page: Page, server: str, data: Path, now: datetime, text: str = "| a |\n| - |"
+) -> None:
+    """Make task 1 with body ``text`` (a table), open it to read, and open the dialog with the header's first cell focused."""
+    add_task(data, NewTask(title="表", kind="implement", body=text), now)
     open_task(page, server)
     page.hover("#detail-body table")
     page.click("#detail-body .table-edit")
@@ -509,3 +512,164 @@ def test_leaving_the_page_with_an_unchanged_dialog_does_not_ask(
         page.close(run_before_unload=True)
 
     assert types == []
+
+
+# The controls of the dialog's format bar in their order, a separator as "|".
+BAR_CONTROLS = """(bar) => [...bar.children].map((child) =>
+  child.matches(".format-separator") ? "|" : (child.matches("details") ? child.querySelector("summary") : child)
+    .getAttribute("aria-label"))"""
+# The table of the format bar's tests: one row with an empty first cell.
+FORMAT_TABLE = "| 項目 | 担当 |\n| --- | --- |\n|  | 佐藤 |"
+
+
+def format_button(page: Page, name: str) -> Locator:
+    """Return a button, or a menu's summary, of the dialog's format bar by its name."""
+    return page.locator(f'#table-format-bar [aria-label="{name}"]')
+
+
+def select_cell(page: Page, row: int, column: int, text: str) -> Locator:
+    """Type ``text`` into the empty cell at ``row`` and ``column``, select it all, and return the cell."""
+    field = cell(page, row, column)
+    field.click()
+    page.keyboard.type(text)
+    page.keyboard.press("ControlOrMeta+a")
+    return field
+
+
+def test_the_dialog_has_a_format_bar_of_the_formats_a_cell_holds(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The bar holds the 8 formats of a paragraph's text in their groups, and no other button."""
+    open_dialog_from_a_table_shown(page, server, data, now)
+
+    assert page.locator("#table-format-bar").evaluate(BAR_CONTROLS) == [
+        "太字", "斜体", "下線", "取り消し線", "|", "文字色", "背景色", "|", "リンク", "コード"
+    ]  # fmt: skip
+    expect(page.locator("#table-format-bar")).to_have_attribute("role", "toolbar")
+    expect(format_button(page, "太字")).to_have_attribute("title", "太字（Ctrl+B）")
+    expect(page.locator("#table-format-bar .format-color .color-swatch")).to_have_count(44)
+
+
+def test_the_format_bar_formats_the_cell_and_ok_puts_it_in_the_body(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """太字 wraps the cell's selection and takes it away again; a color wraps it; OK saves the row with it."""
+    open_dialog_from_a_table_shown(page, server, data, now, FORMAT_TABLE)
+    field = select_cell(page, 0, 0, "重要")
+
+    format_button(page, "太字").click()
+    expect(field).to_have_value("**重要**")
+    expect(field).to_be_focused()
+    format_button(page, "太字").click()
+    expect(field).to_have_value("重要")
+    format_button(page, "文字色").click()
+    page.click('#table-format-bar [aria-label="文字色: 赤 2"]')
+    expect(field).to_have_value('<span style="color: #cc3336">重要</span>')
+    page.click("#table-ok")
+
+    expect(page.locator("#table-dialog")).to_be_hidden()
+    expect(page.locator("#history li", has_text="本文を変更")).to_have_count(1)
+    assert body(data) == '| 項目 | 担当 |\n| --- | --- |\n| <span style="color: #cc3336">重要</span> | 佐藤 |'
+
+
+def test_ctrl_b_in_a_cell_is_bold_and_ctrl_z_takes_it_back_at_once(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """Ctrl+B formats the cell's selection as one edit of the browser's undo."""
+    open_dialog_from_a_table_shown(page, server, data, now, FORMAT_TABLE)
+    field = select_cell(page, 0, 0, "abc")
+
+    page.keyboard.press("ControlOrMeta+b")
+    expect(field).to_have_value("**abc**")
+    page.keyboard.press("ControlOrMeta+z")
+    expect(field).to_have_value("abc")
+
+
+@pytest.mark.parametrize("opened", ["button", "Ctrl+K"])
+def test_a_link_is_put_from_its_input_and_enter_keeps_the_dialog(
+    page: Page, server: str, data: Path, now: datetime, opened: str
+) -> None:
+    """The link's input (opened by its button or Ctrl+K) puts the link of the selection; its Enter closes no dialog."""
+    open_dialog_from_a_table_shown(page, server, data, now, FORMAT_TABLE)
+    field = select_cell(page, 0, 0, "サイト")
+
+    if opened == "button":
+        format_button(page, "リンク").click()
+    else:
+        page.keyboard.press("ControlOrMeta+k")
+    expect(page.locator("#table-format-bar .format-link input")).to_be_focused()
+    page.keyboard.type("https://example.com")
+    page.keyboard.press("Enter")
+
+    expect(field).to_have_value("[サイト](https://example.com)")
+    expect(field).to_be_focused()
+    expect(page.locator("#table-dialog")).to_be_visible()
+
+
+def test_esc_with_a_menu_open_closes_only_the_menu(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Esc closes the open menu of the format bar and gives the focus back to the cell; the dialog stays open."""
+    open_dialog_from_a_table_shown(page, server, data, now, FORMAT_TABLE)
+    field = cell(page, 0, 1)
+    field.click()
+
+    format_button(page, "背景色").click()
+    expect(page.locator("#table-format-bar .format-background")).to_have_attribute("open", "")
+    page.keyboard.press("Escape")
+
+    expect(page.locator("#table-format-bar details[open]")).to_have_count(0)
+    expect(page.locator("#table-dialog")).to_be_visible()
+    expect(field).to_be_focused()
+
+
+def test_the_format_bar_formats_the_header_when_the_cell_focused_has_left(
+    page: Page,
+    server: str,
+    data: Path,
+    now: datetime,
+    lower_half: Callable[[Locator], Position],
+) -> None:
+    """After the grid is drawn again without a focus (a drop), the bar formats the header's first cell.
+
+    The cell drawn again has its cursor at the end of its text.
+    """
+    open_dialog_from_a_table_shown(page, server, data, now, "| a |\n| - |\n| 1 |\n| 2 |")
+    cell(page, 1, 0).click()
+
+    cell(page, 0, 0).hover()
+    handle(page, "row", 0).drag_to(cell(page, 1, 0), target_position=lower_half(cell(page, 1, 0)))
+    expect(cell(page, 0, 0)).to_have_value("2")
+    format_button(page, "太字").click()
+
+    expect(cell(page, -1, 0)).to_have_value("a****")
+    expect(cell(page, -1, 0)).to_be_focused()
+
+
+# Whether the points just inside the corners of the element are on it (no other element covers them).
+UNCOVERED = """(element) => {
+  const box = element.getBoundingClientRect();
+  return [[box.left + 2, box.top + 2], [box.right - 2, box.top + 2], [box.left + 2, box.bottom - 2],
+    [box.right - 2, box.bottom - 2]].every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
+}"""
+
+
+@pytest.mark.parametrize("text", ["", "| a |\n| - |"], ids=["new", "smallest"])
+@pytest.mark.parametrize("menu", ["format-color", "format-background", "format-link"])
+def test_a_menu_of_the_format_bar_shows_whole_in_the_dialog(
+    page: Page, server: str, data: Path, now: datetime, put_body_cursor: Callable[[int], None], menu: str, text: str
+) -> None:
+    """A menu of the format bar is within the dialog, on top of the grid.
+
+    The dialogs are of a new table (3 columns) and of the smallest one (a header of 1 column).
+    """
+    open_dialog_on(page, server, data, now, text, 0, put_body_cursor)
+
+    page.click(f"#table-format-bar .{menu} > summary")
+    body_box = page.locator(f"#table-format-bar .{menu} > .menu-body").bounding_box()
+    dialog = page.locator("#table-dialog").bounding_box()
+    assert body_box is not None
+    assert dialog is not None
+    assert dialog["x"] <= body_box["x"]
+    assert body_box["x"] + body_box["width"] <= dialog["x"] + dialog["width"]
+    assert dialog["y"] <= body_box["y"]
+    assert body_box["y"] + body_box["height"] <= dialog["y"] + dialog["height"]
+    assert page.locator(f"#table-format-bar .{menu} > .menu-body").evaluate(UNCOVERED)
