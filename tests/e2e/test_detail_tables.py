@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Dialog, Locator, Page, Position, expect
+from playwright.sync_api import Dialog, Error, Locator, Page, Position, expect
 
 from worqueue.store.ops import NewTask, add_task, close_task
 from worqueue.store.task import body_of, read_task, write_task
@@ -551,6 +551,46 @@ def test_the_dialog_has_a_format_bar_of_the_formats_a_cell_holds(
     expect(page.locator("#table-format-bar")).to_have_attribute("role", "toolbar")
     expect(format_button(page, "太字")).to_have_attribute("title", "太字（Ctrl+B）")
     expect(page.locator("#table-format-bar .format-color .color-swatch")).to_have_count(44)
+
+
+# The HTML of the parts both format bars have, in the bar given, without the colors' swatches and the side the link's
+# menu opens to.
+SHARED_PARTS = """(bar) => ['[data-format="bold"]', '[data-format="italic"]', '[data-format="underline"]',
+  '[data-format="strike"]', '.format-color', '.format-background', '.format-link'].map((selector) => {
+  const part = bar.querySelector(selector).cloneNode(true);
+  part.querySelector('.color-grid')?.replaceChildren();
+  part.classList.remove('format-menu-end');
+  return part.outerHTML;
+})"""
+
+
+def test_the_dialogs_format_bar_has_the_same_parts_as_the_bodys(
+    page: Page, server: str, data: Path, now: datetime
+) -> None:
+    """The parts both bars have are the same HTML."""
+    open_dialog_from_a_table_shown(page, server, data, now)
+
+    parts = page.locator("#table-format-bar").evaluate(SHARED_PARTS)
+    assert parts == page.locator("#format-bar").evaluate(SHARED_PARTS)
+
+
+# Fills a format bar of the dialog's template with one more place, which names `name`.
+FILL_WITH_PLACE = """async (name) => {
+  const { createCellFormatBar } = await import('/static/js/formatbar.js');
+  const place = document.createElement('span');
+  place.className = 'format-from';
+  place.dataset.from = name;
+  document.getElementById('table-format-bar-template').content.append(place);
+  createCellFormatBar(document.createElement('div'), () => null);
+}"""
+
+
+def test_a_place_that_names_no_part_of_the_bodys_format_bar_is_an_error(page: Page, server: str) -> None:
+    """A mistake in the dialog's template does not silently lose a button."""
+    page.goto(server)
+
+    with pytest.raises(Error, match='no part for .format-from "bald"'):
+        page.evaluate(FILL_WITH_PLACE, "bald")
 
 
 def test_the_format_bar_formats_the_cell_and_ok_puts_it_in_the_body(

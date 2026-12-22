@@ -78,10 +78,35 @@ function fillSwatches(grid, colors, kind) {
   }
 }
 
-// Fills the format bar `bar` (an empty `.format-bar`) from the page's template of ID `template`: its buttons' titles
-// for the platform's keys, and its color menus' swatches.
+// The parts of #format-bar-template that another bar's template can take, each by the name its place
+// (`<span class="format-from" data-from="<name>">`) gives.
+const SHARED_PARTS = {
+  bold: '[data-format="bold"]',
+  italic: '[data-format="italic"]',
+  underline: '[data-format="underline"]',
+  strike: '[data-format="strike"]',
+  color: ".format-color",
+  background: ".format-background",
+  link: ".format-link",
+};
+
+// Replaces each place (`.format-from`) in `bar` with a copy of the part of #format-bar-template it names. Throws an
+// Error for a place that names no part, so that a mistake in a template does not silently lose a button.
+function putSharedParts(bar) {
+  const shared = document.getElementById("format-bar-template").content;
+  for (const place of bar.querySelectorAll(".format-from")) {
+    const name = place.dataset.from;
+    const part = Object.hasOwn(SHARED_PARTS, name) ? shared.querySelector(SHARED_PARTS[name]) : null;
+    if (part === null) throw new Error(`#format-bar-template has no part for .format-from "${name}"`);
+    place.replaceWith(part.cloneNode(true));
+  }
+}
+
+// Fills the format bar `bar` (an empty `.format-bar`) from the page's template of ID `template`: the parts it takes
+// from #format-bar-template, its buttons' titles for the platform's keys, and its color menus' swatches.
 function fillFormatBar(bar, template) {
   bar.append(document.getElementById(template).content.cloneNode(true));
+  putSharedParts(bar);
   if (MAC) {
     for (const button of bar.querySelectorAll("[title*='Ctrl+']")) button.title = button.title.replace("Ctrl+", "⌘");
   }
@@ -234,6 +259,8 @@ const CELL_KEYS = { b: toggleBold, i: toggleItalic, u: toggleUnderline };
 // Ctrl+U (⌘ on a Mac) apply their formats and Ctrl+K opens the link's menu, without the browser's own action.
 export function createCellFormatBar(bar, cell) {
   fillFormatBar(bar, "table-format-bar-template");
+  // The link's menu is not at the right end of this bar, so it opens to the right.
+  bar.querySelector(".format-link").classList.remove("format-menu-end");
   const { apply, openLink } = wireFormatBar(bar, () => cellTarget(cell()));
   return (event) => {
     const modifier = MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
