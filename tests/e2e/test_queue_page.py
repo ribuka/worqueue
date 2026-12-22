@@ -93,9 +93,14 @@ def test_the_queue_page_adds_reorders_edits_logs_and_completes(
 def test_saving_a_task_changed_after_opening_it_shows_an_error(
     page: Page, server: str, data: Path, now: datetime, add_on_page: Callable[..., None]
 ) -> None:
-    """A file changed after the page read it is not overwritten, and the error bar says so."""
+    """A file changed after the page read it is not overwritten, and the error bar says so.
+
+    The panel is closed and opened again, so that waiting for it waits for the read of the task before the file changes.
+    """
     page.goto(server)
     add_on_page("タスク")
+    page.click("#detail-close")
+    expect(page.locator("#detail")).to_be_hidden()
     row(page, 1).click()
     expect(page.locator("#detail-view")).to_be_visible()
     edit_task(data, 1, TaskEdit(title="CLI で変えた"), None, now)
