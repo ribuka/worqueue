@@ -2800,6 +2800,10 @@ GitHub Actions のワークフロー `.github/workflows/ci.yml`（ワークフ�
     - `HeldRequests.release()` は止めた要求と後のすべてを通す。`HeldRequests.routes` は止めた要求（送られた順）で、1 本ずつ答える（`continue_`・`fulfill`・`fetch`）テストが使う。
     - 止めて待つ処理は `conftest.py` の関数 `hold_requests` 1 つで、2 つの fixture は止めるかどうかの判定だけを渡す。
     - 理由：2 本の読み込みを違う順で答えるテストや、最初の 1 本だけを止めるテスト、書き込みの途中の画面を確かめるテストが、それぞれ手書きの `page.route` と待つループを持っていた。書き込みは、同じ URL の `GET`（パネルの読み直し）と区別するためにメソッドが要る。
+  - ページを開いたまま CLI（テストのスレッドから呼ぶ store の操作）でデータを変えるテストは、変える前に、画面の読み込みが済んだことを待つ（2026-12-22 決定。Issue #196）。
+    - 理由：読み込みが変更の後に返ると、ページは新しい版を持ち、古い版での保存のエラー（409）にならない。Windows では、サーバーがファイルを読んでいる間の `os.replace` が `PermissionError` になることもある。
+    - 詳細パネルが見せているタスクの行をもう一度クリックしても、読み直しの間も見た目が変わらず、`#detail-view` が見えるのを待っても読み込みを待たない。パネルを閉じてから（`#detail-close`、`#detail` が隠れるのを待つ）開き直し、`#detail-view` が見えるのを待つ。パネルが出るのは、`js/detail.js` の `open` が応答を受け取り、版を覚えた後のため。
+    - 2026-12-22 確認：`hold_reads` で開き直しの `GET /api/tasks/1` を止めた間、閉じてから開き直すと `#detail-view` の `expect` は 5 秒で失敗し、閉じずに行をクリックするとすぐ通った。
   - テストがデータを用意するための書き込み（テストのスレッドから呼ぶ store の操作）は git を起動しない（2026-12-04 決定、Issue #102）。画面からの書き込み（サーバーのスレッド）がコミットするのは、`git` fixture を求めるテストとマーカー `real_git` を付けたテストだけ（e2e 以外のテストと同じ決まり。2026-12-05 決定、Issue #151。下の「書き込みの後の確かめ」）。
     - やり方：`tests/e2e/conftest.py` の autouse の fixture `git_in_store_writes` が、`tests/conftest.py` の同じ名前の fixture（書き込みが git を走らせるかを返す）を受け取って広げる。走らせないテストでは何もしない（どのスレッドの書き込みも git を走らせない）。走らせるテストでは、`worqueue.store.writing` の `check_git`・`ensure_repo`・`commit` を、fixture の setup のスレッド（テストのスレッド）から呼ばれたときだけ何もしない関数に差し替える。`store/repo.py` を import しているのは `writing.py` だけで、書き込みはどれも `write_locked` を通るため。`tests/e2e/test_seeding.py` が確かめる。
     - そのため、テストのスレッドからの書き込みだけなら `data/.git` はできない。`git` fixture を求めるテストでは、画面から最初に書き込んだときにサーバーが `git init` し、その操作のファイルだけをコミットする。用意したファイルは未追跡のまま残る。e2e では履歴のあるリポジトリへの書き込みを通らなくなるが、コミットの正しさは `tests/store`・`tests/cli` で確かめているので受け入れる。
