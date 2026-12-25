@@ -6,12 +6,33 @@ import { createDependencyPicker, dependencyChips } from "./dependencies.js";
 import { menuItem, NO_BUCKET } from "./filter.js";
 import { canCreate, createItem, createLabelPicker, labelChips, withLabelColors } from "./labels.js";
 
+// Returns a function that gives a Promise resolved once the press of the pointer on `element` under way has ended, its
+// click included (at once without a press). Rows replaced between the press and the release would lose the click: the
+// browser sends no click to the row that took the place of the one pressed.
+function createPressWait(element) {
+  let ended = Promise.resolve();
+  element.addEventListener("pointerdown", () => {
+    ended = new Promise((resolve) => {
+      const ending = new AbortController();
+      const end = () => {
+        ending.abort();
+        // The browser sends the click right after the release, before a timer runs.
+        setTimeout(resolve);
+      };
+      for (const type of ["pointerup", "pointercancel"]) {
+        window.addEventListener(type, end, { capture: true, signal: ending.signal });
+      }
+    });
+  });
+  return () => ended;
+}
+
 // Wires the bucket field: the chip of the bucket picked (`chip`, none without one) and the popup that picks it (`menu`,
 // a `details.menu` holding an input and a `.picker-list`), which reads GET /api/buckets each time it opens (only the
-// latest read is drawn; one that fails shows its error). The popup lists the buckets' names in their order (with the
-// one picked, even when not among them), narrowed by the input; a name typed that is not there (and can be one: see
-// canCreate, and not NO_BUCKET) has a row that makes it, as Enter does. Picking a row closes the popup. It has no row
-// for none: the form is sent only with a bucket (see missing).
+// latest read is drawn, after the press of a row under way; one that fails shows its error). The popup lists the
+// buckets' names in their order (with the one picked, even when not among them), narrowed by the input; a name typed
+// that is not there (and can be one: see canCreate, and not NO_BUCKET) has a row that makes it, as Enter does. Picking
+// a row closes the popup. It has no row for none: the form is sent only with a bucket (see missing).
 // Returns {reset(name), selected(), missing()}: what is picked (a name, or null for none) is kept here until the form
 // is saved. `onPick()` is called after each change of what is picked.
 export function createBucketField(menu, chip, showError, onPick) {
@@ -21,6 +42,7 @@ export function createBucketField(menu, chip, showError, onPick) {
   let known = [];
   // Counts the reads: only the latest one answered is drawn.
   let reads = 0;
+  const pressEnded = createPressWait(list);
 
   const names = () => [...new Set([...known, ...(picked === null ? [] : [picked])])].sort();
 
@@ -64,7 +86,8 @@ export function createBucketField(menu, chip, showError, onPick) {
     draw();
     const mine = ++reads;
     getBuckets()
-      .then((response) => {
+      .then(async (response) => {
+        await pressEnded();
         if (mine !== reads) return;
         known = response.buckets.map((bucket) => bucket.name);
         if (menu.open) draw();
