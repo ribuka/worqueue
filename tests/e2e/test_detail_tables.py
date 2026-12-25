@@ -593,6 +593,22 @@ def test_a_place_that_names_no_part_of_the_bodys_format_bar_is_an_error(page: Pa
         page.evaluate(FILL_WITH_PLACE, "bald")
 
 
+# Fills a format bar of the dialog's template after the bold button has gone from the body's.
+FILL_WITHOUT_BOLD = """async () => {
+  const { createCellFormatBar } = await import('/static/js/formatbar.js');
+  document.getElementById('format-bar-template').content.querySelector('[data-format="bold"]').remove();
+  createCellFormatBar(document.createElement('div'), () => null);
+}"""
+
+
+def test_a_part_gone_from_the_bodys_format_bar_is_an_error(page: Page, server: str) -> None:
+    """A part removed from the body's template does not silently go from the dialog's bar, which still names it."""
+    page.goto(server)
+
+    with pytest.raises(Error, match='no part for .format-from "bold"'):
+        page.evaluate(FILL_WITHOUT_BOLD)
+
+
 def test_the_format_bar_formats_the_cell_and_ok_puts_it_in_the_body(
     page: Page, server: str, data: Path, now: datetime
 ) -> None:
