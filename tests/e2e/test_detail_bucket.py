@@ -270,6 +270,44 @@ def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str,
     expect(choices(page)).to_have_text(["新しい"])
 
 
+@pytest.fixture
+def answer_during_a_press(page: Page, server: str, buckets: None, hold_reads: Callable) -> None:
+    """Press the row that makes 案件A in the bucket popup of task 2, and let its read, which has 案件A, be answered.
+
+    The pointer is still down on the row when the test starts (Issue #201).
+    """
+    open_task(page, server, 2)
+    page.wait_for_load_state("networkidle")  # the page's own read of the buckets
+    page.click("#detail-edit")
+    held = hold_reads(re.compile(r"/api/buckets$"), lambda: page.click("#edit-bucket"))
+    page.fill("#edit-bucket-input", "案件A")
+    page.locator("#edit-bucket-menu .picker-create").hover()
+    page.mouse.down()
+    with page.expect_response("**/api/buckets"):
+        held.release()
+    page.wait_for_timeout(300)  # the answer would have been drawn by now
+
+
+@pytest.mark.usefixtures("answer_during_a_press")
+def test_a_row_pressed_while_the_buckets_are_answered_is_picked(page: Page) -> None:
+    """The answer does not replace the row between its press and its release, which would lose the click."""
+    page.mouse.up()
+
+    expect(picked(page)).to_have_text("案件A")
+    expect(page.locator("#edit-bucket-menu .menu-body")).to_be_hidden()
+
+
+@pytest.mark.usefixtures("answer_during_a_press")
+def test_the_buckets_answered_during_a_press_are_offered_once_it_ends(page: Page) -> None:
+    """A press released off its row picks nothing, and the popup then offers the buckets answered meanwhile."""
+    page.locator("#edit-bucket-input").hover()
+    page.mouse.up()
+
+    expect(choices(page)).to_have_text(["案件A"])
+    expect(page.locator("#edit-bucket-menu .picker-create")).to_have_count(0)
+    expect(picked(page)).to_have_count(0)
+
+
 def test_the_bucket_opens_its_panel_with_its_links_notes_and_editor(
     page: Page, server: str, data: Path, now: datetime, tmp_path: Path, opened: list[tuple[str, str]]
 ) -> None:
