@@ -3,6 +3,7 @@
 
 import { getClosed, getTask } from "./api.js";
 import { NO_FILTER } from "./filter.js";
+import { createPressWait } from "./presswait.js";
 import { isClosed, statusText } from "./status.js";
 
 // How long the typing must stop before the closed tasks are searched.
@@ -59,6 +60,7 @@ export function createDependencyPicker(root, { onToggle, onError }) {
   let timer = null;
   // Counts the searches started and the inputs: only the response of the last one is shown.
   let generation = 0;
+  const pressEnded = createPressWait(list);
 
   function draw() {
     const typed = typedText(input.value);
@@ -86,13 +88,14 @@ export function createDependencyPicker(root, { onToggle, onError }) {
     timer = setTimeout(() => search(typed, ++generation), SEARCH_DELAY_MS);
   }
 
-  // Reads the closed tasks whose title contains `typed`, and the task whose ID is `typed` if closed; shows them,
-  // or the error, only if no other search or input came after.
+  // Reads the closed tasks whose title contains `typed`, and the task whose ID is `typed` if closed; shows them (after
+  // the press of a row under way), or the error, only if no other search or input came after.
   async function search(typed, mine) {
     try {
       const byTitle = getClosed({ ...NO_FILTER, q: typed }, 1);
       const byId = /^\d+$/.test(typed) ? getTask(typed).catch(ignoreMissing) : Promise.resolve(null);
       const [response, one] = await Promise.all([byTitle, byId]);
+      await pressEnded();
       if (mine !== generation) return;
       const exact = one !== null && isClosed(one.task.status) ? [one.task] : [];
       const tasks = response.tasks.slice(0, SEARCH_LIMIT).filter((task) => !exact.some((e) => e.id === task.id));

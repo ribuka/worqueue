@@ -1,6 +1,7 @@
 """E2E tests of the labels in the detail panel: picking, creating, refusing "," and saving only what changed."""
 
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,8 @@ from worqueue.store.ops import NewTask, add_task
 from worqueue.store.task import read_task
 
 pytestmark = pytest.mark.e2e
+
+LABELS_URL = re.compile(r"/api/labels$")
 
 
 def item(page: Page, name: str) -> Locator:
@@ -130,3 +133,63 @@ def test_the_chips_of_no_label_are_hidden(page: Page, server: str, data: Path, n
 
     expect(page.locator("#edit-labels")).to_be_visible()
     expect(page.locator("#edit-labels-chips")).to_be_hidden()
+
+
+@pytest.fixture
+def editing(page: Page, server: str, data: Path, now: datetime) -> None:
+    """Open the edit form of task 1, which has the label 画面; task 2 has 調査."""
+    add_task(data, NewTask(title="ログイン", kind="implement", labels=("画面",)), now)
+    add_task(data, NewTask(title="調べる", kind="implement", labels=("調査",)), now)
+    page.goto(server)
+    page.locator('#queue li[data-id="1"] .issue-title').click()
+    page.wait_for_load_state("networkidle")  # the page's own reads of the labels
+    page.click("#detail-edit")
+
+
+@pytest.fixture
+def answer_while_creating(page: Page, editing: None, hold_reads: Callable, press_while_answered: Callable) -> None:
+    """Press the row that makes 調査 in the popup, and let its read, which has 調査, be answered (Issue #204).
+
+    The pointer is still down on the row when the test starts.
+    """
+    held = hold_reads(LABELS_URL, lambda: page.click("#edit-labels"))
+    page.fill("#edit-labels-input", "調査")
+    press_while_answered(page.locator("#edit-labels-menu .picker-create"), held, LABELS_URL)
+
+
+@pytest.mark.usefixtures("answer_while_creating")
+def test_a_new_label_pressed_while_the_labels_are_answered_is_picked(page: Page) -> None:
+    """The answer does not replace the row between its press and its release; the label it has too is there once."""
+    page.mouse.up()
+
+    expect(page.locator("#edit-labels-chips .label")).to_have_text(["画面", "調査"])
+    expect(page.locator("#edit-labels-menu .picker-item .label")).to_have_text(["画面", "調査"])
+    expect(item(page, "調査")).to_be_checked()
+
+
+@pytest.mark.usefixtures("answer_while_creating")
+def test_the_labels_answered_during_a_press_are_listed_once_it_ends(page: Page) -> None:
+    """A press released off its row picks nothing, and the popup then lists the labels answered meanwhile."""
+    page.locator("#edit-labels-input").hover()
+    page.mouse.up()
+
+    expect(page.locator("#edit-labels-menu .picker-item .label")).to_have_text(["調査"])
+    expect(item(page, "調査")).not_to_be_checked()
+    expect(page.locator("#edit-labels-menu .picker-create")).to_have_count(0)
+    expect(page.locator("#edit-labels-chips .label")).to_have_text(["画面"])
+
+
+@pytest.mark.usefixtures("editing")
+def test_a_label_pressed_while_a_reopened_popup_is_answered_is_picked(
+    page: Page, hold_reads: Callable, press_while_answered: Callable
+) -> None:
+    """A row left from the read of the opening before is picked too when the new read is answered during its press."""
+    page.click("#edit-labels")
+    expect(item(page, "調査")).to_be_visible()
+    page.click("#edit-labels")
+    held = hold_reads(LABELS_URL, lambda: page.click("#edit-labels"))
+    press_while_answered(page.locator("#edit-labels-menu .picker-item", has_text="調査"), held, LABELS_URL)
+    page.mouse.up()
+
+    expect(page.locator("#edit-labels-chips .label")).to_have_text(["画面", "調査"])
+    expect(item(page, "調査")).to_be_checked()
