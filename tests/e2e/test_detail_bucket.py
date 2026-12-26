@@ -271,7 +271,9 @@ def test_only_the_latest_read_of_the_buckets_is_offered(page: Page, server: str,
 
 
 @pytest.fixture
-def answer_during_a_press(page: Page, server: str, buckets: None, hold_reads: Callable) -> None:
+def answer_during_a_press(
+    page: Page, server: str, buckets: None, hold_reads: Callable, press_while_answered: Callable
+) -> None:
     """Press the row that makes 案件A in the bucket popup of task 2, and let its read, which has 案件A, be answered.
 
     The pointer is still down on the row when the test starts (Issue #201).
@@ -279,13 +281,10 @@ def answer_during_a_press(page: Page, server: str, buckets: None, hold_reads: Ca
     open_task(page, server, 2)
     page.wait_for_load_state("networkidle")  # the page's own read of the buckets
     page.click("#detail-edit")
-    held = hold_reads(re.compile(r"/api/buckets$"), lambda: page.click("#edit-bucket"))
+    url = re.compile(r"/api/buckets$")
+    held = hold_reads(url, lambda: page.click("#edit-bucket"))
     page.fill("#edit-bucket-input", "案件A")
-    page.locator("#edit-bucket-menu .picker-create").hover()
-    page.mouse.down()
-    with page.expect_response("**/api/buckets"):
-        held.release()
-    page.wait_for_timeout(300)  # the answer would have been drawn by now
+    press_while_answered(page.locator("#edit-bucket-menu .picker-create"), held, url)
 
 
 @pytest.mark.usefixtures("answer_during_a_press")

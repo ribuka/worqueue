@@ -440,6 +440,25 @@ def hold_writes(page: Page) -> Callable[..., HeldRequests]:
     return hold_the_writes
 
 
+@pytest.fixture
+def press_while_answered(page: Page) -> Callable[[Locator, HeldRequests, re.Pattern[str]], None]:
+    """Return the function that presses a row and lets the reads held be answered before the pointer is released.
+
+    The function takes the row, the ``HeldRequests`` of ``hold_reads``, and the URLs held. When it returns, the page has
+    handled the answer and the pointer is still down on the row: the test releases it (``page.mouse.up()``), after
+    moving it off the row or not.
+    """
+
+    def press(row: Locator, held: HeldRequests, url: re.Pattern[str]) -> None:
+        row.hover()
+        page.mouse.down()
+        with page.expect_response(url):
+            held.release()
+        page.wait_for_timeout(300)  # the answer would have been drawn by now
+
+    return press
+
+
 def bound_socket(refused: Container[int]) -> socket.socket:
     """Return a socket bound to a free port of 127.0.0.1 the OS chose, other than the ports ``refused``.
 
