@@ -5,27 +5,7 @@ import { getBuckets, getLabels, getQueue } from "./api.js";
 import { createDependencyPicker, dependencyChips } from "./dependencies.js";
 import { menuItem, NO_BUCKET } from "./filter.js";
 import { canCreate, createItem, createLabelPicker, labelChips, withLabelColors } from "./labels.js";
-
-// Returns a function that gives a Promise resolved once the press of the pointer on `element` under way has ended, its
-// click included (at once without a press). Rows replaced between the press and the release would lose the click: the
-// browser sends no click to the row that took the place of the one pressed.
-function createPressWait(element) {
-  let ended = Promise.resolve();
-  element.addEventListener("pointerdown", () => {
-    ended = new Promise((resolve) => {
-      const ending = new AbortController();
-      const end = () => {
-        ending.abort();
-        // The browser sends the click right after the release, before a timer runs.
-        setTimeout(resolve);
-      };
-      for (const type of ["pointerup", "pointercancel"]) {
-        window.addEventListener(type, end, { capture: true, signal: ending.signal });
-      }
-    });
-  });
-  return () => ended;
-}
+import { createPressWait } from "./presswait.js";
 
 // Wires the bucket field: the chip of the bucket picked (`chip`, none without one) and the popup that picks it (`menu`,
 // a `details.menu` holding an input and a `.picker-list`), which reads GET /api/buckets each time it opens (only the
@@ -125,9 +105,9 @@ function bucketChip(name) {
 }
 
 // Wires the labels field: the chips of the labels picked (`chips`) and the popup that picks them (`menu`, a
-// `details.menu`), which reads GET /api/labels each time it opens. Returns {reset(names), selected()}: what is
-// picked is kept here until the form is saved. Labels already on the task keep their order; new ones follow in
-// the order picked. `onPick()` is called after each change of what is picked.
+// `details.menu`), which reads GET /api/labels each time it opens (drawn after the press of a row under way). Returns
+// {reset(names), selected()}: what is picked is kept here until the form is saved. Labels already on the task keep
+// their order; new ones follow in the order picked. `onPick()` is called after each change of what is picked.
 export function createLabelField(menu, chips, showError, onPick) {
   let picked = [];
   let known = [];
@@ -135,6 +115,7 @@ export function createLabelField(menu, chips, showError, onPick) {
     onToggle: (name, checked) => pick(checked ? [...picked, name] : picked.filter((l) => l !== name)),
     onCreate: (name) => pick([...picked, name]),
   });
+  const pressEnded = createPressWait(menu.querySelector(".picker-list"));
 
   function pick(names) {
     picked = names;
@@ -146,7 +127,8 @@ export function createLabelField(menu, chips, showError, onPick) {
   menu.addEventListener("toggle", () => {
     if (!menu.open) return;
     withLabelColors(getLabels())
-      .then((response) => {
+      .then(async (response) => {
+        await pressEnded();
         known = response.labels;
         picker.render(known, picked);
       })
@@ -165,9 +147,10 @@ export function createLabelField(menu, chips, showError, onPick) {
 
 // Wires a field of tasks (a task's dependencies, a note's tasks): the chips of the tasks picked (`chips`) and the popup
 // that picks them (`menu`, a `details.menu`; see createDependencyPicker), which reads GET /api/queue each time it
-// opens. Returns {reset(tasks, self), selected()}: what is picked ([{id, title, status}]) is kept here until the form
-// is saved; `self` is the ID of the task edited, never offered (null for none). Tasks already in the field keep their
-// order; new ones follow in the order picked. `onPick()` is called after each change of what is picked.
+// opens (drawn after the press of a row under way). Returns {reset(tasks, self), selected()}: what is picked ([{id,
+// title, status}]) is kept here until the form is saved; `self` is the ID of the task edited, never offered (null for
+// none). Tasks already in the field keep their order; new ones follow in the order picked. `onPick()` is called after
+// each change of what is picked.
 export function createDependencyField(menu, chips, showError, onPick) {
   let picked = [];
   let queue = [];
@@ -177,6 +160,7 @@ export function createDependencyField(menu, chips, showError, onPick) {
       pick(checked ? [...picked, dependency] : picked.filter((d) => d.id !== dependency.id)),
     onError: showError,
   });
+  const pressEnded = createPressWait(menu.querySelector(".picker-list"));
 
   function pick(dependencies) {
     picked = dependencies;
@@ -188,7 +172,8 @@ export function createDependencyField(menu, chips, showError, onPick) {
   menu.addEventListener("toggle", () => {
     if (!menu.open) return;
     getQueue()
-      .then((response) => {
+      .then(async (response) => {
+        await pressEnded();
         queue = response.tasks;
         picker.render(queue, picked, self);
       })

@@ -217,3 +217,62 @@ def test_the_chips_of_no_dependency_are_hidden(page: Page, server: str, data: Pa
 
     expect(page.locator("#edit-depends")).to_be_visible()
     expect(page.locator("#edit-depends-chips")).to_be_hidden()
+
+
+def test_a_dependency_pressed_while_the_queue_is_answered_is_removed(
+    page: Page, server: str, data: Path, now: datetime, hold_reads: Callable, press_while_answered: Callable
+) -> None:
+    """The answer of the queue does not replace the row between its press and its release (Issue #204)."""
+    make(data, now, "設計", "実装")
+    set_dependencies(data, 2, (1,))
+    open_editing(page, server, 2)
+    expect(chips(page)).to_have_text(["#1 設計"])
+    page.wait_for_load_state("networkidle")  # the page's own reads of the queue
+
+    url = re.compile(r"/api/queue$")
+    held = hold_reads(url, lambda: page.click("#edit-depends"))
+    press_while_answered(page.locator("#edit-depends-menu .picker-item"), held, url)
+    page.mouse.up()
+
+    expect(chips(page)).to_have_count(0)
+    expect(rows(page)).to_have_text([re.compile(r"^#1設計")])
+    expect(box(page, 1)).not_to_be_checked()
+
+
+@pytest.fixture
+def answer_of_a_search_during_a_press(
+    page: Page, server: str, data: Path, now: datetime, hold_reads: Callable, press_while_answered: Callable
+) -> None:
+    """Press the row of 1 (設計) in the popup of task 2, and let the search for 設計, which has the closed 3, be answered.
+
+    The pointer is still down on the row when the test starts (Issue #204).
+    """
+    make(data, now, "設計", "実装", "旧設計")
+    close_task(data, 3, "done", None, now)
+    open_editing(page, server, 2)
+    page.click("#edit-depends")
+    expect(rows(page)).to_have_text([re.compile(r"^#1設計")])
+
+    url = re.compile(r"/api/closed\?")
+    held = hold_reads(url, lambda: page.fill("#edit-depends-input", "設計"))
+    press_while_answered(page.locator("#edit-depends-menu .picker-item"), held, url)
+
+
+@pytest.mark.usefixtures("answer_of_a_search_during_a_press")
+def test_a_task_pressed_while_the_search_is_answered_is_picked(page: Page) -> None:
+    """The answer of the search does not replace the row between its press and its release, and is shown after it."""
+    page.mouse.up()
+
+    expect(chips(page)).to_have_text(["#1 設計"])
+    expect(rows(page)).to_have_text([re.compile(r"^#1設計"), "閉じたタスク", re.compile(r"^#3旧設計")])
+    expect(box(page, 1)).to_be_checked()
+
+
+@pytest.mark.usefixtures("answer_of_a_search_during_a_press")
+def test_the_closed_tasks_answered_during_a_press_are_listed_once_it_ends(page: Page) -> None:
+    """A press released off its row picks nothing, and the popup then lists the closed tasks answered meanwhile."""
+    page.locator("#edit-depends-input").hover()
+    page.mouse.up()
+
+    expect(rows(page)).to_have_text([re.compile(r"^#1設計"), "閉じたタスク", re.compile(r"^#3旧設計")])
+    expect(chips(page)).to_have_count(0)
