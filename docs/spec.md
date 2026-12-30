@@ -492,7 +492,7 @@ worktree はそれぞれ別の作業フォルダなので、追跡しない `dat
   - 理由：相対パスだと、worktree の中でのチェックアウトでは、その worktree の `.githooks` が使われる。外部の PR をチェックアウトしただけで、PR が書き換えた `post-checkout` が動く。
   - どの worktree でも、メインのチェックアウトにある hook が動く。そのため、メインのチェックアウトには外部の PR をチェックアウトしない。ブランチで変えた hook は、メインに取り込むまで動かない。
   - 確認したこと（2026-12-30、この PC の一時的なクローン）：`post-checkout` を書き換えたブランチを worktree の中でチェックアウトすると、相対パスでは書き換えた hook が動き、絶対パスでは動かなかった。絶対パスで `git worktree add` した worktree にも、`data` と `config/settings.local.toml` のリンクができた。
-- 有効にするには、クローンごとに 1 回、メインのチェックアウトで `git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"` を実行する（すべての worktree に効く）。hook を有効にする前からある worktree（設定のリンクが無い worktree も）では、その worktree で `pwsh -NoProfile -File .githooks/_link-main.ps1` を実行する。
+- 有効にするには、クローンごとに 1 回、メインのチェックアウトで `git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"` を実行する（すべての worktree に効く）。hook を有効にする前からある worktree（設定のリンクが無い worktree も）では、その worktree で `pwsh -NoProfile -File "$(git config core.hooksPath)/_link-main.ps1"` を実行する。worktree の側の `_link-main.ps1` は、外部の PR が書き換えていることがあるので使わない。
 - 確認したこと（2026-11-30、この PC。Issue #44。リポジトリの外の一時フォルダにこのブランチを `git clone` し、`git config core.hooksPath .githooks` の後に `git worktree add`）：
   - worktree の `config/settings.local.toml` は `LinkType` が `SymbolicLink`、`Target` がクローンのメインの `config\settings.local.toml`。`data` は `Junction`。クローンのメインには `config/` も無い状態で、リンク先の無いリンクができた。
   - その後にクローンのメインに `config/settings.local.toml`（`[serve]` `port = 9300`）を作ると、worktree のリンクから中身が読め、`WORQUEUE_CONFIG` を worktree の `config/` にした `load_settings` が `9300` を返した。worktree の `git status` は空（`.gitignore` の `/config/settings.local.toml` が効く）。

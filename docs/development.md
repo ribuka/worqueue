@@ -17,7 +17,8 @@ git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
 - hook を有効にする前からある worktree では、その worktree で次を実行します。
 
 ```sh
-pwsh -NoProfile -File .githooks/_link-main.ps1
+# worktree の中で実行する。スクリプトは、メインのチェックアウトにあるものを使う
+pwsh -NoProfile -File "$(git config core.hooksPath)/_link-main.ps1"
 ```
 
 - 仕組みと確かめたことは、[仕様](spec.md)の「worktree の `data/` と `config/settings.local.toml`」にあります。
