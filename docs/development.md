@@ -5,10 +5,11 @@ Worqueue を git でクローンして開発するときの準備と、worktree 
 ## hook を有効にする
 
 ```sh
-# クローンごとに 1 回（すべての worktree に効く）
-git config core.hooksPath .githooks
+# クローンごとに 1 回、メインのチェックアウトで実行する（すべての worktree に効く）
+git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
 ```
 
+- 絶対パスで設定します。相対パスだと、外部の PR を worktree にチェックアウトしただけで、PR が書き換えた hook が動くためです。メインのチェックアウトには、外部の PR をチェックアウトしません。
 - 有効にすると、`git worktree add` で作った worktree で次の 2 つがメインのチェックアウトへのリンクになります。
   - `data/`：ジャンクション
   - `config/settings.local.toml`：シンボリックリンク（メインにまだファイルが無くても作る）
